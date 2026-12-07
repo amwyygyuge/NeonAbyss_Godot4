@@ -1,0 +1,1291 @@
+class_name Vfx3DLayer
+extends Node3D
+
+## Full 2.5D Diorama VFX Engine:
+## - Dynamic OmniLight3D pool (explosions, muzzle flashes, lasers truly illuminate wet PBR floor & smoke!)
+## - Lit billowing volumetric smoke clouds (shaded Sprite3D catching warm explosion glow)
+## - Persistent ground Decals (molten cracked scorch craters with cooling embers, splatter, wet footprints)
+## - Bouncing 3D physical debris chunks that settle and remain scattered on the arena floor
+## - 3D shockwave rings, sparks, glitch cubes, rail laser beams, eldritch whips, arc lightning & dash afterimages
+## - Crisp 2D screen-projected floating combat damage text overlay
+
+const S: float = Arena3DStage.WORLD_SCALE
+
+var camera_ref: Camera3D = null
+
+var _tex_scorch: Texture2D = null
+var _tex_scorch_em: Texture2D = null
+var _tex_splatter: Texture2D = null
+var _tex_footprint: Texture2D = null
+var _tex_smoke: Texture2D = null
+var _tex_muzzle_pulse: Texture2D = null
+var _tex_muzzle_shotgun: Texture2D = null
+var _tex_impact_star: Texture2D = null
+var _tex_slash_brush: Texture2D = null
+
+var _lights: Array[Dictionary] = []
+var _smokes: Array[Dictionary] = []
+var _decals: Array[Dictionary] = []
+var _debris: Array[Dictionary] = []
+var _shells: Array[Dictionary] = []
+var _sparks: Array[Dictionary] = []
+var _rings: Array[Dictionary] = []
+var _vrings: Array[Dictionary] = []
+var _beams: Array[Dictionary] = []
+var _slashes: Array[Dictionary] = []
+var _fx_sprites: Array[Dictionary] = []
+var _cuts: Array[Dictionary] = []
+var _afterimages: Array[Dictionary] = []
+var _texts: Array[Dictionary] = []
+
+var _line_mesh: ImmediateMesh = null
+var _line_inst: MeshInstance3D = null
+var _arcs: Array[Dictionary] = []
+var _whips: Array[Dictionary] = []
+var _tracers: Array[Dictionary] = []
+
+var _spark_mm: MultiMeshInstance3D = null
+var _shell_mesh: BoxMesh = null
+var _debris_mesh_box: BoxMesh = null
+var _debris_mesh_cyl: CylinderMesh = null
+var _ring_mesh: TorusMesh = null
+var _text_layer: CanvasLayer = null
+var _text_canvas: _Vfx3DTextOverlay = null
+var _font: Font = null
+
+
+func _ready() -> void:
+	_tex_scorch = _load_tex("res://assets/textures/vfx/decal_scorch.png")
+	_tex_scorch_em = _load_tex("res://assets/textures/vfx/decal_scorch_emission.png")
+	_tex_splatter = _load_tex("res://assets/textures/vfx/decal_splatter.png")
+	_tex_footprint = _load_tex("res://assets/textures/vfx/decal_footprint.png")
+	_tex_smoke = _load_tex("res://assets/textures/vfx/smoke_puff.png")
+	_tex_muzzle_pulse = _load_tex("res://assets/textures/vfx/vfx_muzzle_pulse.png")
+	_tex_muzzle_shotgun = _load_tex("res://assets/textures/vfx/vfx_muzzle_shotgun.png")
+	_tex_impact_star = _load_tex("res://assets/textures/vfx/vfx_impact_star.png")
+	_tex_slash_brush = _load_tex("res://assets/textures/vfx/vfx_slash_brush.png")
+
+	var sf := SystemFont.new()
+	sf.font_names = PackedStringArray(["PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Arial"])
+	sf.font_weight = 800
+	_font = sf
+
+	_debris_mesh_box = BoxMesh.new()
+	_debris_mesh_box.size = Vector3(0.18, 0.08, 0.14)
+	_debris_mesh_cyl = CylinderMesh.new()
+	_debris_mesh_cyl.top_radius = 0.055
+	_debris_mesh_cyl.bottom_radius = 0.055
+	_debris_mesh_cyl.height = 0.22
+	_shell_mesh = BoxMesh.new()
+	_shell_mesh.size = Vector3(0.036, 0.036, 0.095)
+
+	_ring_mesh = TorusMesh.new()
+	_ring_mesh.inner_radius = 0.88
+	_ring_mesh.outer_radius = 1.0
+	_ring_mesh.rings = 32
+	_ring_mesh.ring_segments = 6
+
+	# ImmediateMesh for crisp 3D lightning arcs, eldritch tentacle whips & high-speed bullet tracers
+	_line_mesh = ImmediateMesh.new()
+	_line_inst = MeshInstance3D.new()
+	_line_inst.mesh = _line_mesh
+	var lmat := StandardMaterial3D.new()
+	lmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lmat.vertex_color_use_as_albedo = true
+	lmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	lmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_line_inst.material_override = lmat
+	_line_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_line_inst)
+
+	# MultiMesh for up to 480 razor-sharp high-velocity spark needles & glitch cubes
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.instance_count = 480
+	mm.visible_instance_count = 0
+	var b := BoxMesh.new()
+	b.size = Vector3(0.022, 0.022, 0.24)
+	mm.mesh = b
+	var smat := StandardMaterial3D.new()
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smat.vertex_color_use_as_albedo = true
+	smat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_spark_mm = MultiMeshInstance3D.new()
+	_spark_mm.multimesh = mm
+	_spark_mm.material_override = smat
+	_spark_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_spark_mm)
+
+	# 2D crisp damage number overlay
+	_text_layer = CanvasLayer.new()
+	_text_layer.layer = 12
+	add_child(_text_layer)
+	_text_canvas = _Vfx3DTextOverlay.new()
+	_text_canvas.owner_vfx = self
+	_text_layer.add_child(_text_canvas)
+
+
+func _load_tex(path: String) -> Texture2D:
+	if ResourceLoader.exists(path):
+		return load(path) as Texture2D
+	return null
+
+
+func clear_all() -> void:
+	for d in _lights:
+		if is_instance_valid(d["node"]):
+			d["node"].queue_free()
+	_lights.clear()
+	for d in _smokes:
+		if is_instance_valid(d["node"]):
+			d["node"].queue_free()
+	_smokes.clear()
+	for d in _decals:
+		if is_instance_valid(d["node"]):
+			d["node"].queue_free()
+	_decals.clear()
+	for d in _debris:
+		if is_instance_valid(d["node"]):
+			d["node"].queue_free()
+	_debris.clear()
+	for d in _shells:
+		if is_instance_valid(d["node"]):
+			d["node"].queue_free()
+	_shells.clear()
+	for d in _rings:
+		if is_instance_valid(d["node"]):
+			d["node"].queue_free()
+	_rings.clear()
+	for d in _vrings:
+		if is_instance_valid(d["node"]):
+			d["node"].queue_free()
+	_vrings.clear()
+	for d in _beams:
+		if is_instance_valid(d["node"]):
+			d["node"].queue_free()
+	_beams.clear()
+	for d in _slashes:
+		if is_instance_valid(d["node"]):
+			d["node"].queue_free()
+	_slashes.clear()
+	for d in _fx_sprites:
+		if is_instance_valid(d["node"]):
+			d["node"].queue_free()
+	_fx_sprites.clear()
+	for d in _cuts:
+		if is_instance_valid(d["node"]):
+			d["node"].queue_free()
+	_cuts.clear()
+	for d in _afterimages:
+		if is_instance_valid(d["node"]):
+			d["node"].queue_free()
+	_afterimages.clear()
+	_sparks.clear()
+	_arcs.clear()
+	_whips.clear()
+	_tracers.clear()
+	_texts.clear()
+	if _spark_mm != null:
+		_spark_mm.multimesh.visible_instance_count = 0
+	if _line_mesh != null:
+		_line_mesh.clear_surfaces()
+	if _text_canvas != null:
+		_text_canvas.queue_redraw()
+
+
+# --- High-impact diorama explosion: dynamic floor light + molten scorch crater + lit smoke + flying 3D debris ---
+func spawn_explosion(pos: Vector2, radius_2d: float, col: Color, with_crater: bool = true, debris_count: int = 7) -> void:
+	# Dramatic warm amber-orange explosion flash illuminating surrounding wet tiles & billowing smoke underside!
+	var flash_col: Color = col.lerp(Color(1.0, 0.56, 0.16), 0.72)
+	spawn_glow(pos, flash_col, radius_2d * 4.2, 0.88, 1.95)
+	spawn_ring(pos, 10.0, radius_2d * 1.45, flash_col, 0.36, 4.5)
+	spawn_ring(pos, 6.0, radius_2d * 0.9, Color(1.0, 0.95, 0.8), 0.20, 2.5)
+	spawn_burst(pos, flash_col, 30, 130.0, 440.0, 5.6)
+
+	if with_crater:
+		spawn_scorch_crater(pos, radius_2d * 1.75, flash_col)
+
+	# Lit billowing smoke puffs rising over the crater (receive real 3D warm light from the explosion!)
+	var smoke_n: int = clampi(int(radius_2d / 11.0), 7, 14)
+	for i in range(smoke_n):
+		var ang: float = randf() * TAU
+		var dist: float = randf_range(0.0, radius_2d * 0.65) * S
+		var p3 := Arena3DStage.to_world(pos, randf_range(0.24, 0.68)) + Vector3(cos(ang) * dist, 0.0, sin(ang) * dist)
+		var sp := Sprite3D.new()
+		sp.texture = _tex_smoke
+		sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sp.shaded = true
+		sp.transparent = true
+		sp.pixel_size = randf_range(0.0085, 0.0135) * clampf(radius_2d / 75.0, 0.8, 1.8)
+		sp.position = p3
+		sp.modulate = Color(0.62, 0.60, 0.62, 0.90)
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(sp)
+		var life: float = randf_range(0.95, 1.65)
+		_smokes.append({
+			"node": sp,
+			"vel": Vector3(cos(ang) * randf_range(0.28, 0.95), randf_range(0.45, 1.15), sin(ang) * randf_range(0.28, 0.95)),
+			"life": life,
+			"max_life": life,
+			"base_scale": randf_range(0.75, 1.18),
+		})
+
+	if debris_count > 0:
+		spawn_debris(pos, col, debris_count, 1.25)
+
+
+func spawn_smoke_puff(pos: Vector2, vel: Vector3, base_scale: float = 0.65, life: float = 0.48, tint: Color = Color(0.55, 0.52, 0.56, 0.72)) -> void:
+	if _tex_smoke == null:
+		return
+	if _smokes.size() >= 64:
+		var old: Dictionary = _smokes.pop_front()
+		if is_instance_valid(old["node"]):
+			old["node"].queue_free()
+	var sp := Sprite3D.new()
+	sp.texture = _tex_smoke
+	sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sp.shaded = true
+	sp.transparent = true
+	sp.pixel_size = 0.0082 * base_scale
+	sp.position = Arena3DStage.to_world(pos, 0.56)
+	sp.modulate = tint
+	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sp)
+	_smokes.append({
+		"node": sp,
+		"vel": vel,
+		"life": life,
+		"max_life": maxf(life, 0.08),
+		"base_scale": base_scale,
+	})
+
+
+func spawn_scorch_crater(pos: Vector2, radius_2d: float, ember_col: Color = Color(1.0, 0.46, 0.12)) -> void:
+	if _tex_scorch == null:
+		return
+	_trim_decals(86)
+	var dec := Decal.new()
+	dec.texture_albedo = _tex_scorch
+	if _tex_scorch_em != null:
+		dec.texture_emission = _tex_scorch_em
+		dec.emission_energy = 4.6
+	var sz: float = clampf(radius_2d * S * 2.25, 1.2, 4.8)
+	dec.size = Vector3(sz, 0.6, sz)
+	dec.position = Arena3DStage.to_world(pos, 0.0)
+	dec.rotation_degrees.y = randf_range(0.0, 360.0)
+	dec.modulate = Color(1.0, 0.92, 0.85, 0.98)
+	dec.albedo_mix = 0.98
+	add_child(dec)
+	_decals.append({
+		"node": dec,
+		"age": 0.0,
+		"max_age": 52.0,
+		"ember_cool": 6.5,
+		"base_em": 4.6,
+		"ember_col": ember_col,
+	})
+
+
+func spawn_decal(pos: Vector2, color: Color, radius_2d: float) -> void:
+	if _tex_splatter == null:
+		return
+	_trim_decals(86)
+	var dec := Decal.new()
+	dec.texture_albedo = _tex_splatter
+	var sz: float = clampf(radius_2d * S * 2.4, 0.55, 3.2)
+	dec.size = Vector3(sz, 0.5, sz)
+	dec.position = Arena3DStage.to_world(pos, 0.0)
+	dec.rotation_degrees.y = randf_range(0.0, 360.0)
+	dec.modulate = Color(color.r * 0.65, color.g * 0.65, color.b * 0.65, 0.68)
+	dec.albedo_mix = 0.88
+	add_child(dec)
+	_decals.append({
+		"node": dec,
+		"age": 0.0,
+		"max_age": 36.0,
+		"ember_cool": 0.0,
+		"base_em": 0.0,
+	})
+
+
+func spawn_footprint(pos: Vector2, move_dir: Vector2, is_right_foot: bool) -> void:
+	if _tex_footprint == null:
+		return
+	_trim_decals(86)
+	var side := Vector2(-move_dir.y, move_dir.x) * (7.5 if is_right_foot else -7.5)
+	var dec := Decal.new()
+	dec.texture_albedo = _tex_footprint
+	dec.size = Vector3(0.24, 0.35, 0.34)
+	dec.position = Arena3DStage.to_world(pos + side, 0.0)
+	dec.rotation.y = -move_dir.angle() + PI * 0.5
+	dec.modulate = Color(0.55, 0.68, 0.78, 0.42)
+	dec.albedo_mix = 0.75
+	add_child(dec)
+	_decals.append({
+		"node": dec,
+		"age": 0.0,
+		"max_age": 14.0,
+		"ember_cool": 0.0,
+		"base_em": 0.0,
+	})
+
+
+func _trim_decals(max_keep: int) -> void:
+	while _decals.size() >= max_keep:
+		var old: Dictionary = _decals.pop_front()
+		if is_instance_valid(old["node"]):
+			old["node"].queue_free()
+
+
+func spawn_debris(pos: Vector2, tint: Color, count: int = 5, impulse_scale: float = 1.0) -> void:
+	while _debris.size() + count > 105:
+		var old: Dictionary = _debris.pop_front()
+		if is_instance_valid(old["node"]):
+			old["node"].queue_free()
+
+	for i in range(count):
+		var mi := MeshInstance3D.new()
+		mi.mesh = _debris_mesh_cyl if (i % 3 == 0) else _debris_mesh_box
+		var m := StandardMaterial3D.new()
+		# Dark gunmetal / armored scrap chunks with crisp contrast on floor (like reference scattered parts)
+		var is_accent: bool = (i == 0)
+		m.albedo_color = tint.darkened(0.32) if is_accent else Color(0.14, 0.17, 0.21, 1.0).lerp(Color(0.38, 0.44, 0.48), randf_range(0.0, 0.55))
+		m.metallic = 0.55
+		m.roughness = 0.45
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		var sc: float = randf_range(0.65, 1.38)
+		mi.scale = Vector3(sc, sc * randf_range(0.7, 1.2), sc * randf_range(0.8, 1.5))
+		mi.position = Arena3DStage.to_world(pos, randf_range(0.22, 0.55))
+		mi.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
+		add_child(mi)
+
+		var ang: float = randf() * TAU
+		var spd: float = randf_range(1.6, 5.2) * impulse_scale
+		_debris.append({
+			"node": mi,
+			"vel": Vector3(cos(ang) * spd, randf_range(2.6, 5.8) * impulse_scale, sin(ang) * spd),
+			"rot_vel": Vector3(randf_range(-10, 10), randf_range(-10, 10), randf_range(-10, 10)),
+			"settled": false,
+			"age": 0.0,
+		})
+
+
+func spawn_glow(pos: Vector2, color: Color, radius_2d: float, duration: float = 0.25, alpha: float = 0.45) -> void:
+	if _lights.size() >= 18:
+		var old: Dictionary = _lights.pop_front()
+		if is_instance_valid(old["node"]):
+			old["node"].queue_free()
+	var l := OmniLight3D.new()
+	l.position = Arena3DStage.to_world(pos, 0.75)
+	l.light_color = color
+	var energy: float = clampf(alpha * 8.6, 0.8, 16.5)
+	l.light_energy = energy
+	l.omni_range = clampf(radius_2d * S * 3.0, 2.4, 12.5)
+	l.omni_attenuation = 1.22
+	l.light_volumetric_fog_energy = 2.8
+	l.shadow_enabled = false
+	add_child(l)
+	_lights.append({
+		"node": l,
+		"life": duration,
+		"max_life": maxf(duration, 0.05),
+		"base_energy": energy,
+	})
+
+
+func spawn_burst(pos: Vector2, color: Color, count: int = 10, speed_min: float = 90.0, speed_max: float = 300.0, size: float = 4.0) -> void:
+	for i in range(count):
+		if _sparks.size() >= 460:
+			break
+		var ang: float = randf() * TAU
+		var spd: float = randf_range(speed_min, speed_max) * S
+		var life: float = randf_range(0.18, 0.46)
+		_sparks.append({
+			"pos": Arena3DStage.to_world(pos, randf_range(0.25, 0.6)),
+			"vel": Vector3(cos(ang) * spd, randf_range(1.2, 4.2), sin(ang) * spd),
+			"color": color,
+			"life": life,
+			"max_life": life,
+			"size": randf_range(size * 0.16, size * 0.34),
+			"cube": false,
+		})
+
+
+func spawn_directional_sparks(pos: Vector2, dir: Vector2, color: Color, count: int = 10, spread: float = 0.65, speed_min: float = 180.0, speed_max: float = 460.0) -> void:
+	var base_ang: float = dir.angle()
+	for i in range(count):
+		if _sparks.size() >= 460:
+			break
+		var ang: float = base_ang + randf_range(-spread, spread)
+		var spd: float = randf_range(speed_min, speed_max) * S
+		var life: float = randf_range(0.14, 0.34)
+		_sparks.append({
+			"pos": Arena3DStage.to_world(pos, randf_range(0.3, 0.55)),
+			"vel": Vector3(cos(ang) * spd, randf_range(0.8, 3.0), sin(ang) * spd),
+			"color": color,
+			"life": life,
+			"max_life": life,
+			"size": randf_range(0.75, 1.45),
+			"cube": false,
+		})
+
+
+func spawn_glitch_cubes(pos: Vector2, color: Color, count: int = 8) -> void:
+	for i in range(count):
+		if _sparks.size() >= 460:
+			break
+		var ang: float = randf() * TAU
+		var spd: float = randf_range(80.0, 260.0) * S
+		var life: float = randf_range(0.24, 0.55)
+		_sparks.append({
+			"pos": Arena3DStage.to_world(pos, randf_range(0.25, 0.7)),
+			"vel": Vector3(cos(ang) * spd, randf_range(1.4, 3.6), sin(ang) * spd),
+			"color": color,
+			"life": life,
+			"max_life": life,
+			"size": randf_range(1.4, 2.5),
+			"cube": true,
+		})
+
+
+func spawn_muzzle_flash(pos: Vector2, dir: Vector2, color: Color, scale_mult: float = 1.0) -> void:
+	spawn_muzzle_flash_typed(pos, dir, color, "pulse", scale_mult)
+
+
+func spawn_muzzle_flash_typed(pos: Vector2, dir: Vector2, color: Color, weapon_type: String = "pulse", scale_mult: float = 1.0) -> void:
+	var norm_dir: Vector2 = dir.normalized() if dir.length_squared() > 0.001 else Vector2.RIGHT
+	spawn_glow(pos + norm_dir * 14.0, color.lerp(Color.WHITE, 0.30), 95.0 * scale_mult, 0.11, 0.95)
+
+	if weapon_type == "shotgun":
+		# 1. Comic 65-deg orange/magenta explosive blast cone anchored squarely at shotgun barrel height!
+		_spawn_oriented_fx_sprite(
+			pos + norm_dir * 4.0,
+			norm_dir,
+			_tex_muzzle_shotgun,
+			Color(1.50, 1.32, 1.25, 1.0),
+			0.0048 * scale_mult,
+			0.12,
+			0.78,
+			0.56 * scale_mult
+		)
+		# 2. Vertical 3D air-compression shockwave ring blasting forward from barrel!
+		spawn_vertical_ring(pos + norm_dir * 16.0, norm_dir, 6.0, 48.0 * scale_mult, Color(1.0, 0.45, 0.18), 0.18, 0.78)
+		# 3. Lit gunpowder smoke puffs illuminated by the fiery muzzle flash!
+		for i in range(3):
+			var sp_dir: Vector2 = norm_dir.rotated(randf_range(-0.55, 0.55))
+			spawn_smoke_puff(
+				pos + sp_dir * randf_range(12.0, 32.0),
+				Vector3(sp_dir.x * randf_range(0.6, 1.6), randf_range(0.5, 1.1), sp_dir.y * randf_range(0.6, 1.6)),
+				randf_range(0.45, 0.80),
+				randf_range(0.32, 0.52),
+				Color(0.35, 0.24, 0.28, 0.62)
+			)
+		# 4. Dense wall of razor-sharp orange/magenta sparks + shell casing
+		spawn_directional_sparks(pos + norm_dir * 8.0, norm_dir, Color(1.0, 0.62, 0.20), 14, 0.62, 260.0, 560.0)
+		spawn_shell_casing(pos - norm_dir * 14.0, norm_dir, Color(1.0, 0.28, 0.52))
+	elif weapon_type == "rail":
+		# Explosive white-cyan comic starburst + vertical Mach ring squarely at rail barrel height!
+		spawn_impact_star(pos + norm_dir * 10.0, Color(0.75, 0.98, 1.0), 1.65 * scale_mult, 0.095, 0.78)
+		spawn_vertical_ring(pos + norm_dir * 14.0, norm_dir, 8.0, 62.0, Color(0.6, 0.98, 1.0), 0.24, 0.78)
+		spawn_directional_sparks(pos + norm_dir * 10.0, norm_dir, Color(0.65, 0.98, 1.0), 16, 0.52, 280.0, 620.0)
+	else:
+		# Pulse rifle: crisp hand-drawn comic plasma spike burst + glowing ejected shell casing!
+		_spawn_oriented_fx_sprite(
+			pos + norm_dir * 4.0,
+			norm_dir,
+			_tex_muzzle_pulse,
+			color.lerp(Color.WHITE, 0.35) * 1.50,
+			0.0038 * scale_mult,
+			0.090,
+			0.78,
+			0.38 * scale_mult
+		)
+		spawn_directional_sparks(pos + norm_dir * 8.0, norm_dir, color, 6, 0.36, 280.0, 520.0)
+		spawn_shell_casing(pos - norm_dir * 12.0, norm_dir, Color(0.25, 0.95, 1.0))
+
+
+func _spawn_oriented_fx_sprite(
+	pos: Vector2,
+	dir: Vector2,
+	tex: Texture2D,
+	col: Color,
+	pixel_sz: float,
+	duration: float,
+	height_y: float = 0.58,
+	forward_offset_m: float = 0.38
+) -> void:
+	if tex == null:
+		return
+	if _fx_sprites.size() >= 48:
+		var old: Dictionary = _fx_sprites.pop_front()
+		if is_instance_valid(old["node"]):
+			old["node"].queue_free()
+	var pivot := Node3D.new()
+	pivot.position = Arena3DStage.to_world(pos, height_y)
+	pivot.rotation.y = -dir.angle()
+	var sp := Sprite3D.new()
+	sp.texture = tex
+	sp.pixel_size = pixel_sz
+	sp.shaded = false
+	sp.transparent = true
+	sp.double_sided = true
+	sp.flip_v = randf() > 0.5
+	sp.rotation_degrees.x = -50.0
+	sp.position = Vector3(forward_offset_m, 0.0, 0.0)
+	sp.modulate = col
+	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pivot.add_child(sp)
+	add_child(pivot)
+	_fx_sprites.append({
+		"node": pivot,
+		"sprite": sp,
+		"color": col,
+		"life": duration,
+		"max_life": maxf(duration, 0.02),
+		"base_scale": 1.0,
+		"peak_pop": 1.28,
+		"is_star": false,
+	})
+
+
+## 2-Frame Comic Impact Starburst (white hot core + bold ink rim for heavy hit / crit / rail / slash peak frames!)
+func spawn_impact_star(pos: Vector2, color: Color, scale_mult: float = 1.0, duration: float = 0.068, height_y: float = 0.68) -> void:
+	if _tex_impact_star == null:
+		return
+	if _fx_sprites.size() >= 48:
+		var old: Dictionary = _fx_sprites.pop_front()
+		if is_instance_valid(old["node"]):
+			old["node"].queue_free()
+	var pivot := Node3D.new()
+	pivot.position = Arena3DStage.to_world(pos, height_y)
+	pivot.rotation_degrees.x = -38.0
+	pivot.rotation.z = randf() * TAU
+	var sp := Sprite3D.new()
+	sp.texture = _tex_impact_star
+	sp.pixel_size = 0.0042 * scale_mult
+	sp.shaded = false
+	sp.transparent = true
+	sp.double_sided = true
+	sp.modulate = color.lerp(Color.WHITE, 0.55) * 1.65
+	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pivot.add_child(sp)
+	add_child(pivot)
+	_fx_sprites.append({
+		"node": pivot,
+		"sprite": sp,
+		"color": color.lerp(Color.WHITE, 0.55) * 1.65,
+		"life": duration,
+		"max_life": maxf(duration, 0.02),
+		"base_scale": 1.0,
+		"peak_pop": 1.45,
+		"is_star": true,
+	})
+
+
+## Anime / Cyber Katana "One-Flash" diagonal razor cut line on enemy hit or bullet deflection!
+func spawn_cross_cut(pos: Vector2, angle: float, color: Color, length_2d: float = 115.0, duration: float = 0.14) -> void:
+	if _cuts.size() >= 28:
+		var old: Dictionary = _cuts.pop_front()
+		if is_instance_valid(old["node"]):
+			old["node"].queue_free()
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(maxf(length_2d * S, 0.55), 0.032, 0.042)
+	mi.mesh = bm
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = color.lerp(Color.WHITE, 0.65) * 3.2
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = Arena3DStage.to_world(pos, 0.64)
+	mi.rotation.y = -angle
+	mi.rotation.z = randf_range(-0.32, 0.32)
+	add_child(mi)
+	_cuts.append({
+		"node": mi,
+		"mat": mat,
+		"color": color.lerp(Color.WHITE, 0.65),
+		"life": duration,
+		"max_life": maxf(duration, 0.04),
+	})
+
+
+## Vertical 3D air-compression / Mach shock ring perpendicular to the firing axis!
+func spawn_vertical_ring(pos: Vector2, dir: Vector2, r_start: float, r_end: float, color: Color, duration: float = 0.22, height_y: float = 0.78) -> void:
+	if _vrings.size() >= 36:
+		var old: Dictionary = _vrings.pop_front()
+		if is_instance_valid(old["node"]):
+			old["node"].queue_free()
+	var norm_dir: Vector2 = dir.normalized() if dir.length_squared() > 0.001 else Vector2.RIGHT
+	var mi := MeshInstance3D.new()
+	mi.mesh = _ring_mesh
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = color.lerp(Color.WHITE, 0.35) * 2.5
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = Arena3DStage.to_world(pos, height_y)
+	# Orient torus normal along the 3D firing axis!
+	mi.rotation = Vector3(0.0, -norm_dir.angle(), PI * 0.5)
+	var rs: float = maxf(r_start * S, 0.05)
+	mi.scale = Vector3(rs, 0.22, rs)
+	add_child(mi)
+	_vrings.append({
+		"node": mi,
+		"mat": mat,
+		"r_start": rs,
+		"r_end": maxf(r_end * S, 0.18),
+		"color": color.lerp(Color.WHITE, 0.35),
+		"life": duration,
+		"max_life": maxf(duration, 0.05),
+	})
+
+
+## Physical bouncing glowing energy shell casing ejected from firearm breach!
+func spawn_shell_casing(pos: Vector2, dir: Vector2, color: Color) -> void:
+	if _shells.size() >= 36:
+		var old: Dictionary = _shells.pop_front()
+		if is_instance_valid(old["node"]):
+			old["node"].queue_free()
+	var mi := MeshInstance3D.new()
+	mi.mesh = _shell_mesh
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.18, 0.20, 0.26)
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = 2.4
+	mat.metallic = 0.85
+	mat.roughness = 0.25
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = Arena3DStage.to_world(pos, 0.62)
+	add_child(mi)
+	var eject_2d: Vector2 = (-dir.normalized()).rotated(randf_range(0.55, 1.15) * (1.0 if randf() > 0.5 else -1.0))
+	var spd: float = randf_range(1.4, 2.6)
+	_shells.append({
+		"node": mi,
+		"vel": Vector3(eject_2d.x * spd, randf_range(2.2, 3.4), eject_2d.y * spd),
+		"rot_vel": Vector3(randf_range(-16, 16), randf_range(-16, 16), randf_range(-16, 16)),
+		"life": 0.95,
+		"max_life": 0.95,
+	})
+
+
+## Ultra-fast high-velocity tracer line drawn via shared ImmediateMesh (zero node overhead!)
+func spawn_bullet_tracer(from_pos: Vector2, to_pos: Vector2, color: Color, duration: float = 0.055) -> void:
+	if _tracers.size() >= 64:
+		_tracers.pop_front()
+	_tracers.append({
+		"pts": [Arena3DStage.to_world(from_pos, 0.54), Arena3DStage.to_world(to_pos, 0.54)],
+		"color": color.lerp(Color.WHITE, 0.45),
+		"life": duration,
+		"max_life": maxf(duration, 0.02),
+	})
+
+
+func spawn_ring(pos: Vector2, r_start: float, r_end: float, color: Color, duration: float = 0.28, _width: float = 3.0) -> void:
+	if _rings.size() >= 36:
+		var old: Dictionary = _rings.pop_front()
+		if is_instance_valid(old["node"]):
+			old["node"].queue_free()
+	var mi := MeshInstance3D.new()
+	mi.mesh = _ring_mesh
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = color * 2.2
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = Arena3DStage.to_world(pos, 0.06)
+	var rs: float = maxf(r_start * S, 0.05)
+	mi.scale = Vector3(rs, 0.14, rs)
+	add_child(mi)
+	_rings.append({
+		"node": mi,
+		"mat": mat,
+		"r_start": rs,
+		"r_end": maxf(r_end * S, 0.15),
+		"color": color,
+		"life": duration,
+		"max_life": maxf(duration, 0.05),
+	})
+
+
+## Upgraded Rail Cannon Composite Beam:
+## - Dual-layer (White-Hot Swelling Impact Core + Electric Cyan Sheath) with 1.8x 2-frame expansion pop!
+## - 5 Vertical 3D Mach Shock Rings evenly spaced along firing trajectory!
+## - 2 Helical High-Voltage 3D Plasma Arcs coiling around the beam + floor scorch decals!
+func spawn_beam(from_pos: Vector2, to_pos: Vector2, color: Color, width: float = 20.0, duration: float = 0.32) -> void:
+	var diff := to_pos - from_pos
+	var norm_dir: Vector2 = diff.normalized() if diff.length_squared() > 0.01 else Vector2.RIGHT
+	var length_3d: float = maxf(diff.length() * S, 0.1)
+	var mid_2d := (from_pos + to_pos) * 0.5
+
+	var root := Node3D.new()
+	root.position = Arena3DStage.to_world(mid_2d, 0.78)
+	root.rotation.y = -norm_dir.angle()
+
+	# Outer neon plasma sheath
+	var outer := MeshInstance3D.new()
+	var obm := BoxMesh.new()
+	obm.size = Vector3(length_3d, width * S * 0.55, width * S * 1.10)
+	outer.mesh = obm
+	var omat := StandardMaterial3D.new()
+	omat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	omat.albedo_color = color * 2.5
+	omat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	omat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	outer.material_override = omat
+	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(outer)
+
+	# Inner pure white-hot impact core (swells violently on frames 1-2, then snaps to ionized filament!)
+	var core := MeshInstance3D.new()
+	var cbm := BoxMesh.new()
+	cbm.size = Vector3(length_3d, width * S * 0.36, width * S * 0.58)
+	core.mesh = cbm
+	var cmat := StandardMaterial3D.new()
+	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cmat.albedo_color = Color(3.6, 3.6, 3.8, 1.0)
+	cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	core.material_override = cmat
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(core)
+
+	add_child(root)
+	_beams.append({
+		"node": root,
+		"outer": outer,
+		"core": core,
+		"omat": omat,
+		"cmat": cmat,
+		"color": color,
+		"life": duration,
+		"max_life": maxf(duration, 0.05),
+	})
+
+	# 5 Vertical 3D Mach Shock Rings along the rail beam!
+	for k in range(5):
+		var u: float = 0.06 + float(k) * 0.19
+		var r_pos: Vector2 = from_pos.lerp(to_pos, u)
+		var r_max: float = lerpf(46.0, 26.0, u)
+		spawn_vertical_ring(r_pos, norm_dir, 6.0, r_max, color, 0.24 + float(k) * 0.015)
+
+	# 2 Coiling 3D Helical High-Voltage Plasma Arcs spiraling along the beam!
+	var perp := Vector2(-norm_dir.y, norm_dir.x)
+	for strand in range(2):
+		var pts: Array[Vector3] = []
+		var phase: float = float(strand) * PI
+		var segs: int = 24
+		for i in range(segs + 1):
+			var u: float = float(i) / float(segs)
+			var ang: float = u * TAU * 4.5 + phase
+			var rad_amp: float = (18.0 if strand == 0 else 13.0) * sin(u * PI * 0.9 + 0.1)
+			var p2: Vector2 = from_pos.lerp(to_pos, u) + perp * (cos(ang) * rad_amp)
+			var py: float = 0.54 + sin(ang) * (rad_amp * S)
+			pts.append(Arena3DStage.to_world(p2, maxf(py, 0.10)))
+		_arcs.append({"pts": pts, "color": color.lerp(Color.WHITE, 0.35), "life": duration * 0.92, "max_life": duration * 0.92})
+
+	# Floor illumination, molten cooling scorch trail & vapor wisps!
+	spawn_glow(from_pos.lerp(to_pos, 0.25), color, 180.0, duration, 1.05)
+	spawn_glow(from_pos.lerp(to_pos, 0.65), color, 180.0, duration, 0.90)
+	spawn_scorch_crater(from_pos.lerp(to_pos, 0.22), 54.0, color)
+	spawn_scorch_crater(from_pos.lerp(to_pos, 0.56), 46.0, color)
+
+
+## Upgraded 3-Layer Hand-Drawn Brush 3D Katana Crescent Slash:
+## - UV-mapped curved ribbon using hand-painted comic ink brush texture (white razor edge + cyan dry-brush + magenta trail)
+## - 2-frame white-hot impact flash pop on swing release + high-velocity edge sparks!
+func spawn_slash_arc(
+	center: Vector2,
+	angle: float,
+	radius_2d: float,
+	arc_rad: float,
+	swing_sign: float,
+	color: Color,
+	accent: Color = Color(1.0, 0.18, 0.62, 1.0),
+	duration: float = 0.24
+) -> void:
+	var r_m: float = maxf(radius_2d * S, 0.42)
+	var half_arc: float = arc_rad * 0.5
+	var segs: int = 24
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var outer_pts: Array[Vector3] = []
+	var inner_pts: Array[Vector3] = []
+	var u_vals: Array[float] = []
+
+	for i in range(segs + 1):
+		var u: float = float(i) / float(segs)
+		# Map U along sweep direction so leading razor edge is always sharp!
+		var u_tex: float = u if swing_sign > 0.0 else (1.0 - u)
+		var a: float = lerpf(-half_arc, half_arc, u)
+		var taper: float = sin(u * PI)
+		var thick: float = r_m * 0.52 * (0.25 + 0.75 * taper)
+		var ca: float = cos(a)
+		var sa: float = sin(a)
+		outer_pts.append(Vector3(ca * (r_m + thick * 0.18), 0.0, sa * (r_m + thick * 0.18)))
+		inner_pts.append(Vector3(ca * maxf(r_m - thick, 0.14), 0.0, sa * maxf(r_m - thick, 0.14)))
+		u_vals.append(u_tex)
+
+	for i in range(segs):
+		st.set_uv(Vector2(u_vals[i], 0.0))
+		st.add_vertex(outer_pts[i])
+		st.set_uv(Vector2(u_vals[i + 1], 0.0))
+		st.add_vertex(outer_pts[i + 1])
+		st.set_uv(Vector2(u_vals[i], 1.0))
+		st.add_vertex(inner_pts[i])
+
+		st.set_uv(Vector2(u_vals[i + 1], 0.0))
+		st.add_vertex(outer_pts[i + 1])
+		st.set_uv(Vector2(u_vals[i + 1], 1.0))
+		st.add_vertex(inner_pts[i + 1])
+		st.set_uv(Vector2(u_vals[i], 1.0))
+		st.add_vertex(inner_pts[i])
+
+	var mesh := st.commit()
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if _tex_slash_brush != null:
+		mat.albedo_texture = _tex_slash_brush
+	mat.albedo_color = color.lerp(Color.WHITE, 0.55) * 2.8
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = Arena3DStage.to_world(center, 0.56)
+	mi.rotation.y = -angle
+	mi.rotation.z = 0.18 * swing_sign
+	add_child(mi)
+
+	# Secondary crisp inner accent crescent for layered anime depth!
+	var inner_mi := MeshInstance3D.new()
+	inner_mi.mesh = mesh
+	var imat := StandardMaterial3D.new()
+	imat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if _tex_slash_brush != null:
+		imat.albedo_texture = _tex_slash_brush
+	imat.albedo_color = accent * 2.1
+	imat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	imat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	imat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	inner_mi.material_override = imat
+	inner_mi.scale = Vector3(0.84, 1.0, 0.84)
+	inner_mi.position = Vector3(0.0, -0.04, 0.0)
+	inner_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.add_child(inner_mi)
+
+	_slashes.append({
+		"node": mi,
+		"mat": mat,
+		"imat": imat,
+		"color": color,
+		"accent": accent,
+		"life": duration,
+		"max_life": maxf(duration, 0.05),
+		"swing_sign": swing_sign,
+		"base_y_rot": -angle,
+	})
+	spawn_glow(center + Vector2.from_angle(angle) * (radius_2d * 0.55), color, radius_2d * 1.55, duration, 1.05)
+
+
+func spawn_arc_lightning(from_pos: Vector2, to_pos: Vector2, color: Color, segments: int = 7, jitter: float = 18.0, duration: float = 0.16) -> void:
+	var pts: Array[Vector3] = []
+	var diff := to_pos - from_pos
+	var perp := Vector2(-diff.y, diff.x).normalized()
+	pts.append(Arena3DStage.to_world(from_pos, 0.50))
+	for i in range(1, segments):
+		var u: float = float(i) / float(segments)
+		var mid := from_pos.lerp(to_pos, u) + perp * randf_range(-jitter, jitter)
+		pts.append(Arena3DStage.to_world(mid, randf_range(0.35, 0.75)))
+	pts.append(Arena3DStage.to_world(to_pos, 0.50))
+	_arcs.append({"pts": pts, "color": color, "life": duration, "max_life": maxf(duration, 0.05)})
+
+
+func spawn_tentacle_whip(from_pos: Vector2, to_pos: Vector2, color: Color, duration: float = 0.28) -> void:
+	var pts: Array[Vector3] = []
+	var diff := to_pos - from_pos
+	var perp := Vector2(-diff.y, diff.x).normalized()
+	var sign_w: float = 1.0 if randf() > 0.5 else -1.0
+	for i in range(10):
+		var u: float = float(i) / 9.0
+		var wave: float = sin(u * PI * 2.0) * 28.0 * sign_w * (1.0 - absf(u - 0.5))
+		var p := from_pos.lerp(to_pos, u) + perp * wave
+		pts.append(Arena3DStage.to_world(p, 0.32 + sin(u * PI) * 0.42))
+	_whips.append({"pts": pts, "color": color, "life": duration, "max_life": maxf(duration, 0.05)})
+	spawn_glow(to_pos, color, 95.0, duration, 0.55)
+
+
+func spawn_afterimage(pos: Vector2, _angle: float, color: Color, tex: Texture2D = null, flip_h: bool = false, frame_idx: int = 0, hframes: int = 1, vframes: int = 1, pixel_sz: float = 0.0026) -> void:
+	if _afterimages.size() >= 18:
+		var old: Dictionary = _afterimages.pop_front()
+		if is_instance_valid(old["node"]):
+			old["node"].queue_free()
+	var sp := Sprite3D.new()
+	if tex != null:
+		sp.texture = tex
+		sp.hframes = hframes
+		sp.vframes = vframes
+		sp.frame = frame_idx
+		sp.flip_h = flip_h
+		sp.pixel_size = pixel_sz
+	else:
+		sp.texture = _tex_smoke
+		sp.pixel_size = 0.004
+	sp.shaded = false
+	sp.transparent = true
+	sp.rotation_degrees.x = -34.0
+	sp.position = Arena3DStage.to_world(pos, 0.55)
+	sp.modulate = Color(color.r * 1.4, color.g * 1.4, color.b * 1.4, 0.58)
+	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sp)
+	_afterimages.append({"node": sp, "color": color, "life": 0.22, "max_life": 0.22})
+
+
+func spawn_text(pos: Vector2, text: String, color: Color, is_crit: bool = false) -> void:
+	if _texts.size() > 75:
+		_texts.pop_front()
+	_texts.append({
+		"world_pos": Arena3DStage.to_world(pos + Vector2(randf_range(-16, 16), randf_range(-12, 12)), 1.05),
+		"text": text,
+		"color": color,
+		"is_crit": is_crit,
+		"life": 0.68 if is_crit else 0.52,
+		"max_life": 0.68 if is_crit else 0.52,
+	})
+
+
+func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
+	# 1. Dynamic lights decay
+	for i in range(_lights.size() - 1, -1, -1):
+		var d: Dictionary = _lights[i]
+		d["life"] = float(d["life"]) - delta
+		if float(d["life"]) <= 0.0 or not is_instance_valid(d["node"]):
+			if is_instance_valid(d["node"]):
+				d["node"].queue_free()
+			_lights.remove_at(i)
+		else:
+			var t: float = float(d["life"]) / float(d["max_life"])
+			(d["node"] as OmniLight3D).light_energy = float(d["base_energy"]) * (t * t)
+
+	# 2. Lit billowing smoke clouds
+	for i in range(_smokes.size() - 1, -1, -1):
+		var d: Dictionary = _smokes[i]
+		d["life"] = float(d["life"]) - delta
+		var sp: Sprite3D = d["node"]
+		if float(d["life"]) <= 0.0 or not is_instance_valid(sp):
+			if is_instance_valid(sp):
+				sp.queue_free()
+			_smokes.remove_at(i)
+		else:
+			var frac: float = 1.0 - float(d["life"]) / float(d["max_life"])
+			var vel: Vector3 = d["vel"]
+			sp.position += vel * delta
+			d["vel"] = vel * (1.0 - minf(delta * 2.2, 0.9))
+			var sc: float = float(d["base_scale"]) * (0.75 + frac * 1.45)
+			sp.scale = Vector3(sc, sc, sc)
+			var alpha: float = sin(clampf(frac, 0.0, 1.0) * PI) * 0.85
+			sp.modulate.a = alpha
+
+	# 3. Decals ember cooling & slow expiration
+	for i in range(_decals.size() - 1, -1, -1):
+		var d: Dictionary = _decals[i]
+		var dec: Decal = d["node"]
+		if not is_instance_valid(dec):
+			_decals.remove_at(i)
+			continue
+		var age: float = float(d["age"]) + delta
+		d["age"] = age
+		var cool: float = float(d["ember_cool"])
+		if cool > 0.0:
+			var e_frac: float = clampf(1.0 - age / cool, 0.0, 1.0)
+			dec.emission_energy = float(d["base_em"]) * (e_frac * e_frac)
+		var max_age: float = float(d["max_age"])
+		if age >= max_age:
+			dec.queue_free()
+			_decals.remove_at(i)
+		elif age > max_age - 3.0:
+			dec.modulate.a = clampf((max_age - age) / 3.0, 0.0, 1.0) * 0.85
+
+	# 4. Physical bouncing 3D debris chunks settling on the floor
+	for i in range(_debris.size() - 1, -1, -1):
+		var d: Dictionary = _debris[i]
+		var mi: MeshInstance3D = d["node"]
+		if not is_instance_valid(mi):
+			_debris.remove_at(i)
+			continue
+		d["age"] = float(d["age"]) + delta
+		if not bool(d["settled"]):
+			var vel: Vector3 = d["vel"]
+			vel.y -= 15.5 * delta
+			mi.position += vel * delta
+			mi.rotation += (d["rot_vel"] as Vector3) * delta
+			if mi.position.y <= 0.05:
+				mi.position.y = 0.05
+				vel.y = -vel.y * 0.42
+				vel.x *= 0.62
+				vel.z *= 0.62
+				d["rot_vel"] = (d["rot_vel"] as Vector3) * 0.55
+				if absf(vel.y) < 0.45 and Vector2(vel.x, vel.z).length() < 0.35:
+					d["settled"] = true
+					mi.rotation.x = 0.0
+					mi.rotation.z = 0.0
+			d["vel"] = vel
+
+	# 4b. Physical bouncing glowing shell casings
+	for i in range(_shells.size() - 1, -1, -1):
+		var d: Dictionary = _shells[i]
+		var mi: MeshInstance3D = d["node"]
+		d["life"] = float(d["life"]) - delta
+		if float(d["life"]) <= 0.0 or not is_instance_valid(mi):
+			if is_instance_valid(mi):
+				mi.queue_free()
+			_shells.remove_at(i)
+			continue
+		var vel: Vector3 = d["vel"]
+		vel.y -= 14.5 * delta
+		mi.position += vel * delta
+		mi.rotation += (d["rot_vel"] as Vector3) * delta
+		if mi.position.y <= 0.03:
+			mi.position.y = 0.03
+			vel.y = -vel.y * 0.45
+			vel.x *= 0.65
+			vel.z *= 0.65
+			d["rot_vel"] = (d["rot_vel"] as Vector3) * 0.6
+		d["vel"] = vel
+
+	# 5. Fast MultiMesh razor spark needles & glitch cubes
+	var mm := _spark_mm.multimesh
+	var vis: int = 0
+	for i in range(_sparks.size() - 1, -1, -1):
+		var spk: Dictionary = _sparks[i]
+		spk["life"] = float(spk["life"]) - delta
+		if float(spk["life"]) <= 0.0:
+			_sparks.remove_at(i)
+			continue
+		var vel: Vector3 = spk["vel"]
+		vel.y -= 9.5 * delta
+		var p: Vector3 = (spk["pos"] as Vector3) + vel * delta
+		if p.y < 0.04:
+			p.y = 0.04
+			vel.y = -vel.y * 0.4
+		spk["pos"] = p
+		spk["vel"] = vel
+		var t: float = float(spk["life"]) / float(spk["max_life"])
+		var sz: float = float(spk["size"]) * (0.45 + 0.65 * t)
+		var b_xform := Basis.IDENTITY
+		if bool(spk["cube"]):
+			b_xform = Basis.from_euler(Vector3(t * 6.0, t * 9.0, t * 4.0)).scaled(Vector3(sz * 1.4, sz * 1.4, sz * 0.45))
+		else:
+			var spd_len: float = vel.length()
+			if spd_len > 0.08:
+				var stretch: float = clampf(spd_len * 0.55, 1.2, 3.6)
+				b_xform = Basis.looking_at(vel.normalized(), Vector3.UP).scaled(Vector3(sz * 0.55, sz * 0.55, sz * stretch))
+			else:
+				b_xform = Basis.IDENTITY.scaled(Vector3(sz * 0.5, sz * 0.5, sz))
+		mm.set_instance_transform(vis, Transform3D(b_xform, p))
+		var c: Color = spk["color"]
+		mm.set_instance_color(vis, Color(c.r * 2.7, c.g * 2.7, c.b * 2.7, t))
+		vis += 1
+	mm.visible_instance_count = vis
+
+	# 6. Expanding ground shockwave rings
+	for i in range(_rings.size() - 1, -1, -1):
+		var d: Dictionary = _rings[i]
+		d["life"] = float(d["life"]) - delta
+		var mi: MeshInstance3D = d["node"]
+		if float(d["life"]) <= 0.0 or not is_instance_valid(mi):
+			if is_instance_valid(mi):
+				mi.queue_free()
+			_rings.remove_at(i)
+		else:
+			var frac: float = 1.0 - float(d["life"]) / float(d["max_life"])
+			var rad: float = lerpf(float(d["r_start"]), float(d["r_end"]), 1.0 - pow(1.0 - frac, 2.2))
+			mi.scale = Vector3(rad, 0.12, rad)
+			var mat: StandardMaterial3D = d["mat"]
+			var c: Color = d["color"]
+			mat.albedo_color = Color(c.r * 2.2, c.g * 2.2, c.b * 2.2, (1.0 - frac) * 0.88)
+
+	# 6b. Expanding vertical 3D Mach / air-compression shock rings
+	for i in range(_vrings.size() - 1, -1, -1):
+		var d: Dictionary = _vrings[i]
+		d["life"] = float(d["life"]) - delta
+		var mi: MeshInstance3D = d["node"]
+		if float(d["life"]) <= 0.0 or not is_instance_valid(mi):
+			if is_instance_valid(mi):
+				mi.queue_free()
+			_vrings.remove_at(i)
+		else:
+			var frac: float = 1.0 - float(d["life"]) / float(d["max_life"])
+			var rad: float = lerpf(float(d["r_start"]), float(d["r_end"]), 1.0 - pow(1.0 - frac, 2.5))
+			mi.scale = Vector3(rad, 0.22 * (1.0 - frac * 0.65), rad)
+			var mat: StandardMaterial3D = d["mat"]
+			var c: Color = d["color"]
+			mat.albedo_color = Color(c.r * 2.5, c.g * 2.5, c.b * 2.5, (1.0 - frac) * 0.92)
+
+	# 7. Dual-layer swelling impact Rail Cannon beams (1.8x 2-frame pop -> razor ionized filament!)
+	for i in range(_beams.size() - 1, -1, -1):
+		var d: Dictionary = _beams[i]
+		d["life"] = float(d["life"]) - delta
+		var root: Node3D = d["node"]
+		if float(d["life"]) <= 0.0 or not is_instance_valid(root):
+			if is_instance_valid(root):
+				root.queue_free()
+			_beams.remove_at(i)
+		else:
+			var t: float = clampf(float(d["life"]) / float(d["max_life"]), 0.0, 1.0)
+			var prog: float = 1.0 - t
+			# First 22% of beam life = explosive 1.8x impact flare swell!
+			var swell: float = lerpf(1.85, 1.0, prog / 0.22) if prog < 0.22 else pow(t / 0.78, 1.45)
+			var core_sc: float = swell * (1.15 if prog < 0.20 else 0.72)
+			(d["outer"] as MeshInstance3D).scale = Vector3(1.0, swell, swell)
+			(d["core"] as MeshInstance3D).scale = Vector3(1.0, core_sc, core_sc)
+			var c: Color = d["color"]
+			(d["omat"] as StandardMaterial3D).albedo_color = Color(c.r * 2.6, c.g * 2.6, c.b * 2.6, t)
+			(d["cmat"] as StandardMaterial3D).albedo_color = Color(3.6, 3.6, 3.8, minf(t * 1.4, 1.0))
+
+	# 7b. Hand-drawn 3-layer 3D Cyber Katana Slash Crescent Arcs (2-frame white-hot impact flash!)
+	for i in range(_slashes.size() - 1, -1, -1):
+		var d: Dictionary = _slashes[i]
+		d["life"] = float(d["life"]) - delta
+		var mi: MeshInstance3D = d["node"]
+		if float(d["life"]) <= 0.0 or not is_instance_valid(mi):
+			if is_instance_valid(mi):
+				mi.queue_free()
+			_slashes.remove_at(i)
+		else:
+			var t: float = clampf(float(d["life"]) / float(d["max_life"]), 0.0, 1.0)
+			var prog: float = 1.0 - t
+			var sc: float = 0.88 + prog * 0.24
+			mi.scale = Vector3(sc, 1.0, sc)
+			mi.rotation.y = float(d["base_y_rot"]) + float(d["swing_sign"]) * prog * 0.34
+			var mat: StandardMaterial3D = d["mat"]
+			var imat: StandardMaterial3D = d["imat"]
+			var c: Color = d["color"]
+			var ac: Color = d["accent"]
+			var impact_boost: float = 3.6 if prog < 0.26 else 2.2
+			var col_mix: Color = c.lerp(Color.WHITE, 0.82 if prog < 0.26 else 0.35)
+			mat.albedo_color = Color(col_mix.r * impact_boost, col_mix.g * impact_boost, col_mix.b * impact_boost, pow(t, 0.72))
+			imat.albedo_color = Color(ac.r * 2.2, ac.g * 2.2, ac.b * 2.2, pow(t, 0.85) * 0.85)
+
+	# 7c. Hand-drawn Comic Muzzle Flashes & 2-Frame Impact Starbursts
+	for i in range(_fx_sprites.size() - 1, -1, -1):
+		var d: Dictionary = _fx_sprites[i]
+		d["life"] = float(d["life"]) - delta
+		var pivot: Node3D = d["node"]
+		if float(d["life"]) <= 0.0 or not is_instance_valid(pivot):
+			if is_instance_valid(pivot):
+				pivot.queue_free()
+			_fx_sprites.remove_at(i)
+		else:
+			var t: float = clampf(float(d["life"]) / float(d["max_life"]), 0.0, 1.0)
+			var prog: float = 1.0 - t
+			var pop: float = lerpf(float(d["peak_pop"]), 0.65, prog) if bool(d["is_star"]) else lerpf(0.85, float(d["peak_pop"]), minf(prog * 2.5, 1.0)) * (0.55 + 0.45 * t)
+			pivot.scale = Vector3(pop, pop, pop)
+			var sp: Sprite3D = d["sprite"]
+			var c: Color = d["color"]
+			sp.modulate = Color(c.r, c.g, c.b, minf(t * 1.6, 1.0))
+
+	# 7d. Anime "One-Flash" Katana Cross-Cut Razor Lines
+	for i in range(_cuts.size() - 1, -1, -1):
+		var d: Dictionary = _cuts[i]
+		d["life"] = float(d["life"]) - delta
+		var mi: MeshInstance3D = d["node"]
+		if float(d["life"]) <= 0.0 or not is_instance_valid(mi):
+			if is_instance_valid(mi):
+				mi.queue_free()
+			_cuts.remove_at(i)
+		else:
+			var t: float = clampf(float(d["life"]) / float(d["max_life"]), 0.0, 1.0)
+			var prog: float = 1.0 - t
+			mi.scale = Vector3(1.0 + prog * 0.55, t * 1.2, t * 1.2)
+			var c: Color = d["color"]
+			(d["mat"] as StandardMaterial3D).albedo_color = Color(c.r * 3.2, c.g * 3.2, c.b * 3.2, t)
+
+	# 8. Dash afterimages
+	for i in range(_afterimages.size() - 1, -1, -1):
+		var d: Dictionary = _afterimages[i]
+		d["life"] = float(d["life"]) - delta
+		var sp: Sprite3D = d["node"]
+		if float(d["life"]) <= 0.0 or not is_instance_valid(sp):
+			if is_instance_valid(sp):
+				sp.queue_free()
+			_afterimages.remove_at(i)
+		else:
+			var t: float = float(d["life"]) / float(d["max_life"])
+			sp.modulate.a = t * 0.55
+
+	# 9. ImmediateMesh arcs, tentacle whips & ultra-fast bullet tracers
+	_line_mesh.clear_surfaces()
+	var has_lines: bool = false
+	for arr in [_arcs, _whips, _tracers]:
+		for i in range(arr.size() - 1, -1, -1):
+			var d: Dictionary = arr[i]
+			d["life"] = float(d["life"]) - delta
+			if float(d["life"]) <= 0.0:
+				arr.remove_at(i)
+			else:
+				has_lines = true
+	if has_lines:
+		_line_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
+		for arr in [_arcs, _whips, _tracers]:
+			for d in arr:
+				var t: float = float(d["life"]) / float(d["max_life"])
+				var c: Color = d["color"]
+				var col := Color(c.r * 2.5, c.g * 2.5, c.b * 2.5, t)
+				var pts: Array = d["pts"]
+				for k in range(pts.size() - 1):
+					_line_mesh.surface_set_color(col)
+					_line_mesh.surface_add_vertex(pts[k])
+					_line_mesh.surface_set_color(col)
+					_line_mesh.surface_add_vertex(pts[k + 1])
+		_line_mesh.surface_end()
+
+	# 10. Floating damage texts
+	for i in range(_texts.size() - 1, -1, -1):
+		var tx: Dictionary = _texts[i]
+		tx["life"] = float(tx["life"]) - delta
+		if float(tx["life"]) <= 0.0:
+			_texts.remove_at(i)
+		else:
+			tx["world_pos"] = (tx["world_pos"] as Vector3) + Vector3(0.0, 1.35 * delta, 0.0)
+	if _text_canvas != null:
+		_text_canvas.queue_redraw()
+
+
+func _draw_text_overlay(canvas: Node2D) -> void:
+	if _font == null or camera_ref == null:
+		return
+	for tx in _texts:
+		var wp: Vector3 = tx["world_pos"]
+		if camera_ref.is_position_behind(wp):
+			continue
+		var sp: Vector2 = camera_ref.unproject_position(wp)
+		var t: float = float(tx["life"]) / float(tx["max_life"])
+		var pop: float = 1.0 + (0.35 if bool(tx["is_crit"]) else 0.16) * maxf(0.0, (t - 0.72) / 0.28)
+		var base_sz: int = 23 if bool(tx["is_crit"]) else 16
+		var fsize: int = maxi(12, int(round(float(base_sz) * pop)))
+		var c: Color = tx["color"]
+		var s_txt: String = str(tx["text"])
+		canvas.draw_string(_font, sp + Vector2(2, 2), s_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, fsize, Color(0.0, 0.0, 0.0, t * 0.92))
+		canvas.draw_string(_font, sp, s_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, fsize, Color(c.r, c.g, c.b, t))
+
+
+class _Vfx3DTextOverlay extends Node2D:
+	var owner_vfx: Vfx3DLayer = null
+	func _draw() -> void:
+		if owner_vfx != null:
+			owner_vfx._draw_text_overlay(self)

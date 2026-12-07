@@ -1,0 +1,1309 @@
+class_name GameHUD
+extends CanvasLayer
+
+## Full commercial-grade Cyberpunk-Eldritch UI suite:
+## Key-art Title Screen with bespoke metallic NEON ABYSS logo, 9-slice armored metal panels,
+## sculpted bevel tactical buttons, bespoke Cyber/Eldritch textured upgrade cards,
+## armored HUD with hero portrait badge, weapon icon slots, and metallic gradient bars.
+
+signal start_game_pressed()
+signal restart_game_pressed()
+signal resume_pressed()
+signal toggle_aim_pressed()
+signal toggle_mute_pressed()
+signal summon_boss_pressed()
+signal upgrade_chosen(upgrade: Dictionary)
+signal weapon_slot_clicked(slot_idx: int)
+
+var _hud_root: Control = null
+var _title_panel: Control = null
+var _upgrade_panel: Control = null
+var _pause_panel: Control = null
+var _result_panel: Control = null
+var _logo_rect: TextureRect = null
+var _logo_phase: float = 0.0
+
+var _hp_bar: ProgressBar = null
+var _hp_label: Label = null
+var _san_bar: ProgressBar = null
+var _san_label: Label = null
+var _san_fill_grad: Gradient = null
+var _xp_bar: ProgressBar = null
+var _lvl_label: Label = null
+var _wave_label: Label = null
+var _stats_label: Label = null
+var _weapons_box: HBoxContainer = null
+var _weapon_dock_box: HBoxContainer = null
+var _weapon_slot_buttons: Dictionary = {}
+var _aim_button: Button = null
+var _mute_button: Button = null
+var _boss_box: PanelContainer = null
+var _boss_name_label: Label = null
+var _boss_bar: ProgressBar = null
+var _banner_panel: PanelContainer = null
+var _banner_label: Label = null
+var _banner_timer: float = 0.0
+var _minimap: _TacticalMinimap = null
+var _chain_box: VBoxContainer = null
+var _chain_label: Label = null
+var _chain_bar: ColorRect = null
+var _style_panel: PanelContainer = null
+var _style_grade_label: Label = null
+var _style_title_label: Label = null
+var _style_bar: ColorRect = null
+var _style_sub_label: Label = null
+var _ammo_bar: ProgressBar = null
+var _ammo_label: Label = null
+var _guard_bar: ProgressBar = null
+var _guard_label: Label = null
+var _overdrive_bar: ProgressBar = null
+var _overdrive_label: Label = null
+var _exec_prompt_panel: PanelContainer = null
+var _exec_prompt_label: Label = null
+var _exec_pulse_t: float = 0.0
+var _hostiles_count: int = 0
+
+var _upgrade_cards_box: HBoxContainer = null
+var _result_title: Label = null
+var _result_body: Label = null
+
+# Cached UI Kit Textures & Crisp CJK Bold System Font
+var _tex_panel: Texture2D = null
+var _tex_btn_cyan: Texture2D = null
+var _tex_btn_magenta: Texture2D = null
+var _tex_card_cyber: Texture2D = null
+var _tex_card_eldritch: Texture2D = null
+var _tex_logo: Texture2D = null
+var _ui_font: SystemFont = null
+
+const WEAPON_ICON_MAP: Dictionary = {
+	"pulse_rifle": "res://assets/ui/icon_cyber_split_barrel.png",
+	"arc_drone": "res://assets/ui/icon_cyber_unlock_drone.png",
+	"rail_laser": "res://assets/ui/icon_cyber_unlock_laser.png",
+	"abyss_tentacle": "res://assets/ui/icon_eldritch_tentacle.png",
+}
+
+func _ready() -> void:
+	layer = 20
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_init_font()
+	_load_uikit_textures()
+	_build_ui()
+
+func _init_font() -> void:
+	_ui_font = SystemFont.new()
+	_ui_font.font_names = PackedStringArray([
+		"STHeiti",
+		"Heiti SC",
+		"Microsoft YaHei",
+		"PingFang SC",
+		"Noto Sans CJK SC",
+		"Hiragino Sans GB",
+		"sans-serif",
+	])
+	_ui_font.font_weight = 600
+	_ui_font.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+	_ui_font.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
+
+func _load_uikit_textures() -> void:
+	_tex_panel = _safe_load_tex("res://assets/ui/ui_panel_frame.png")
+	_tex_btn_cyan = _safe_load_tex("res://assets/ui/ui_btn_cyan.png")
+	_tex_btn_magenta = _safe_load_tex("res://assets/ui/ui_btn_magenta.png")
+	_tex_card_cyber = _safe_load_tex("res://assets/ui/ui_card_cyber.png")
+	_tex_card_eldritch = _safe_load_tex("res://assets/ui/ui_card_eldritch.png")
+	_tex_logo = _safe_load_tex("res://assets/ui/ui_logo.png")
+
+func _safe_load_tex(path: String) -> Texture2D:
+	if ResourceLoader.exists(path):
+		return load(path) as Texture2D
+	return null
+
+func _process(delta: float) -> void:
+	if _banner_timer > 0.0:
+		_banner_timer -= delta
+		if _banner_timer <= 0.0:
+			_banner_panel.visible = false
+		elif _banner_timer < 0.6:
+			_banner_panel.modulate.a = _banner_timer / 0.6
+	if _logo_rect != null and _title_panel.visible:
+		_logo_phase += delta * 2.1
+		var glow: float = 1.0 + 0.06 * sin(_logo_phase)
+		_logo_rect.modulate = Color(glow, glow, glow, 1.0)
+	if _exec_prompt_panel != null and _exec_prompt_panel.visible:
+		_exec_pulse_t += delta * 14.0
+		var p: float = 0.88 + 0.24 * sin(_exec_pulse_t)
+		_exec_prompt_panel.modulate = Color(p, p, p, 1.0)
+
+# --- High-Craft Textured StyleBox Factories ---
+
+func _style_label(lbl: Label, size: int, color: Color, outline_px: int = 3) -> void:
+	if _ui_font != null:
+		lbl.add_theme_font_override("font", _ui_font)
+	lbl.add_theme_font_size_override("font_size", size)
+	lbl.add_theme_color_override("font_color", color)
+	lbl.add_theme_color_override("font_outline_color", Color(0.01, 0.015, 0.035, 0.96))
+	lbl.add_theme_constant_override("outline_size", outline_px)
+	lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.72))
+	lbl.add_theme_constant_override("shadow_offset_x", 1)
+	lbl.add_theme_constant_override("shadow_offset_y", 2)
+
+func _make_metal_panel_style(pad_h: float = 28.0, pad_v: float = 22.0, tint: Color = Color.WHITE) -> StyleBox:
+	if _tex_panel != null:
+		var st := StyleBoxTexture.new()
+		st.texture = _tex_panel
+		st.texture_margin_left = 44.0
+		st.texture_margin_right = 44.0
+		st.texture_margin_top = 28.0
+		st.texture_margin_bottom = 28.0
+		st.content_margin_left = pad_h
+		st.content_margin_right = pad_h
+		st.content_margin_top = pad_v
+		st.content_margin_bottom = pad_v
+		st.modulate_color = tint
+		return st
+	var fb := StyleBoxFlat.new()
+	fb.bg_color = Color(0.04, 0.06, 0.11, 0.92)
+	fb.border_color = GameData.COLOR_CYBER_CYAN
+	fb.set_border_width_all(2)
+	fb.set_corner_radius_all(8)
+	fb.content_margin_left = pad_h
+	fb.content_margin_right = pad_h
+	fb.content_margin_top = pad_v
+	fb.content_margin_bottom = pad_v
+	return fb
+
+func _make_card_style(is_cyber: bool, tint: Color = Color.WHITE) -> StyleBox:
+	var tex: Texture2D = _tex_card_cyber if is_cyber else _tex_card_eldritch
+	if tex != null:
+		var st := StyleBoxTexture.new()
+		st.texture = tex
+		st.texture_margin_left = 48.0
+		st.texture_margin_right = 48.0
+		st.texture_margin_top = 56.0
+		st.texture_margin_bottom = 56.0
+		st.content_margin_left = 34.0
+		st.content_margin_right = 34.0
+		st.content_margin_top = 52.0
+		st.content_margin_bottom = 36.0
+		st.modulate_color = tint
+		return st
+	return _make_metal_panel_style(26.0, 24.0, tint)
+
+func _make_button_style(use_magenta: bool, tint: Color, pad_h: float = 24.0, pad_v: float = 10.0) -> StyleBox:
+	var tex: Texture2D = _tex_btn_magenta if use_magenta else _tex_btn_cyan
+	if tex != null:
+		var st := StyleBoxTexture.new()
+		st.texture = tex
+		st.texture_margin_left = 44.0
+		st.texture_margin_right = 44.0
+		st.texture_margin_top = 18.0
+		st.texture_margin_bottom = 18.0
+		st.content_margin_left = pad_h
+		st.content_margin_right = pad_h
+		st.content_margin_top = pad_v
+		st.content_margin_bottom = pad_v
+		st.modulate_color = tint
+		return st
+	var fb := StyleBoxFlat.new()
+	fb.bg_color = Color(0.08, 0.11, 0.19, 0.95) * tint
+	fb.border_color = GameData.COLOR_CYBER_MAGENTA if use_magenta else GameData.COLOR_CYBER_CYAN
+	fb.set_border_width_all(2)
+	fb.set_corner_radius_all(6)
+	return fb
+
+func _make_button(text: String, accent: Color, min_size: Vector2 = Vector2(220, 48), font_size: int = 16) -> Button:
+	var use_magenta: bool = (accent.r > 0.55 and accent.g < 0.45)
+	var btn := Button.new()
+	btn.text = text
+	btn.custom_minimum_size = min_size
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	if _ui_font != null:
+		btn.add_theme_font_override("font", _ui_font)
+	btn.add_theme_font_size_override("font_size", font_size)
+	btn.add_theme_color_override("font_color", Color(0.95, 0.98, 1.0))
+	btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
+	btn.add_theme_color_override("font_pressed_color", Color(0.82, 0.96, 1.0))
+	btn.add_theme_color_override("font_outline_color", Color(0.01, 0.02, 0.04, 0.95))
+	btn.add_theme_constant_override("outline_size", 3)
+	btn.add_theme_stylebox_override("normal", _make_button_style(use_magenta, Color(0.96, 0.98, 1.0, 0.98)))
+	btn.add_theme_stylebox_override("hover", _make_button_style(use_magenta, Color(1.20, 1.22, 1.26, 1.0)))
+	btn.add_theme_stylebox_override("pressed", _make_button_style(use_magenta, Color(0.76, 0.80, 0.88, 1.0)))
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.mouse_entered.connect(func() -> void: AudioSfx.play_ui("ui_hover", 0.04))
+	return btn
+
+func _make_gradient_bar(c_left: Color, c_right: Color, height: float = 15.0, width: float = 230.0) -> Dictionary:
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(width, height)
+
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0.03, 0.04, 0.08, 0.96)
+	bg.border_color = Color(0.28, 0.36, 0.50, 0.92)
+	bg.set_border_width_all(2)
+	bg.set_corner_radius_all(4)
+	bg.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
+	bg.shadow_size = 2
+
+	var grad := Gradient.new()
+	grad.colors = PackedColorArray([c_left, c_right, c_right.lightened(0.28)])
+	grad.offsets = PackedFloat32Array([0.0, 0.78, 1.0])
+	var gtex := GradientTexture2D.new()
+	gtex.gradient = grad
+	gtex.width = 256
+	gtex.height = 16
+	gtex.fill_from = Vector2(0.0, 0.5)
+	gtex.fill_to = Vector2(1.0, 0.5)
+
+	var fill := StyleBoxTexture.new()
+	fill.texture = gtex
+	fill.content_margin_left = 2
+	fill.content_margin_right = 2
+	fill.content_margin_top = 2
+	fill.content_margin_bottom = 2
+
+	bar.add_theme_stylebox_override("background", bg)
+	bar.add_theme_stylebox_override("fill", fill)
+	return {"bar": bar, "grad": grad}
+
+# --- Main UI Assembly ---
+
+func _build_ui() -> void:
+	# 1. In-game HUD root
+	_hud_root = Control.new()
+	_hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.visible = false
+	add_child(_hud_root)
+
+	# Top-Left: Sleek Translucent Tactical Status Cluster (leaves 90% viewport open for 2.5D diorama!)
+	var tl_panel := PanelContainer.new()
+	tl_panel.position = Vector2(14, 12)
+	var tl_sb := StyleBoxFlat.new()
+	tl_sb.bg_color = Color(0.025, 0.045, 0.075, 0.68)
+	tl_sb.border_color = Color(0.0, 0.86, 0.96, 0.55)
+	tl_sb.border_width_left = 3
+	tl_sb.border_width_top = 1
+	tl_sb.border_width_right = 1
+	tl_sb.border_width_bottom = 1
+	tl_sb.set_corner_radius_all(4)
+	tl_sb.content_margin_left = 10
+	tl_sb.content_margin_right = 12
+	tl_sb.content_margin_top = 8
+	tl_sb.content_margin_bottom = 8
+	tl_panel.add_theme_stylebox_override("panel", tl_sb)
+	_hud_root.add_child(tl_panel)
+
+	var tl_main := VBoxContainer.new()
+	tl_main.add_theme_constant_override("separation", 5)
+	tl_panel.add_child(tl_main)
+
+	var tl_top_row := HBoxContainer.new()
+	tl_top_row.add_theme_constant_override("separation", 9)
+	tl_main.add_child(tl_top_row)
+
+	# Hero compact tactical portrait badge
+	var hero_tex := _safe_load_tex("res://assets/sprites/player.png")
+	if hero_tex != null:
+		var portrait_frame := PanelContainer.new()
+		var psb := StyleBoxFlat.new()
+		psb.bg_color = Color(0.025, 0.045, 0.09, 0.90)
+		psb.border_color = GameData.COLOR_CYBER_CYAN
+		psb.set_border_width_all(1)
+		psb.set_corner_radius_all(4)
+		psb.content_margin_left = 2
+		psb.content_margin_right = 2
+		psb.content_margin_top = 2
+		psb.content_margin_bottom = 2
+		portrait_frame.add_theme_stylebox_override("panel", psb)
+		portrait_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		tl_top_row.add_child(portrait_frame)
+
+		var p_rect := TextureRect.new()
+		p_rect.texture = hero_tex
+		p_rect.custom_minimum_size = Vector2(48, 48)
+		p_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		p_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		portrait_frame.add_child(p_rect)
+
+	var bars_col := VBoxContainer.new()
+	bars_col.add_theme_constant_override("separation", 3)
+	tl_top_row.add_child(bars_col)
+
+	_hp_label = Label.new()
+	_hp_label.text = "HP  100 / 100"
+	_style_label(_hp_label, 12, Color(0.38, 1.0, 0.65), 2)
+	bars_col.add_child(_hp_label)
+
+	var hp_pack := _make_gradient_bar(Color(0.06, 0.62, 0.34), Color(0.24, 1.0, 0.62), 9.0, 178.0)
+	_hp_bar = hp_pack["bar"]
+	bars_col.add_child(_hp_bar)
+
+	_san_label = Label.new()
+	_san_label.text = "SAN 100 // 清醒"
+	_style_label(_san_label, 11, GameData.COLOR_CYBER_CYAN, 2)
+	bars_col.add_child(_san_label)
+
+	var san_pack := _make_gradient_bar(Color(0.28, 0.14, 0.68), GameData.COLOR_ABYSS_PURPLE, 8.0, 178.0)
+	_san_bar = san_pack["bar"]
+	_san_fill_grad = san_pack["grad"]
+	bars_col.add_child(_san_bar)
+
+	_lvl_label = Label.new()
+	_lvl_label.text = "LV.1   EXP 0 / 75"
+	_style_label(_lvl_label, 11, GameData.COLOR_CYBER_CYAN, 2)
+	bars_col.add_child(_lvl_label)
+
+	var xp_pack := _make_gradient_bar(Color(0.0, 0.52, 0.85), GameData.COLOR_CYBER_CYAN, 6.0, 178.0)
+	_xp_bar = xp_pack["bar"]
+	bars_col.add_child(_xp_bar)
+
+	# Action Combat Resource Bars: Sidearm Ammo [I], Neural Guard [L], Abyss Overdrive [O]
+	var action_bars := VBoxContainer.new()
+	action_bars.add_theme_constant_override("separation", 2)
+	tl_main.add_child(action_bars)
+
+	_ammo_label = Label.new()
+	_ammo_label.text = "AMMO [I] 100   ⚡剑气 0/3"
+	_style_label(_ammo_label, 10, Color(1.0, 0.72, 0.28), 2)
+	action_bars.add_child(_ammo_label)
+	var ammo_pack := _make_gradient_bar(Color(0.75, 0.32, 0.08), Color(1.0, 0.78, 0.22), 6.0, 232.0)
+	_ammo_bar = ammo_pack["bar"]
+	action_bars.add_child(_ammo_bar)
+
+	_guard_label = Label.new()
+	_guard_label.text = "GUARD [L] 100%  (受击瞬间按L精准弹反)"
+	_style_label(_guard_label, 10, GameData.COLOR_CYBER_CYAN, 2)
+	action_bars.add_child(_guard_label)
+	var guard_pack := _make_gradient_bar(Color(0.06, 0.45, 0.75), GameData.COLOR_CYBER_CYAN, 6.0, 232.0)
+	_guard_bar = guard_pack["bar"]
+	action_bars.add_child(_guard_bar)
+
+	_overdrive_label = Label.new()
+	_overdrive_label.text = "OVERDRIVE [O] 0%"
+	_style_label(_overdrive_label, 10, GameData.COLOR_ABYSS_PURPLE, 2)
+	action_bars.add_child(_overdrive_label)
+	var od_pack := _make_gradient_bar(Color(0.45, 0.10, 0.78), GameData.COLOR_CYBER_MAGENTA, 7.0, 232.0)
+	_overdrive_bar = od_pack["bar"]
+	action_bars.add_child(_overdrive_bar)
+
+	# Bottom weapon icon slots row inside HUD dashboard
+	_weapons_box = HBoxContainer.new()
+	_weapons_box.add_theme_constant_override("separation", 5)
+	tl_main.add_child(_weapons_box)
+	update_weapons({"pulse_rifle": 1})
+
+	# Top-Center: Razor-Slim Reference-Style Lockdown Strip (keeps north blast door & walls unobstructed!)
+	var tc_wrap := VBoxContainer.new()
+	tc_wrap.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	tc_wrap.offset_left = -245
+	tc_wrap.offset_right = 245
+	tc_wrap.offset_top = 12
+	tc_wrap.offset_bottom = 140
+	tc_wrap.add_theme_constant_override("separation", 6)
+	tc_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(tc_wrap)
+
+	var wave_panel := PanelContainer.new()
+	var wave_sb := StyleBoxFlat.new()
+	wave_sb.bg_color = Color(0.03, 0.055, 0.08, 0.80)
+	wave_sb.border_color = Color(0.88, 0.72, 0.24, 0.72)
+	wave_sb.border_width_top = 1
+	wave_sb.border_width_bottom = 2
+	wave_sb.border_width_left = 2
+	wave_sb.border_width_right = 2
+	wave_sb.set_corner_radius_all(3)
+	wave_sb.content_margin_left = 14
+	wave_sb.content_margin_right = 14
+	wave_sb.content_margin_top = 5
+	wave_sb.content_margin_bottom = 5
+	wave_panel.add_theme_stylebox_override("panel", wave_sb)
+	wave_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tc_wrap.add_child(wave_panel)
+
+	var wave_vb := VBoxContainer.new()
+	wave_vb.add_theme_constant_override("separation", 1)
+	wave_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wave_panel.add_child(wave_vb)
+
+	_wave_label = Label.new()
+	_wave_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_wave_label.text = "LOCKDOWN · SECTOR 01 · 0 HOSTILES"
+	_style_label(_wave_label, 14, Color(1.0, 0.90, 0.56), 2)
+	wave_vb.add_child(_wave_label)
+
+	_stats_label = Label.new()
+	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_stats_label.text = "击杀: 0   得分: 000000"
+	_style_label(_stats_label, 10, Color(0.68, 0.86, 0.96, 0.88), 2)
+	wave_vb.add_child(_stats_label)
+
+	# Epic Boss Health Bar Panel
+	_boss_box = PanelContainer.new()
+	_boss_box.visible = false
+	_boss_box.add_theme_stylebox_override("panel", _make_metal_panel_style(28.0, 18.0, Color(1.05, 0.72, 0.88, 0.96)))
+	tc_wrap.add_child(_boss_box)
+
+	var boss_vb := VBoxContainer.new()
+	boss_vb.add_theme_constant_override("separation", 4)
+	_boss_box.add_child(boss_vb)
+
+	_boss_name_label = Label.new()
+	_boss_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(_boss_name_label, 14, GameData.COLOR_ABYSS_CRIMSON, 3)
+	boss_vb.add_child(_boss_name_label)
+
+	var boss_pack := _make_gradient_bar(Color(0.55, 0.04, 0.25), Color(1.0, 0.16, 0.36), 16.0, 380.0)
+	_boss_bar = boss_pack["bar"]
+	boss_vb.add_child(_boss_bar)
+
+	# Top-Right: Tilted Translucent Tactical Minimap (reference diorama style) + compact toggle buttons
+	var tr_box := VBoxContainer.new()
+	tr_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	tr_box.offset_left = -212
+	tr_box.offset_right = -16
+	tr_box.offset_top = 14
+	tr_box.offset_bottom = 290
+	tr_box.add_theme_constant_override("separation", 6)
+	_hud_root.add_child(tr_box)
+
+	var map_panel := PanelContainer.new()
+	var map_sb := StyleBoxFlat.new()
+	map_sb.bg_color = Color(0.03, 0.08, 0.11, 0.78)
+	map_sb.border_color = Color(0.26, 0.56, 0.66, 0.75)
+	map_sb.set_border_width_all(2)
+	map_sb.set_corner_radius_all(4)
+	map_panel.add_theme_stylebox_override("panel", map_sb)
+	map_panel.custom_minimum_size = Vector2(196, 152)
+	tr_box.add_child(map_panel)
+
+	_minimap = _TacticalMinimap.new()
+	_minimap.set_anchors_preset(Control.PRESET_FULL_RECT)
+	map_panel.add_child(_minimap)
+
+	_aim_button = _make_button("瞄准: AUTO [Tab]", GameData.COLOR_CYBER_CYAN, Vector2(196, 36), 12)
+	_aim_button.pressed.connect(func() -> void: toggle_aim_pressed.emit())
+	tr_box.add_child(_aim_button)
+
+	_mute_button = _make_button("音频: ON [M]", Color(0.42, 0.72, 0.95), Vector2(196, 32), 11)
+	_mute_button.pressed.connect(func() -> void: toggle_mute_pressed.emit())
+	tr_box.add_child(_mute_button)
+
+	# Mid-Left: Minimalist Diorama Chain Counter (×N CHAIN + glowing decay line)
+	_chain_box = VBoxContainer.new()
+	_chain_box.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	_chain_box.offset_left = 22
+	_chain_box.offset_right = 210
+	_chain_box.offset_top = -36
+	_chain_box.offset_bottom = 36
+	_chain_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chain_box.visible = false
+	_hud_root.add_child(_chain_box)
+
+	_chain_label = Label.new()
+	_chain_label.text = "×2  CHAIN"
+	_style_label(_chain_label, 30, Color(1.0, 0.76, 0.24), 3)
+	_chain_box.add_child(_chain_label)
+
+	var chain_bg := ColorRect.new()
+	chain_bg.custom_minimum_size = Vector2(146, 3)
+	chain_bg.color = Color(0.18, 0.14, 0.08, 0.65)
+	_chain_box.add_child(chain_bg)
+
+	_chain_bar = ColorRect.new()
+	_chain_bar.size = Vector2(146, 3)
+	_chain_bar.color = Color(1.0, 0.78, 0.26, 0.96)
+	chain_bg.add_child(_chain_bar)
+
+	# Mid-Right: Synapse Style Rank Panel (D -> C -> B -> A -> S -> SS -> ABYSS!)
+	_style_panel = PanelContainer.new()
+	_style_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_style_panel.offset_left = -196
+	_style_panel.offset_right = -16
+	_style_panel.offset_top = -54
+	_style_panel.offset_bottom = 66
+	var st_sb := StyleBoxFlat.new()
+	st_sb.bg_color = Color(0.025, 0.04, 0.08, 0.72)
+	st_sb.border_color = Color(0.75, 0.32, 1.0, 0.62)
+	st_sb.border_width_right = 4
+	st_sb.border_width_top = 1
+	st_sb.border_width_left = 1
+	st_sb.border_width_bottom = 1
+	st_sb.set_corner_radius_all(4)
+	st_sb.content_margin_left = 12
+	st_sb.content_margin_right = 12
+	st_sb.content_margin_top = 6
+	st_sb.content_margin_bottom = 6
+	_style_panel.add_theme_stylebox_override("panel", st_sb)
+	_style_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_style_panel)
+
+	var st_vb := VBoxContainer.new()
+	st_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	st_vb.add_theme_constant_override("separation", 2)
+	st_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_style_panel.add_child(st_vb)
+
+	_style_grade_label = Label.new()
+	_style_grade_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_style_grade_label.text = "D"
+	_style_label(_style_grade_label, 40, Color(0.55, 0.65, 0.78), 3)
+	st_vb.add_child(_style_grade_label)
+
+	_style_title_label = Label.new()
+	_style_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_style_title_label.text = "DRIFT // 风格评级"
+	_style_label(_style_title_label, 11, Color(0.78, 0.88, 0.96), 2)
+	st_vb.add_child(_style_title_label)
+
+	var st_bar_bg := ColorRect.new()
+	st_bar_bg.custom_minimum_size = Vector2(152, 4)
+	st_bar_bg.color = Color(0.14, 0.16, 0.24, 0.75)
+	st_vb.add_child(st_bar_bg)
+
+	_style_bar = ColorRect.new()
+	_style_bar.size = Vector2(4, 4)
+	_style_bar.color = Color(0.55, 0.65, 0.78, 0.95)
+	st_bar_bg.add_child(_style_bar)
+
+	_style_sub_label = Label.new()
+	_style_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_style_sub_label.text = "弹反: 0   斩杀: 0"
+	_style_label(_style_sub_label, 10, Color(1.0, 0.82, 0.34), 2)
+	st_vb.add_child(_style_sub_label)
+
+	# Center Alert Banner (Armored Strip)
+	_banner_panel = PanelContainer.new()
+	_banner_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_banner_panel.offset_left = -310
+	_banner_panel.offset_right = 310
+	_banner_panel.offset_top = 136
+	_banner_panel.offset_bottom = 194
+	_banner_panel.add_theme_stylebox_override("panel", _make_metal_panel_style(24.0, 10.0, Color(0.95, 0.95, 1.0, 0.94)))
+	_banner_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner_panel.visible = false
+	_hud_root.add_child(_banner_panel)
+
+	_banner_label = Label.new()
+	_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_style_label(_banner_label, 22, GameData.COLOR_CYBER_CYAN, 3)
+	_banner_panel.add_child(_banner_label)
+
+	# Bottom-Center: [U] Flash-Execute Alert Badge + Sidearm Dock (1-3 / Q·E) + Pure Keyboard Controls Strip
+	var dock_wrap := VBoxContainer.new()
+	dock_wrap.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	dock_wrap.offset_left = -380
+	dock_wrap.offset_right = 380
+	dock_wrap.offset_top = -134
+	dock_wrap.offset_bottom = -8
+	dock_wrap.alignment = BoxContainer.ALIGNMENT_END
+	dock_wrap.add_theme_constant_override("separation", 4)
+	dock_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(dock_wrap)
+
+	_exec_prompt_panel = PanelContainer.new()
+	_exec_prompt_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var ex_sb := StyleBoxFlat.new()
+	ex_sb.bg_color = Color(0.32, 0.02, 0.10, 0.92)
+	ex_sb.border_color = GameData.COLOR_GOLD
+	ex_sb.set_border_width_all(2)
+	ex_sb.set_corner_radius_all(6)
+	ex_sb.content_margin_left = 18
+	ex_sb.content_margin_right = 18
+	ex_sb.content_margin_top = 4
+	ex_sb.content_margin_bottom = 4
+	_exec_prompt_panel.add_theme_stylebox_override("panel", ex_sb)
+	_exec_prompt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_exec_prompt_panel.visible = false
+	dock_wrap.add_child(_exec_prompt_panel)
+
+	_exec_prompt_label = Label.new()
+	_exec_prompt_label.text = "⚡ 按 [U] 瞬闪斩杀! (回血 + 满弹药 + 连锁冲击波)"
+	_style_label(_exec_prompt_label, 14, GameData.COLOR_GOLD, 3)
+	_exec_prompt_panel.add_child(_exec_prompt_label)
+
+	_weapon_dock_box = HBoxContainer.new()
+	_weapon_dock_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_weapon_dock_box.add_theme_constant_override("separation", 10)
+	dock_wrap.add_child(_weapon_dock_box)
+
+	var dock_hint := Label.new()
+	dock_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dock_hint.text = "[WASD]移动  [J]三段斩/长按居合  [K]闪避(极限子弹时间)  [L]格挡/精准弹反  [U]瞬闪斩杀  [I]副手插枪([1-3/Q·E]切枪)  [O]深渊超载"
+	_style_label(dock_hint, 11, Color(0.80, 0.92, 1.0, 0.94), 2)
+	dock_wrap.add_child(dock_hint)
+
+	update_primary_weapon(GameData.SIDEARM_ORDER[0], GameData.SIDEARM_ORDER)
+
+	# 2. Title Screen
+	_build_title_screen()
+	# 3. Upgrade 3-Choice Modal
+	_build_upgrade_screen()
+	# 4. Pause Screen
+	_build_pause_screen()
+	# 5. Result Screen
+	_build_result_screen()
+
+func _build_title_screen() -> void:
+	_title_panel = Control.new()
+	_title_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_title_panel)
+
+	var bg_fallback := ColorRect.new()
+	bg_fallback.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg_fallback.color = Color(0.025, 0.03, 0.06, 1.0)
+	_title_panel.add_child(bg_fallback)
+
+	var cover_tex := _safe_load_tex("res://assets/ui/title_cover.png")
+	if cover_tex != null:
+		var cover_rect := TextureRect.new()
+		cover_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		cover_rect.texture = cover_tex
+		cover_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		cover_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		_title_panel.add_child(cover_rect)
+
+	# Smooth dark cinematic scrim on left so bespoke Logo + Metal Terminal pop cleanly while preserving right-side art
+	var grad := Gradient.new()
+	grad.colors = PackedColorArray([Color(0.015, 0.02, 0.045, 0.92), Color(0.015, 0.02, 0.045, 0.62), Color(0.015, 0.02, 0.045, 0.05)])
+	grad.offsets = PackedFloat32Array([0.0, 0.42, 0.76])
+	var grad_tex := GradientTexture2D.new()
+	grad_tex.gradient = grad
+	grad_tex.fill_from = Vector2(0.0, 0.5)
+	grad_tex.fill_to = Vector2(1.0, 0.5)
+	grad_tex.width = 512
+	grad_tex.height = 16
+	var scrim := TextureRect.new()
+	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scrim.texture = grad_tex
+	scrim.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	scrim.stretch_mode = TextureRect.STRETCH_SCALE
+	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title_panel.add_child(scrim)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 48)
+	margin.add_theme_constant_override("margin_right", 48)
+	margin.add_theme_constant_override("margin_top", 30)
+	margin.add_theme_constant_override("margin_bottom", 30)
+	_title_panel.add_child(margin)
+
+	var left_col := VBoxContainer.new()
+	left_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	left_col.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	left_col.add_theme_constant_override("separation", 14)
+	margin.add_child(left_col)
+
+	# Bespoke 3D Metallic Neon + Tentacle Logo Emblem
+	if _tex_logo != null:
+		_logo_rect = TextureRect.new()
+		_logo_rect.texture = _tex_logo
+		_logo_rect.custom_minimum_size = Vector2(540, 206)
+		_logo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_logo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		left_col.add_child(_logo_rect)
+	else:
+		var fallback_title := Label.new()
+		fallback_title.text = "NEON ABYSS // 霓虹深渊"
+		_style_label(fallback_title, 44, GameData.COLOR_CYBER_CYAN, 4)
+		left_col.add_child(fallback_title)
+
+	var cn_sub := Label.new()
+	cn_sub.text = "霓 虹 深 渊  //  DARK CYBERPUNK × LOVECRAFTIAN ROGUELIKE"
+	cn_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_style_label(cn_sub, 14, GameData.COLOR_ABYSS_GREEN, 3)
+	left_col.add_child(cn_sub)
+
+	# Armored 9-Slice Tactical Terminal Panel for briefing & controls
+	var info_card := PanelContainer.new()
+	info_card.custom_minimum_size = Vector2(540, 186)
+	info_card.add_theme_stylebox_override("panel", _make_metal_panel_style(36.0, 28.0, Color(0.95, 0.98, 1.0, 0.94)))
+	left_col.add_child(info_card)
+
+	var info_vb := VBoxContainer.new()
+	info_vb.add_theme_constant_override("separation", 10)
+	info_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	info_card.add_child(info_vb)
+
+	var desc := Label.new()
+	desc.text = "• 【枪刀一体高速狩猎】太刀斩击充能副手弹药，劈弹攒剑气，重击/霰弹轰飞自爆虫炸翻怪群！\n• 【弹反 × 闪避 × 斩杀闭环】看金光按 [L] 完美弹反，紫红光按 [K] 触发子弹时间，破防/残血按 [U] 链式瞬闪斩杀回血！"
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_style_label(desc, 13, Color(0.92, 0.96, 1.0), 2)
+	info_vb.add_child(desc)
+
+	var controls := Label.new()
+	controls.text = "WASD 移动(软锁) | J 三段斩/长按居合 | K 闪避(子弹时间) | L 格挡/弹反\nU 瞬闪连斩 | I 副手插枪 (1-3/Q·E切枪) | O 深渊超载 | ESC 暂停"
+	_style_label(controls, 12, Color(1.0, 0.72, 0.36), 2)
+	info_vb.add_child(controls)
+
+	# Heavy Beveled Metallic Start Button
+	var start_btn := _make_button("▶  潜 入 霓 虹 深 渊   [J / Enter]", GameData.COLOR_CYBER_CYAN, Vector2(390, 66), 18)
+	start_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	start_btn.pressed.connect(func() -> void: start_game_pressed.emit())
+	left_col.add_child(start_btn)
+
+func _build_upgrade_screen() -> void:
+	_upgrade_panel = ColorRect.new()
+	_upgrade_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_upgrade_panel.color = Color(0.015, 0.018, 0.04, 0.84)
+	_upgrade_panel.visible = false
+	add_child(_upgrade_panel)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_upgrade_panel.add_child(center)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 14)
+	center.add_child(vbox)
+
+	var hdr_panel := PanelContainer.new()
+	hdr_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	hdr_panel.add_theme_stylebox_override("panel", _make_metal_panel_style(42.0, 22.0, Color(0.95, 0.98, 1.0, 0.96)))
+	vbox.add_child(hdr_panel)
+
+	var hdr_vb := VBoxContainer.new()
+	hdr_vb.add_theme_constant_override("separation", 4)
+	hdr_panel.add_child(hdr_vb)
+
+	var hdr := Label.new()
+	hdr.text = "神经接口升级 // 选择 1 项义体模组或旧日赐福"
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(hdr, 24, GameData.COLOR_CYBER_WHITE, 3)
+	hdr_vb.add_child(hdr)
+
+	var hint := Label.new()
+	hint.text = "赛博模组 [青] 稳定理智；旧日赐福 [紫] 消耗 SAN，SAN < 30 激活高暴击高伤害【深渊狂暴】！"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(hint, 13, Color(0.76, 0.88, 0.98), 2)
+	hdr_vb.add_child(hint)
+
+	_upgrade_cards_box = HBoxContainer.new()
+	_upgrade_cards_box.add_theme_constant_override("separation", 24)
+	_upgrade_cards_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_child(_upgrade_cards_box)
+
+func _build_pause_screen() -> void:
+	_pause_panel = ColorRect.new()
+	_pause_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_panel.color = Color(0.015, 0.018, 0.04, 0.80)
+	_pause_panel.visible = false
+	add_child(_pause_panel)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_panel.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(460, 356)
+	card.add_theme_stylebox_override("panel", _make_metal_panel_style(38.0, 30.0))
+	center.add_child(card)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 16)
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	card.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "SYSTEM PAUSED // 神经挂起"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(title, 24, GameData.COLOR_CYBER_CYAN, 3)
+	vbox.add_child(title)
+
+	var btn_resume := _make_button("▶  继续战斗 (ESC)", GameData.COLOR_CYBER_CYAN, Vector2(310, 52), 16)
+	btn_resume.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	btn_resume.pressed.connect(func() -> void: resume_pressed.emit())
+	vbox.add_child(btn_resume)
+
+	var btn_boss := _make_button("⚡ 立即召唤关底 Boss (试玩)", GameData.COLOR_ABYSS_PURPLE, Vector2(310, 52), 16)
+	btn_boss.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	btn_boss.pressed.connect(func() -> void: summon_boss_pressed.emit())
+	vbox.add_child(btn_boss)
+
+	var btn_restart := _make_button("↻  重新开始本局", GameData.COLOR_CYBER_MAGENTA, Vector2(310, 52), 16)
+	btn_restart.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	btn_restart.pressed.connect(func() -> void: restart_game_pressed.emit())
+	vbox.add_child(btn_restart)
+
+func _build_result_screen() -> void:
+	_result_panel = ColorRect.new()
+	_result_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_result_panel.color = Color(0.015, 0.018, 0.04, 0.86)
+	_result_panel.visible = false
+	add_child(_result_panel)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_result_panel.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(580, 390)
+	card.add_theme_stylebox_override("panel", _make_metal_panel_style(40.0, 32.0))
+	center.add_child(card)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 18)
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	card.add_child(vbox)
+
+	_result_title = Label.new()
+	_result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(_result_title, 34, GameData.COLOR_ABYSS_GREEN, 4)
+	vbox.add_child(_result_title)
+
+	_result_body = Label.new()
+	_result_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(_result_body, 17, Color(0.88, 0.94, 1.0), 2)
+	vbox.add_child(_result_body)
+
+	var btn_again := _make_button("↻  再来一局 (PLAY AGAIN)", GameData.COLOR_CYBER_CYAN, Vector2(320, 58), 18)
+	btn_again.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	btn_again.pressed.connect(func() -> void: restart_game_pressed.emit())
+	vbox.add_child(btn_again)
+
+# --- State switches & updates ---
+
+func show_title() -> void:
+	_title_panel.visible = true
+	_hud_root.visible = false
+	_upgrade_panel.visible = false
+	_pause_panel.visible = false
+	_result_panel.visible = false
+
+func show_gameplay() -> void:
+	_title_panel.visible = false
+	_hud_root.visible = true
+	_upgrade_panel.visible = false
+	_pause_panel.visible = false
+	_result_panel.visible = false
+	_boss_box.visible = false
+
+func set_pause_visible(v: bool) -> void:
+	_pause_panel.visible = v
+
+func show_upgrade_choices(choices: Array[Dictionary]) -> void:
+	for c in _upgrade_cards_box.get_children():
+		c.queue_free()
+	for idx in range(choices.size()):
+		var upg: Dictionary = choices[idx]
+		var is_cyber: bool = str(upg["faction"]) == "cyber"
+		var accent: Color = GameData.COLOR_CYBER_CYAN if is_cyber else GameData.COLOR_ABYSS_PURPLE
+
+		# Textured Cyber Armor or Eldritch Relic Card Frame
+		var card := PanelContainer.new()
+		card.custom_minimum_size = Vector2(326, 476)
+		card.pivot_offset = Vector2(163, 238)
+		card.add_theme_stylebox_override("panel", _make_card_style(is_cyber))
+		_upgrade_cards_box.add_child(card)
+
+		# Tactile hover lift & glow feedback
+		var cap_card: PanelContainer = card
+		card.mouse_entered.connect(func() -> void:
+			AudioSfx.play_ui("ui_hover", 0.05, -1.0)
+			var tw := create_tween()
+			tw.set_parallel(true)
+			tw.tween_property(cap_card, "scale", Vector2(1.045, 1.045), 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			tw.tween_property(cap_card, "modulate", Color(1.12, 1.12, 1.16, 1.0), 0.12)
+		)
+		card.mouse_exited.connect(func() -> void:
+			var tw := create_tween()
+			tw.set_parallel(true)
+			tw.tween_property(cap_card, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			tw.tween_property(cap_card, "modulate", Color.WHITE, 0.14)
+		)
+
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 10)
+		card.add_child(vb)
+
+		var tag_lbl := Label.new()
+		var san_d: float = float(upg.get("san_delta", 0.0))
+		var san_txt: String = ("SAN +" + str(int(san_d))) if san_d >= 0.0 else ("SAN " + str(int(san_d)))
+		tag_lbl.text = "[" + str(upg["tag"]) + "]   " + san_txt
+		tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_style_label(tag_lbl, 13, accent.lightened(0.15), 3)
+		vb.add_child(tag_lbl)
+
+		# Heroic 132x132 Skill Artwork inside Beveled Neon Frame
+		var icon_path: String = str(upg.get("icon_path", ""))
+		var icon_tex := _safe_load_tex(icon_path)
+		if icon_tex != null:
+			var icon_center := CenterContainer.new()
+			vb.add_child(icon_center)
+
+			var icon_frame := PanelContainer.new()
+			var fsb := StyleBoxFlat.new()
+			fsb.bg_color = Color(0.015, 0.02, 0.05, 1.0)
+			fsb.border_color = accent
+			fsb.set_border_width_all(2)
+			fsb.set_corner_radius_all(10)
+			fsb.shadow_color = Color(accent.r, accent.g, accent.b, 0.45)
+			fsb.shadow_size = 6
+			fsb.content_margin_left = 4
+			fsb.content_margin_right = 4
+			fsb.content_margin_top = 4
+			fsb.content_margin_bottom = 4
+			icon_frame.add_theme_stylebox_override("panel", fsb)
+			icon_center.add_child(icon_frame)
+
+			var icon_rect := TextureRect.new()
+			icon_rect.texture = icon_tex
+			icon_rect.custom_minimum_size = Vector2(132, 132)
+			icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			icon_frame.add_child(icon_rect)
+
+		var name_lbl := Label.new()
+		name_lbl.text = str(upg["name"])
+		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_style_label(name_lbl, 19, Color.WHITE, 3)
+		vb.add_child(name_lbl)
+
+		var desc_lbl := Label.new()
+		desc_lbl.text = str(upg["desc"])
+		desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_style_label(desc_lbl, 13, Color(0.86, 0.92, 0.98), 2)
+		vb.add_child(desc_lbl)
+
+		var key_hints: Array[String] = ["J", "K", "L"]
+		var k_hint: String = key_hints[idx] if idx < key_hints.size() else str(idx + 1)
+		var pick_btn := _make_button("装载模组 [%d / %s]" % [idx + 1, k_hint], accent, Vector2(240, 48), 15)
+		pick_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var captured_upg: Dictionary = upg
+		pick_btn.pressed.connect(func() -> void: upgrade_chosen.emit(captured_upg))
+		vb.add_child(pick_btn)
+
+	_upgrade_panel.visible = true
+
+func hide_upgrade_choices() -> void:
+	_upgrade_panel.visible = false
+
+func show_result(victory: bool, elapsed: float, kills: int, score: int, level: int, grazes: int, san: float, parries: int = 0, executions: int = 0) -> void:
+	_upgrade_panel.visible = false
+	_pause_panel.visible = false
+	_result_panel.visible = true
+	if victory:
+		_result_title.text = "PURGE COMPLETE // 深渊已净化"
+		_style_label(_result_title, 34, GameData.COLOR_ABYSS_GREEN, 4)
+	else:
+		_result_title.text = "SIGNAL LOST // 神经链路崩溃"
+		_style_label(_result_title, 34, GameData.COLOR_ABYSS_CRIMSON, 4)
+
+	var mins: int = int(elapsed) / 60
+	var secs: int = int(elapsed) % 60
+	_result_body.text = (
+		"存活时间: %02d:%02d   |   最终等级: LV.%d\n" % [mins, secs, level] +
+		"击杀目标: %d   |   精准弹反: %d   |   瞬闪斩杀: %d\n" % [kills, parries, executions] +
+		"擦弹(GRAZE): %d   |   最终得分: %d   |   剩余理智: %d SAN" % [grazes, score, int(round(san))]
+	)
+
+func update_hp(hp: float, max_hp: float) -> void:
+	_hp_bar.max_value = max_hp
+	_hp_bar.value = hp
+	_hp_label.text = "HP  %d / %d" % [int(ceil(hp)), int(round(max_hp))]
+
+func update_san(san: float, max_san: float, state_name: String) -> void:
+	_san_bar.max_value = max_san
+	_san_bar.value = san
+	_san_label.text = "SAN %d  %s" % [int(round(san)), state_name]
+	var col: Color = GameData.COLOR_CYBER_CYAN if san >= 60.0 else (GameData.COLOR_ABYSS_PURPLE if san >= 30.0 else GameData.COLOR_ABYSS_CRIMSON)
+	_san_label.add_theme_color_override("font_color", col)
+	if _san_fill_grad != null:
+		_san_fill_grad.set_color(0, col.darkened(0.45))
+		_san_fill_grad.set_color(1, col)
+		_san_fill_grad.set_color(2, col.lightened(0.25))
+
+func update_xp(xp: int, xp_next: int, level: int) -> void:
+	_xp_bar.max_value = xp_next
+	_xp_bar.value = xp
+	_lvl_label.text = "LV.%d   EXP %d / %d" % [level, xp, xp_next]
+
+func update_combat_meters(
+	ammo: float, max_ammo: float,
+	guard_e: float, max_guard: float,
+	overdrive: float, overdrive_active: bool,
+	wave_charges: int, exec_available: bool
+) -> void:
+	if _ammo_bar != null:
+		_ammo_bar.max_value = max_ammo
+		_ammo_bar.value = ammo
+	if _ammo_label != null:
+		var wave_tag: String = "⚡剑气满!" if wave_charges >= 3 else ("⚡剑气 %d/3" % wave_charges)
+		_ammo_label.text = "AMMO [I] %d%%   %s" % [int(round(ammo)), wave_tag]
+		_ammo_label.add_theme_color_override("font_color", GameData.COLOR_GOLD if wave_charges >= 3 else Color(1.0, 0.72, 0.28))
+
+	if _guard_bar != null:
+		_guard_bar.max_value = max_guard
+		_guard_bar.value = guard_e
+	if _guard_label != null:
+		_guard_label.text = "GUARD [L] %d%%  (看金光瞬按L弹反)" % int(round(guard_e))
+
+	if _overdrive_bar != null:
+		_overdrive_bar.max_value = 100.0
+		_overdrive_bar.value = overdrive
+	if _overdrive_label != null:
+		if overdrive_active:
+			_overdrive_label.text = "⚡ ABYSS OVERDRIVE 狂暴中! 击杀续时!"
+			_overdrive_label.add_theme_color_override("font_color", GameData.COLOR_CYBER_MAGENTA)
+		elif overdrive >= 99.5:
+			_overdrive_label.text = "⚡ 按 [O] 激活深渊超载! (100% READY)"
+			_overdrive_label.add_theme_color_override("font_color", GameData.COLOR_GOLD)
+		else:
+			_overdrive_label.text = "OVERDRIVE [O] %d%%" % int(round(overdrive))
+			_overdrive_label.add_theme_color_override("font_color", GameData.COLOR_ABYSS_PURPLE)
+
+	if _exec_prompt_panel != null:
+		_exec_prompt_panel.visible = exec_available
+
+func update_style_rank(rank_id: String, rank_title: String, rank_color: Color, rank_ratio: float, parries: int, executions: int) -> void:
+	if _style_grade_label != null:
+		_style_grade_label.text = rank_id
+		var sz: int = 34 if rank_id == "ABYSS" else (44 if (rank_id == "S" or rank_id == "SS") else 40)
+		_style_label(_style_grade_label, sz, rank_color, 3)
+	if _style_title_label != null:
+		_style_title_label.text = "%s // 突触评级" % rank_title
+		_style_title_label.add_theme_color_override("font_color", rank_color.lightened(0.2))
+	if _style_bar != null:
+		_style_bar.size.x = maxf(4.0, 152.0 * clampf(rank_ratio, 0.0, 1.0))
+		_style_bar.color = rank_color
+	if _style_sub_label != null:
+		_style_sub_label.text = "弹反: %d   斩杀: %d" % [parries, executions]
+
+func update_weapons(weapon_levels: Dictionary) -> void:
+	if _weapons_box == null:
+		return
+	for c in _weapons_box.get_children():
+		c.queue_free()
+	for wid in ["pulse_rifle", "arc_drone", "rail_laser", "abyss_tentacle"]:
+		var lv: int = int(weapon_levels.get(wid, 0))
+		var is_eldritch: bool = wid == "abyss_tentacle"
+		var accent: Color = GameData.COLOR_ABYSS_PURPLE if is_eldritch else GameData.COLOR_CYBER_CYAN
+		var slot := PanelContainer.new()
+		var ssb := StyleBoxFlat.new()
+		ssb.bg_color = Color(0.025, 0.035, 0.075, 0.94) if lv > 0 else Color(0.02, 0.025, 0.05, 0.55)
+		ssb.border_color = accent if lv > 0 else Color(0.22, 0.28, 0.38, 0.50)
+		ssb.set_border_width_all(2 if lv > 0 else 1)
+		ssb.set_corner_radius_all(6)
+		ssb.content_margin_left = 4
+		ssb.content_margin_right = 6
+		ssb.content_margin_top = 3
+		ssb.content_margin_bottom = 3
+		slot.add_theme_stylebox_override("panel", ssb)
+		_weapons_box.add_child(slot)
+
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 5)
+		slot.add_child(hb)
+
+		var wtex := _safe_load_tex(str(WEAPON_ICON_MAP.get(wid, "")))
+		if wtex != null:
+			var ir := TextureRect.new()
+			ir.texture = wtex
+			ir.custom_minimum_size = Vector2(26, 26)
+			ir.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			ir.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			ir.modulate = Color.WHITE if lv > 0 else Color(0.35, 0.38, 0.45, 0.65)
+			hb.add_child(ir)
+
+		var lbl := Label.new()
+		lbl.text = ("Lv.%d" % lv) if lv > 0 else "--"
+		_style_label(lbl, 11, Color.WHITE if lv > 0 else Color(0.42, 0.48, 0.56), 2)
+		hb.add_child(lbl)
+
+func update_aim_mode(is_auto: bool) -> void:
+	if is_auto:
+		_aim_button.text = "软锁: 朝向优先 [Tab]"
+		_aim_button.add_theme_stylebox_override("normal", _make_button_style(false, Color(0.96, 0.98, 1.0, 0.98)))
+		_aim_button.add_theme_stylebox_override("hover", _make_button_style(false, Color(1.20, 1.22, 1.26, 1.0)))
+	else:
+		_aim_button.text = "软锁: 最近目标 [Tab]"
+		_aim_button.add_theme_stylebox_override("normal", _make_button_style(true, Color(0.96, 0.98, 1.0, 0.98)))
+		_aim_button.add_theme_stylebox_override("hover", _make_button_style(true, Color(1.20, 1.22, 1.26, 1.0)))
+
+func update_mute(is_muted: bool) -> void:
+	_mute_button.text = "音频: OFF [M]" if is_muted else "音频: ON [M]"
+
+func update_primary_weapon(active_id: String, weapon_order: Array[String]) -> void:
+	if _weapon_dock_box == null:
+		return
+	for c in _weapon_dock_box.get_children():
+		c.queue_free()
+	_weapon_slot_buttons.clear()
+
+	for i in range(weapon_order.size()):
+		var wid: String = weapon_order[i]
+		if not GameData.PRIMARY_WEAPONS.has(wid):
+			continue
+		var cfg: Dictionary = GameData.PRIMARY_WEAPONS[wid]
+		var is_active: bool = (wid == active_id)
+		var accent: Color = cfg.get("color", GameData.COLOR_CYBER_CYAN)
+
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(138, 60)
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(accent.r * 0.16, accent.g * 0.18, accent.b * 0.24, 0.94) if is_active else Color(0.03, 0.04, 0.08, 0.84)
+		sb.border_color = accent if is_active else Color(0.24, 0.32, 0.44, 0.65)
+		sb.set_border_width_all(3 if is_active else 1)
+		sb.set_corner_radius_all(8)
+		sb.content_margin_left = 6
+		sb.content_margin_right = 6
+		sb.content_margin_top = 4
+		sb.content_margin_bottom = 4
+		btn.add_theme_stylebox_override("normal", sb)
+		var hover_sb := sb.duplicate() as StyleBoxFlat
+		hover_sb.border_color = accent
+		hover_sb.bg_color = Color(accent.r * 0.22, accent.g * 0.24, accent.b * 0.30, 0.96)
+		btn.add_theme_stylebox_override("hover", hover_sb)
+		btn.add_theme_stylebox_override("pressed", hover_sb)
+		btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		var captured_i: int = i
+		btn.pressed.connect(func() -> void: weapon_slot_clicked.emit(captured_i))
+		btn.mouse_entered.connect(func() -> void: AudioSfx.play_ui("ui_hover", 0.04, -2.0))
+		_weapon_dock_box.add_child(btn)
+		_weapon_slot_buttons[wid] = btn
+
+		var vb := VBoxContainer.new()
+		vb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		vb.alignment = BoxContainer.ALIGNMENT_CENTER
+		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.add_theme_constant_override("separation", 2)
+		btn.add_child(vb)
+
+		var wtex := _safe_load_tex(str(cfg.get("texture_path", "")))
+		if wtex != null:
+			var icon_r := TextureRect.new()
+			icon_r.texture = wtex
+			icon_r.custom_minimum_size = Vector2(92, 28)
+			icon_r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			icon_r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			icon_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			icon_r.modulate = Color(1.08, 1.08, 1.12, 1.0) if is_active else Color(0.70, 0.76, 0.85, 0.80)
+			vb.add_child(icon_r)
+
+		var lbl := Label.new()
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.text = "[%d] %s (耗%d)" % [i + 1, str(cfg.get("short_name", cfg["name"])), int(cfg.get("ammo_cost", 10))]
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_style_label(lbl, 10, Color.WHITE if is_active else Color(0.62, 0.72, 0.84), 2)
+		vb.add_child(lbl)
+
+func update_wave(wave_title: String, elapsed: float, kills: int, score: int) -> void:
+	var mins: int = int(elapsed) / 60
+	var secs: int = int(elapsed) % 60
+	_wave_label.text = "LOCKDOWN · %s · %d HOSTILES   %02d:%02d" % [wave_title, _hostiles_count, mins, secs]
+	_stats_label.text = "击杀: %d   得分: %06d   [F9 立即召唤Boss | ESC 暂停]" % [kills, score]
+
+func update_chain(chain_count: int, chain_ratio: float) -> void:
+	if _chain_box == null:
+		return
+	if chain_count < 2 or chain_ratio <= 0.0:
+		_chain_box.visible = false
+		return
+	_chain_box.visible = true
+	_chain_label.text = "×%d  CHAIN" % chain_count
+	var col: Color = Color(1.0, 0.78, 0.26) if chain_count < 10 else GameData.COLOR_CYBER_MAGENTA
+	_style_label(_chain_label, 30 if chain_count < 10 else 34, col, 3)
+	if _chain_bar != null:
+		_chain_bar.size.x = 146.0 * clampf(chain_ratio, 0.0, 1.0)
+		_chain_bar.color = col
+
+func update_radar(player_pos: Vector2, player_angle: float, enemy_points: Array, hostiles_count: int) -> void:
+	_hostiles_count = hostiles_count
+	if _minimap != null:
+		_minimap.set_radar_data(player_pos, player_angle, enemy_points)
+
+func show_boss_bar(boss_name: String, hp: float, max_hp: float) -> void:
+	_boss_box.visible = true
+	_boss_name_label.text = boss_name
+	_boss_bar.max_value = max_hp
+	_boss_bar.value = hp
+
+func update_boss_bar(hp: float, max_hp: float, phase: int) -> void:
+	_boss_bar.max_value = max_hp
+	_boss_bar.value = hp
+	if phase >= 2:
+		_boss_name_label.text = "深渊主机 // CTHULHU-OS [PHASE 2 OVERDRIVE]"
+		_style_label(_boss_name_label, 15, GameData.COLOR_ABYSS_PURPLE, 3)
+
+func show_banner(text: String, color: Color) -> void:
+	_banner_label.text = text
+	_style_label(_banner_label, 22, color, 3)
+	_banner_panel.modulate.a = 1.0
+	_banner_panel.visible = true
+	_banner_timer = 2.6
+
+
+class _TacticalMinimap extends Control:
+	var _p_pos: Vector2 = Vector2.ZERO
+	var _p_ang: float = 0.0
+	var _enemies: Array = []
+
+	func set_radar_data(p_pos: Vector2, p_ang: float, enemies: Array) -> void:
+		_p_pos = p_pos
+		_p_ang = p_ang
+		_enemies = enemies
+		queue_redraw()
+
+	func _map_pt(world_2d: Vector2, center: Vector2, scale_v: Vector2, tilt: float) -> Vector2:
+		var rel := Vector2(world_2d.x * scale_v.x, world_2d.y * scale_v.y)
+		return center + rel.rotated(tilt)
+
+	func _draw() -> void:
+		var sz := size
+		var center := sz * 0.5
+		var half := GameData.ARENA_HALF_SIZE
+		var tilt: float = -0.22 # Signature slight tilted tactical blueprint angle!
+		var scale_v := Vector2((sz.x * 0.36) / maxf(half.x, 1.0), (sz.y * 0.36) / maxf(half.y, 1.0))
+
+		# Subtle tactical grid
+		for gx in range(1, 5):
+			var x: float = sz.x * (float(gx) / 5.0)
+			draw_line(Vector2(x, 4), Vector2(x, sz.y - 4), Color(0.18, 0.45, 0.52, 0.14), 1.0)
+		for gy in range(1, 4):
+			var y: float = sz.y * (float(gy) / 4.0)
+			draw_line(Vector2(4, y), Vector2(sz.x - 4, y), Color(0.18, 0.45, 0.52, 0.14), 1.0)
+
+		# Tilted arena room outline + north blast door notch
+		var c0 := _map_pt(Vector2(-half.x, -half.y), center, scale_v, tilt)
+		var c1 := _map_pt(Vector2(half.x, -half.y), center, scale_v, tilt)
+		var c2 := _map_pt(Vector2(half.x, half.y), center, scale_v, tilt)
+		var c3 := _map_pt(Vector2(-half.x, half.y), center, scale_v, tilt)
+		var poly := PackedVector2Array([c0, c1, c2, c3])
+		draw_colored_polygon(poly, Color(0.08, 0.22, 0.24, 0.45))
+		draw_polyline(PackedVector2Array([c0, c1, c2, c3, c0]), Color(0.42, 0.86, 0.88, 0.85), 1.8)
+
+		# North blast door indicator
+		var d0 := _map_pt(Vector2(-180.0, -half.y), center, scale_v, tilt)
+		var d1 := _map_pt(Vector2(180.0, -half.y), center, scale_v, tilt)
+		draw_line(d0, d1, GameData.COLOR_CYBER_CYAN, 3.2)
+
+		# Hostile dots (Executable targets glow bright GOLD!)
+		for e in _enemies:
+			var ep := _map_pt(e["pos"], center, scale_v, tilt)
+			if bool(e.get("boss", false)):
+				draw_circle(ep, 6.0, Color(0.75, 0.20, 1.0, 0.45))
+				draw_circle(ep, 3.8, Color(1.0, 0.18, 0.42, 1.0))
+			elif bool(e.get("exec", false)):
+				draw_circle(ep, 4.2, Color(1.0, 0.84, 0.22, 0.98))
+			elif bool(e.get("elite", false)):
+				draw_circle(ep, 3.6, Color(1.0, 0.35, 0.18, 0.95))
+			else:
+				draw_circle(ep, 2.5, Color(1.0, 0.32, 0.44, 0.92))
+
+		# Player white directional arrow
+		var pp := _map_pt(_p_pos, center, scale_v, tilt)
+		var fwd := Vector2.from_angle(_p_ang + tilt)
+		var right := Vector2(-fwd.y, fwd.x)
+		var arrow := PackedVector2Array([
+			pp + fwd * 6.5,
+			pp - fwd * 4.2 + right * 4.0,
+			pp - fwd * 2.2,
+			pp - fwd * 4.2 - right * 4.0,
+		])
+		draw_colored_polygon(arrow, Color(0.96, 1.0, 1.0, 1.0))

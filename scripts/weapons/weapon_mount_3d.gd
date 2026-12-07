@@ -1,0 +1,615 @@
+class_name WeaponMount3D
+extends Node3D
+
+## Gun-Blade Integrated 2.5D Diorama Weapon Rig:
+## - Primary Melee (J): Cyber High-Frequency Katana (3-hit combo, Hold-J Iai Breaker, Dash-Counter, Bullet-Harvest Wave)
+## - Sidearm Quick-Fire (I): Instantly snaps out equipped firearm (Pulse Rifle / Neon Shotgun / Rail Cannon) mid-combo!
+
+const HAND_TEX_PATH := "res://assets/weapons/cyber_grip_hand.png"
+
+var weapon_id: String = "cyber_katana"
+var sidearm_id: String = "pulse_rifle"
+var config: Dictionary = {}
+
+var _pivot: Node3D = null
+var _weapon_sprite: Sprite3D = null
+var _hand_sprite: Sprite3D = null
+var _muzzle_marker: Marker3D = null
+var _charge_ring: MeshInstance3D = null
+var _charge_ring_mat: StandardMaterial3D = null
+var _charge_beam: MeshInstance3D = null
+var _charge_beam_mat: StandardMaterial3D = null
+
+var _aim_dir: Vector2 = Vector2.RIGHT
+var _flipped: bool = false
+
+# Visual draw/recoil state
+var _draw_blend: float = 1.0
+var _draw_flash: float = 0.0
+var _recoil_dist: float = 0.0
+var _recoil_rot: float = 0.0
+var _equip_pop: float = 1.0
+var _is_dead: bool = false
+var _death_drop_t: float = 0.0
+var _death_drop_vel: Vector3 = Vector3.ZERO
+var _sidearm_display_timer: float = 0.0
+
+# Iai melee charge visual
+var _iai_charge_ratio: float = 0.0
+
+# Melee katana swing interpolation
+var _melee_combo_sign: float = 1.0
+var _melee_swing_timer: float = 0.0
+var _melee_swing_duration: float = 0.16
+var _melee_from_angle: float = -1.25
+var _melee_to_angle: float = 1.15
+var _melee_current_offset: float = -0.55
+
+var melee_cooldown: float = 0.0
+var sidearm_cooldown: float = 0.0
+var cooldown_timer: float = 0.0 # Backwards compat alias
+
+
+func _ready() -> void:
+	rotation_degrees.x = -32.0
+
+	_pivot = Node3D.new()
+	add_child(_pivot)
+
+	_weapon_sprite = Sprite3D.new()
+	_weapon_sprite.shaded = true
+	_weapon_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	_weapon_sprite.alpha_scissor_threshold = 0.42
+	_weapon_sprite.double_sided = true
+	_weapon_sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	_weapon_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_pivot.add_child(_weapon_sprite)
+
+	_hand_sprite = Sprite3D.new()
+	_hand_sprite.shaded = true
+	_hand_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	_hand_sprite.alpha_scissor_threshold = 0.42
+	_hand_sprite.double_sided = true
+	_hand_sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_hand_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	if ResourceLoader.exists(HAND_TEX_PATH):
+		_hand_sprite.texture = load(HAND_TEX_PATH) as Texture2D
+	_hand_sprite.pixel_size = 0.0020
+	_pivot.add_child(_hand_sprite)
+
+	_muzzle_marker = Marker3D.new()
+	_pivot.add_child(_muzzle_marker)
+
+	_charge_ring_mat = StandardMaterial3D.new()
+	_charge_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_charge_ring_mat.albedo_color = Color(0.55, 0.96, 1.0, 0.0) * 2.5
+	_charge_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_charge_ring_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_charge_ring = MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.84
+	tm.outer_radius = 1.0
+	tm.rings = 28
+	tm.ring_segments = 6
+	_charge_ring.mesh = tm
+	_charge_ring.rotation_degrees.x = 90.0
+	_charge_ring.material_override = _charge_ring_mat
+	_charge_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_charge_ring.visible = false
+	_muzzle_marker.add_child(_charge_ring)
+
+	_charge_beam_mat = StandardMaterial3D.new()
+	_charge_beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_charge_beam_mat.albedo_color = Color(0.55, 0.96, 1.0, 0.0) * 2.4
+	_charge_beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_charge_beam_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_charge_beam = MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(4.2, 0.022, 0.022)
+	_charge_beam.mesh = bm
+	_charge_beam.position = Vector3(2.1, 0.0, 0.0)
+	_charge_beam.material_override = _charge_beam_mat
+	_charge_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_charge_beam.visible = false
+	_muzzle_marker.add_child(_charge_beam)
+
+	_apply_visual_weapon("cyber_katana")
+
+
+func equip_sidearm(new_sidearm_id: String) -> void:
+	if not GameData.PRIMARY_WEAPONS.has(new_sidearm_id):
+		return
+	sidearm_id = new_sidearm_id
+	_sidearm_display_timer = 0.55
+	_apply_visual_weapon(sidearm_id)
+
+
+func equip_weapon(new_id: String) -> void:
+	equip_sidearm(new_id)
+
+
+func _apply_visual_weapon(vis_id: String) -> void:
+	if not GameData.PRIMARY_WEAPONS.has(vis_id):
+		return
+	if weapon_id == vis_id and _weapon_sprite.texture != null:
+		return
+	weapon_id = vis_id
+	config = GameData.PRIMARY_WEAPONS[vis_id]
+	_equip_pop = 0.58
+	_draw_flash = 0.18
+	var tex_path: String = str(config.get("texture_path", ""))
+	if tex_path != "" and ResourceLoader.exists(tex_path):
+		_weapon_sprite.texture = load(tex_path) as Texture2D
+
+	var px_size: float = 0.0026
+	match weapon_id:
+		"pulse_rifle":
+			px_size = 0.0025
+		"neon_shotgun":
+			px_size = 0.0027
+		"rail_cannon":
+			px_size = 0.0029
+		"cyber_katana":
+			px_size = 0.0034
+	_weapon_sprite.pixel_size = px_size
+
+
+func trigger_quick_draw() -> void:
+	if _draw_blend < 0.75:
+		_draw_flash = 0.18
+		_equip_pop = 0.80
+
+
+func cancel_charge() -> void:
+	if _iai_charge_ratio > 0.05:
+		AudioSfx.stop_charge_loop()
+	_iai_charge_ratio = 0.0
+	if _charge_ring != null:
+		_charge_ring.visible = false
+	if _charge_beam != null:
+		_charge_beam.visible = false
+
+
+func set_iai_charge_ratio(r: float) -> void:
+	var prev_r: float = _iai_charge_ratio
+	_iai_charge_ratio = clampf(r, 0.0, 1.0)
+	if _iai_charge_ratio > 0.05:
+		if prev_r <= 0.05:
+			AudioSfx.start_charge_loop()
+		AudioSfx.update_charge_pitch(_iai_charge_ratio)
+		_sidearm_display_timer = 0.0
+		_apply_visual_weapon("cyber_katana")
+	elif prev_r > 0.05:
+		AudioSfx.stop_charge_loop()
+
+
+func reset_weapon_state() -> void:
+	melee_cooldown = 0.0
+	sidearm_cooldown = 0.0
+	cooldown_timer = 0.0
+	cancel_charge()
+	_recoil_dist = 0.0
+	_recoil_rot = 0.0
+	_melee_swing_timer = 0.0
+	_sidearm_display_timer = 0.0
+	_draw_blend = 1.0
+	_draw_flash = 0.0
+	_is_dead = false
+	_death_drop_t = 0.0
+	visible = true
+	_apply_visual_weapon("cyber_katana")
+
+
+func get_category() -> String:
+	return str(config.get("category", "melee"))
+
+
+func get_weapon_range() -> float:
+	return 190.0 if weapon_id == "cyber_katana" else float(config.get("range", 580.0))
+
+
+func is_charging() -> bool:
+	return _iai_charge_ratio > 0.05
+
+
+func get_charge_ratio() -> float:
+	return _iai_charge_ratio
+
+
+func get_muzzle_pos2d(fallback_pos: Vector2) -> Vector2:
+	if _muzzle_marker != null and is_inside_tree():
+		return Arena3DStage.to_2d(_muzzle_marker.global_position)
+	return fallback_pos + _aim_dir * 34.0
+
+
+func trigger_katana_combo(
+	combo_step: int,
+	is_iai: bool,
+	is_dash_counter: bool,
+	is_overdrive: bool,
+	dir: Vector2,
+	player: PlayerActor,
+	arena: Node
+) -> bool:
+	if melee_cooldown > 0.0 and not is_iai:
+		return false
+	_aim_dir = dir.normalized()
+	_sidearm_display_timer = 0.0
+	_apply_visual_weapon("cyber_katana")
+
+	var kcfg: Dictionary = GameData.PRIMARY_WEAPONS["cyber_katana"]
+	var rate_scale: float = maxf(player.get_effective_attack_speed(), 0.35)
+	var base_cd: float = float(kcfg.get("base_cooldown", 0.28))
+	if is_iai:
+		melee_cooldown = 0.44 / rate_scale
+	elif combo_step >= 3:
+		melee_cooldown = 0.42 / rate_scale
+	else:
+		melee_cooldown = base_cd / rate_scale
+	cooldown_timer = melee_cooldown
+
+	_melee_swing_duration = clampf((0.20 if (is_iai or combo_step >= 3) else 0.14) / sqrt(rate_scale), 0.09, 0.21)
+	_melee_swing_timer = _melee_swing_duration
+	var swing_sign: float = 1.0 if (combo_step == 1 or is_iai) else (-1.0 if combo_step == 2 else 1.0)
+	_melee_from_angle = (-1.55 if (is_iai or combo_step >= 3) else -1.20) * swing_sign
+	_melee_to_angle = (1.50 if (is_iai or combo_step >= 3) else 1.12) * swing_sign
+	_melee_current_offset = _melee_from_angle
+	_melee_combo_sign = -swing_sign
+	_recoil_dist = -8.0 if is_iai else -4.5
+
+	var col: Color = GameData.COLOR_GOLD if (is_iai or is_dash_counter) else (GameData.COLOR_ABYSS_PURPLE if is_overdrive else kcfg.get("color", GameData.COLOR_CYBER_CYAN))
+	var accent: Color = GameData.COLOR_CYBER_MAGENTA if is_overdrive else kcfg.get("accent_color", GameData.COLOR_CYBER_MAGENTA)
+
+	var dmg_mult_step: float = 1.0
+	var stagger_mult: float = 1.0
+	var radius_mult: float = 1.0
+	var arc_bonus: float = 0.0
+	var launches_bomber: bool = false
+	var can_cut_bullets: bool = false
+
+	if is_iai:
+		dmg_mult_step = 2.15
+		stagger_mult = 2.65
+		radius_mult = 1.28
+		arc_bonus = 28.0
+		launches_bomber = true
+		can_cut_bullets = true
+	elif is_dash_counter:
+		dmg_mult_step = 1.55
+		stagger_mult = 1.85
+		radius_mult = 1.15
+		arc_bonus = 20.0
+		launches_bomber = true
+		can_cut_bullets = true
+	elif combo_step == 2:
+		dmg_mult_step = 1.14
+		stagger_mult = 1.15
+		radius_mult = 1.04
+		arc_bonus = 10.0
+	elif combo_step >= 3:
+		dmg_mult_step = 1.55
+		stagger_mult = 1.95
+		radius_mult = 1.16
+		arc_bonus = 34.0
+		launches_bomber = true
+		can_cut_bullets = true
+
+	if is_overdrive:
+		radius_mult *= 1.16
+		dmg_mult_step *= 1.18
+
+	var slash_r: float = (float(kcfg.get("slash_radius", 96.0)) + float(player.pulse_extra_proj) * 8.0) * radius_mult
+	var arc_rad: float = deg_to_rad(clampf(float(kcfg.get("slash_arc_deg", 116.0)) + arc_bonus + float(player.pulse_pierce) * 6.0, 100.0, 220.0))
+	var base_dmg: float = float(kcfg.get("base_damage", 22.0)) * dmg_mult_step * (1.0 + float(player.pulse_extra_proj) * 0.08) * player.get_effective_damage_mult()
+	var stagger_val: float = float(kcfg.get("stagger_damage", 20.0)) * stagger_mult * player.get_effective_stagger_mult()
+
+	var roll: Dictionary = player.roll_damage(base_dmg)
+	var is_crit_final: bool = bool(roll["crit"]) or is_dash_counter or (is_iai and randf() < 0.35)
+	var final_dmg: float = float(roll["damage"]) if bool(roll["crit"]) else (base_dmg * player.crit_mult if is_crit_final else base_dmg)
+	var hit_col: Color = GameData.COLOR_GOLD if is_crit_final else col
+
+	player.on_weapon_action("iai_slash" if is_iai else ("melee_heavy" if combo_step >= 3 else "melee_slash"), swing_sign, _aim_dir, hit_col)
+
+	if arena.has_method("perform_melee_slash"):
+		arena.call(
+			"perform_melee_slash",
+			player.pos2d,
+			_aim_dir,
+			slash_r,
+			arc_rad,
+			swing_sign,
+			final_dmg,
+			is_crit_final,
+			hit_col,
+			accent,
+			can_cut_bullets,
+			stagger_val,
+			launches_bomber,
+			"iai" if is_iai else ("dash_counter" if is_dash_counter else ("heavy" if combo_step >= 3 else "slash"))
+		)
+
+	# Bullet-Harvest Wave (at 3 sliced bullets) or Overdrive 3rd-hit Finisher Wave!
+	var fire_overdrive_wave: bool = is_overdrive and (combo_step >= 3 or is_iai)
+	if player.consume_wave_slash() or fire_overdrive_wave:
+		var wave_dmg: float = final_dmg * (0.85 if fire_overdrive_wave else 1.10)
+		var wave_col: Color = GameData.COLOR_ABYSS_PURPLE if fire_overdrive_wave else GameData.COLOR_CYBER_CYAN
+		arena.call(
+			"spawn_projectile",
+			player.pos2d + _aim_dir * 26.0,
+			_aim_dir,
+			860.0,
+			wave_dmg,
+			wave_col,
+			true,
+			12.0,
+			3,
+			0.62,
+			false,
+			0.0,
+			stagger_val * 0.70,
+			true
+		)
+		if arena.get("vfx") != null:
+			arena.get("vfx").spawn_vertical_ring(player.pos2d + _aim_dir * 22.0, _aim_dir, 14.0, 52.0, wave_col, 0.22)
+
+	AudioSfx.play("iai_slash" if is_iai else "katana_slash", 0.12, 0.5 if (is_iai or combo_step >= 3) else 0.0)
+	return true
+
+
+func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> bool:
+	if sidearm_cooldown > 0.0:
+		return false
+	var scfg: Dictionary = GameData.PRIMARY_WEAPONS.get(sidearm_id, GameData.PRIMARY_WEAPONS["pulse_rifle"])
+	var cost: float = float(scfg.get("ammo_cost", 10.0))
+	if not player.consume_sidearm_ammo(cost):
+		return false
+
+	_aim_dir = dir.normalized()
+	_sidearm_display_timer = 0.44
+	_apply_visual_weapon(sidearm_id)
+
+	var rate_scale: float = maxf(player.get_effective_attack_speed(), 0.35)
+	sidearm_cooldown = float(scfg.get("base_cooldown", 0.22)) / rate_scale
+	cooldown_timer = sidearm_cooldown
+
+	var col: Color = scfg.get("color", GameData.COLOR_CYBER_CYAN)
+	var muzzle_pos: Vector2 = get_muzzle_pos2d(player.pos2d)
+	var cat: String = str(scfg.get("category", "gun"))
+	var launches_bomber: bool = bool(scfg.get("launches_bomber", false))
+	var stagger_val: float = float(scfg.get("stagger_damage", 16.0)) * player.get_effective_stagger_mult()
+
+	if cat == "charge_rail":
+		var range_len: float = float(scfg.get("range", 780.0))
+		var beam_w: float = float(scfg.get("beam_width", 28.0)) + float(player.pulse_pierce) * 5.0
+		var dmg_bonus: float = 1.0 + float(player.pulse_extra_proj) * 0.22
+		var base_dmg: float = float(scfg.get("base_damage", 124.0)) * dmg_bonus * player.get_effective_damage_mult()
+		var roll: Dictionary = player.roll_damage(base_dmg)
+		arena.call("fire_rail_laser", muzzle_pos, _aim_dir, range_len, beam_w, float(roll["damage"]), bool(roll["crit"]), stagger_val, launches_bomber)
+		_recoil_dist = float(scfg.get("recoil_kick", 15.0))
+		_recoil_rot = float(scfg.get("recoil_rot", 0.26))
+		player.on_weapon_action("fire_rail", 2.0, _aim_dir, col)
+		AudioSfx.play("laser", 0.07, -0.5)
+	else:
+		var base_count: int = int(scfg.get("base_projectiles", 1))
+		var extra: int = player.pulse_extra_proj if sidearm_id == "pulse_rifle" else (player.pulse_extra_proj * 2)
+		var count: int = base_count + extra
+		var base_dmg: float = float(scfg.get("base_damage", 24.0)) * player.get_effective_damage_mult()
+		var speed: float = float(scfg.get("base_speed", 880.0)) * player.proj_speed_mult
+		var spread: float = float(scfg.get("spread_rad", 0.09))
+		var pierce: int = int(scfg.get("base_pierce", 0)) + player.pulse_pierce
+		var proj_rad: float = float(scfg.get("proj_radius", 6.0))
+		var proj_life: float = float(scfg.get("proj_life", 1.25))
+
+		for i in range(count):
+			var offset_ang: float = (float(i) - float(count - 1) * 0.5) * spread
+			if sidearm_id == "neon_shotgun":
+				offset_ang += randf_range(-0.048, 0.048)
+			var shot_dir: Vector2 = _aim_dir.rotated(offset_ang)
+			var spd_i: float = speed * (randf_range(0.88, 1.12) if sidearm_id == "neon_shotgun" else 1.0)
+			var roll: Dictionary = player.roll_damage(base_dmg)
+			var bullet_col: Color = GameData.COLOR_GOLD if bool(roll["crit"]) else col
+			arena.call(
+				"spawn_projectile",
+				muzzle_pos,
+				shot_dir,
+				spd_i,
+				float(roll["damage"]),
+				bullet_col,
+				true,
+				proj_rad,
+				pierce,
+				proj_life,
+				bool(roll["crit"]),
+				0.0,
+				stagger_val,
+				launches_bomber
+			)
+			if arena.get("vfx") != null:
+				var tracer_len: float = 82.0 if sidearm_id == "neon_shotgun" else 120.0
+				arena.get("vfx").spawn_bullet_tracer(muzzle_pos, muzzle_pos + shot_dir * tracer_len, bullet_col, 0.055)
+
+		_recoil_dist = float(scfg.get("recoil_kick", 6.5))
+		_recoil_rot = float(scfg.get("recoil_rot", 0.14))
+		var is_heavy: bool = sidearm_id == "neon_shotgun"
+		player.on_weapon_action("fire_gun", 1.65 if is_heavy else 0.85, _aim_dir, col)
+		var m_scale: float = float(scfg.get("muzzle_scale", 1.0))
+		if arena.has_method("on_player_shot"):
+			arena.call("on_player_shot", muzzle_pos, _aim_dir, col, m_scale, 2.2 if is_heavy else 1.0, "shotgun" if is_heavy else "pulse")
+		var sfx_key: String = str(scfg.get("sfx", "shoot"))
+		AudioSfx.play(sfx_key, 0.09 if is_heavy else 0.12, 0.0 if is_heavy else -1.5)
+
+	if arena.has_method("add_style_points"):
+		arena.call("add_style_points", "sidearm_" + sidearm_id, 9.0 if sidearm_id == "pulse_rifle" else 15.0)
+	return true
+
+
+func step_mount(
+	delta: float,
+	aim_dir: Vector2,
+	_is_moving: bool,
+	is_holstered: bool,
+	is_dashing: bool,
+	is_hit: bool,
+	is_dead: bool,
+	time_sec: float,
+	body_recoil_3d: Vector3,
+	body_tilt_z: float,
+	is_slashing_body: bool = false,
+	is_guarding: bool = false
+) -> void:
+	if is_dead:
+		if not _is_dead:
+			_is_dead = true
+			_death_drop_t = 0.0
+			_death_drop_vel = Vector3(-0.85 if _flipped else 0.85, 1.35, 0.25)
+		cancel_charge()
+		_hand_sprite.visible = false
+		_death_drop_t += delta
+		if _death_drop_t < 0.55:
+			_pivot.position += _death_drop_vel * delta
+			_death_drop_vel.y -= 5.8 * delta
+			if _pivot.position.y < -0.62:
+				_pivot.position.y = -0.62
+				_death_drop_vel.y = absf(_death_drop_vel.y) * 0.25
+			_pivot.rotation.z += (4.0 if not _flipped else -4.0) * delta
+		return
+
+	_is_dead = false
+	if melee_cooldown > 0.0:
+		melee_cooldown = maxf(0.0, melee_cooldown - delta)
+	if sidearm_cooldown > 0.0:
+		sidearm_cooldown = maxf(0.0, sidearm_cooldown - delta)
+	cooldown_timer = minf(melee_cooldown, sidearm_cooldown)
+
+	if _sidearm_display_timer > 0.0:
+		_sidearm_display_timer -= delta
+		if _sidearm_display_timer <= 0.0 and weapon_id != "cyber_katana":
+			_apply_visual_weapon("cyber_katana")
+
+	if aim_dir.length_squared() > 0.001:
+		_aim_dir = aim_dir.normalized()
+	_flipped = _aim_dir.x < 0.0
+	var flip_sign: float = -1.0 if _flipped else 1.0
+
+	_recoil_dist = lerpf(_recoil_dist, 0.0, minf(delta * 16.0, 1.0))
+	_recoil_rot = lerpf(_recoil_rot, 0.0, minf(delta * 14.0, 1.0))
+	_equip_pop = lerpf(_equip_pop, 1.0, minf(delta * 18.0, 1.0))
+	_draw_flash = maxf(0.0, _draw_flash - delta)
+
+	if _melee_swing_timer > 0.0:
+		_melee_swing_timer = maxf(0.0, _melee_swing_timer - delta)
+		var u: float = 1.0 - (_melee_swing_timer / maxf(_melee_swing_duration, 0.01))
+		var ease_u: float = 1.0 - pow(1.0 - clampf(u, 0.0, 1.0), 3.0)
+		_melee_current_offset = lerpf(_melee_from_angle, _melee_to_angle, ease_u)
+	elif is_guarding:
+		_melee_current_offset = lerpf(_melee_current_offset, 0.92, minf(delta * 26.0, 1.0))
+	elif _iai_charge_ratio > 0.05:
+		_melee_current_offset = lerpf(_melee_current_offset, -1.75, minf(delta * 18.0, 1.0))
+	else:
+		var target_rest: float = -0.55 if _melee_combo_sign > 0.0 else 0.55
+		_melee_current_offset = lerpf(_melee_current_offset, target_rest, minf(delta * 14.0, 1.0))
+
+	var target_draw: float = 0.0 if (is_holstered or is_dashing) else 1.0
+	var blend_speed: float = 30.0 if target_draw > _draw_blend else 22.0
+	_draw_blend = lerpf(_draw_blend, target_draw, minf(delta * blend_speed, 1.0))
+
+	if _draw_blend <= 0.04:
+		visible = false
+		_weapon_sprite.visible = false
+		_hand_sprite.visible = false
+		_charge_ring.visible = false
+		_charge_beam.visible = false
+		return
+
+	visible = true
+	_weapon_sprite.visible = true
+
+	var idle_bob: float = sin(time_sec * 3.5) * 0.012
+	var drawn_x: float = (0.24 if is_slashing_body else 0.12) * flip_sign
+	var drawn_y: float = (0.86 if is_slashing_body else 0.84) + (0.0 if is_slashing_body else idle_bob)
+	if is_hit:
+		drawn_y = 0.88
+	var drawn_z: float = -0.048 if (_aim_dir.y < -0.52) else 0.062
+
+	var planar_angle: float = atan2(-_aim_dir.y, _aim_dir.x)
+	var drawn_rot: float = planar_angle + (_recoil_rot * flip_sign) + body_tilt_z * 0.45
+	if is_hit:
+		drawn_rot = planar_angle + 0.48 * flip_sign
+	elif weapon_id == "cyber_katana":
+		drawn_rot = planar_angle + _melee_current_offset * flip_sign
+
+	var charge_shake := Vector3.ZERO
+	if _iai_charge_ratio > 0.05:
+		var amp: float = 0.024 * _iai_charge_ratio
+		charge_shake = Vector3(randf_range(-amp, amp), randf_range(-amp, amp), 0.0)
+
+	position = Vector3(drawn_x, drawn_y, drawn_z) + body_recoil_3d + charge_shake
+	_pivot.position = Vector3.ZERO
+	_pivot.rotation = Vector3(0.0, 0.0, drawn_rot)
+
+	_hand_sprite.visible = _draw_blend > 0.45
+
+	var recoil_m: float = _recoil_dist * 0.013
+	var w_off_x: float = 0.16
+	var w_off_y: float = 0.03 * flip_sign
+	var hand_x: float = 0.02
+	var hand_y: float = -0.025 * flip_sign
+	var muzzle_x: float = 0.50
+	var muzzle_y: float = 0.04 * flip_sign
+	match weapon_id:
+		"pulse_rifle":
+			w_off_x = 0.16; w_off_y = 0.035 * flip_sign
+			hand_x = 0.02; hand_y = -0.025 * flip_sign
+			muzzle_x = 0.50; muzzle_y = 0.05 * flip_sign
+		"neon_shotgun":
+			w_off_x = 0.20; w_off_y = 0.03 * flip_sign
+			hand_x = 0.03; hand_y = -0.02 * flip_sign
+			muzzle_x = 0.58; muzzle_y = 0.045 * flip_sign
+		"rail_cannon":
+			w_off_x = 0.24; w_off_y = 0.03 * flip_sign
+			hand_x = 0.03; hand_y = -0.02 * flip_sign
+			muzzle_x = 0.70; muzzle_y = 0.035 * flip_sign
+		"cyber_katana":
+			w_off_x = 0.42; w_off_y = 0.01 * flip_sign
+			hand_x = 0.0; hand_y = 0.0
+			muzzle_x = 0.88; muzzle_y = 0.01 * flip_sign
+
+	var draw_sc: float = lerpf(0.35, 1.0, _draw_blend) * _equip_pop
+	_weapon_sprite.flip_v = _flipped
+	_weapon_sprite.scale = Vector3(draw_sc, draw_sc, 1.0)
+	_weapon_sprite.position = Vector3((w_off_x - recoil_m) * _draw_blend, w_off_y, 0.0)
+
+	_hand_sprite.flip_v = _flipped
+	_hand_sprite.scale = Vector3(draw_sc, draw_sc, 1.0)
+	_hand_sprite.position = Vector3((hand_x - recoil_m) * _draw_blend, hand_y, 0.016)
+	_muzzle_marker.position = Vector3(muzzle_x - recoil_m, muzzle_y, 0.01)
+
+	var alpha_vis: float = clampf(_draw_blend * 1.4, 0.0, 1.0)
+	var tint := Color(1.06, 1.08, 1.12, alpha_vis)
+	if is_hit:
+		tint = Color(2.8, 0.55, 0.65, alpha_vis)
+	elif is_guarding:
+		tint = Color(1.4, 2.2, 2.5, alpha_vis)
+	elif _iai_charge_ratio > 0.05:
+		var g: float = 1.2 + _iai_charge_ratio * 1.6
+		tint = Color(g * 1.15, g * 1.02, g * 0.55, alpha_vis)
+	elif _draw_flash > 0.0:
+		var f: float = 1.0 + (_draw_flash / 0.18) * 0.85
+		tint = Color(f, f * 1.12, f * 1.25, alpha_vis)
+
+	_weapon_sprite.modulate = tint
+	_hand_sprite.modulate = tint
+
+	if _iai_charge_ratio > 0.05:
+		var c: Color = GameData.COLOR_GOLD if _iai_charge_ratio >= 0.85 else GameData.COLOR_CYBER_CYAN
+		_charge_ring.visible = true
+		var r_sc: float = lerpf(0.34, 0.06, _iai_charge_ratio)
+		_charge_ring.scale = Vector3(r_sc, r_sc, r_sc)
+		_charge_ring_mat.albedo_color = Color(c.r * 2.8, c.g * 2.8, c.b * 2.8, 0.42 + _iai_charge_ratio * 0.58)
+		_charge_beam.visible = true
+		var bw: float = 0.016 + _iai_charge_ratio * 0.036
+		_charge_beam.scale = Vector3(1.0, bw / 0.022, bw / 0.022)
+		_charge_beam_mat.albedo_color = Color(c.r * 2.5, c.g * 2.5, c.b * 2.5, 0.18 + _iai_charge_ratio * 0.60)
+	else:
+		_charge_ring.visible = false
+		_charge_beam.visible = false
