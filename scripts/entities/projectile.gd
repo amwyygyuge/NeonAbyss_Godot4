@@ -95,17 +95,17 @@ func reflect_by_parry(new_dir: Vector2, new_dmg: float) -> void:
 	is_player = true
 	is_reflected = true
 	parryable = false
-	is_crit = true
+	is_crit = false
 	grazed = true
-	launches_bomber = true
+	launches_bomber = false
 	hit_ids.clear()
-	var spd: float = maxf(velocity.length() * 2.35, 760.0)
+	var spd: float = maxf(velocity.length() * 2.1, 700.0)
 	velocity = new_dir.normalized() * spd
-	damage = maxf(new_dmg, damage * 4.5)
-	stagger_damage = 68.0
-	pierce_left = maxi(pierce_left, 1)
-	homing_strength = 11.5
-	lifetime = maxf(lifetime, 2.2)
+	damage = new_dmg
+	stagger_damage = 42.0
+	pierce_left = 1
+	homing_strength = 2.5
+	lifetime = minf(maxf(lifetime, 1.5), 2.0)
 	color = GameData.COLOR_GOLD
 	if _mat != null:
 		_mat.set_shader_parameter("glow_color", GameData.COLOR_GOLD)

@@ -1,57 +1,121 @@
 shader_type spatial;
-render_mode cull_disabled, depth_draw_opaque, diffuse_lambert, specular_disabled;
+render_mode cull_disabled, depth_draw_opaque, diffuse_burley, specular_schlick_ggx;
 
-// 2.5D Diorama Paper-Sprite Shader (100% compatible with Sprite3D modulate / hit-flashes / stagger glows):
-// - Reads vertex COLOR (= Sprite3D.modulate) so gameplay hit/parry/stagger/overdrive tints work seamlessly!
-// - Soft-clamps 3D dynamic lighting so bright explosions warm-tint sprites without ever washing out cel art or black ink!
-// - Ground-contact AO darkening at the bottom 15% of each sprite frame cell so characters anchor firmly to wet tiles.
-// - Subtle dark-night cyber rim highlight for razor-sharp figure-ground separation in shadow.
+// Clean 2.5D PBR Diorama Sprite Shader (NO artificial 2D outline/stroke!):
+// - Uses Godot 4 native Forward+ PBR lighting (DirectionalLight, neon OmniLights, SSIL, sky ambient)
+// - 2D sculpted tangent-space Normal Map (flip_x aware) for authentic 3D volume & subtle wet-night highlights
+// - Selective RGB Emission Map for crisp HDR Bloom on glowing eyes, plasma sacs, neon blades & visor
+// - Gentle ground-contact AO at feet + clean cyber death dissolve
 
 uniform sampler2D sprite_tex : source_color, filter_linear_mipmap;
-uniform vec4 rim_color : source_color = vec4(0.16, 0.78, 0.96, 1.0);
-uniform float rim_strength : hint_range(0.0, 1.5) = 0.22;
-uniform float foot_ao_strength : hint_range(0.0, 0.75) = 0.34;
-uniform float alpha_scissor : hint_range(0.05, 0.95) = 0.40;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap;
+uniform sampler2D emission_tex : source_color, filter_linear_mipmap;
+
+uniform bool use_normal_map = false;
+uniform bool use_emission_map = false;
+uniform float normal_depth : hint_range(0.0, 2.0) = 0.85;
+uniform float flip_x : hint_range(0.0, 1.0) = 0.0;
+
+uniform int hframes = 1;
 uniform int vframes = 1;
+
+uniform float albedo_gain : hint_range(0.5, 2.5) = 1.15;
+uniform float emission_energy : hint_range(0.0, 4.0) = 1.15;
+uniform float pulse_speed : hint_range(0.0, 12.0) = 3.0;
+uniform float pulse_phase = 0.0;
+
+uniform float roughness_val : hint_range(0.15, 1.0) = 0.62;
+uniform float specular_val : hint_range(0.0, 1.0) = 0.35;
+uniform float foot_ao_strength : hint_range(0.0, 0.6) = 0.22;
+uniform float alpha_scissor : hint_range(0.05, 0.95) = 0.40;
+
+// Clean soft energy pulse for attack telegraphs (NO cartoon outline!)
+uniform vec4 telegraph_color : source_color = vec4(1.0, 0.82, 0.24, 1.0);
+uniform float telegraph_amount : hint_range(0.0, 1.0) = 0.0;
+
+// Cyber death dissolve
+uniform float dissolve_amount : hint_range(0.0, 1.0) = 0.0;
+uniform vec4 dissolve_color : source_color = vec4(0.0, 0.95, 1.0, 1.0);
+
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
 
 void fragment() {
 	vec4 tex = texture(sprite_tex, UV);
+	float alpha_val = tex.a * COLOR.a;
+
+	vec2 grid = vec2(float(max(hframes, 1)), float(max(vframes, 1)));
+	vec2 cell_local = fract(UV * grid);
+
+	// Holographic translucent scanline for phantom/invuln while preserving opaque depth & shadows
+	if (COLOR.a < 0.96) {
+		float scan = fract(FRAGCOORD.y * 0.5);
+		if (scan > COLOR.a * 1.15) {
+			discard;
+		}
+	}
+
 	if (tex.a < alpha_scissor) {
 		discard;
 	}
 
-	// Preserve crisp hand-drawn black ink outlines against dynamic light washout
+	// Cyber block + scanline death dissolve
+	vec3 dissolve_em = vec3(0.0);
+	if (dissolve_amount > 0.001) {
+		vec2 block_uv = floor(cell_local * vec2(26.0, 34.0));
+		float n = hash21(block_uv) * 0.68 + (1.0 - cell_local.y) * 0.32;
+		float thresh = dissolve_amount * 1.12;
+		if (n < thresh) {
+			discard;
+		}
+		float edge = 1.0 - smoothstep(0.0, 0.11, n - thresh);
+		dissolve_em = dissolve_color.rgb * (edge * 3.8);
+	}
+
+	// Apply 2D sculpted tangent-space normal map (flip_x aware so 3D lights wrap naturally)
+	if (use_normal_map) {
+		vec3 nm = texture(normal_tex, UV).rgb;
+		nm.r = mix(nm.r, 1.0 - nm.r, flip_x);
+		NORMAL_MAP = nm;
+		NORMAL_MAP_DEPTH = normal_depth;
+	}
+
+	// Keep crisp hand-drawn black ink lines truly black
 	float luma = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
-	float ink_keep = smoothstep(0.04, 0.17, luma);
+	float ink_keep = smoothstep(0.008, 0.055, luma);
 
-	// Ground contact AO gradient inside current sprite frame cell (0 = head, 1 = feet)
-	float cell_v = fract(UV.y * float(max(vframes, 1)));
-	float foot_ao = mix(1.0, 1.0 - foot_ao_strength, smoothstep(0.75, 0.98, cell_v));
+	// Subtle ground-contact AO at the bottom 18% of the sprite frame
+	float foot_ao = mix(1.0, 1.0 - foot_ao_strength, smoothstep(0.80, 0.99, cell_local.y));
 
-	// Split Sprite3D.modulate (COLOR) into normal albedo tint (<= 1.15) + controlled HDR flash emission (> 1.15)
-	vec3 base_tint = min(COLOR.rgb, vec3(1.15));
-	vec3 hdr_excess = max(COLOR.rgb - vec3(1.15), vec3(0.0));
-	// Soft-compress HDR excess so white/crimson/gold flashes pop cleanly without ugly bloom blowout
-	vec3 flash_em = (hdr_excess / (vec3(1.0) + hdr_excess * 0.42)) * mix(vec3(0.45), tex.rgb + vec3(0.35), ink_keep);
+	// Split Sprite3D.modulate (COLOR) into normal albedo tint + controlled HDR hit/stagger flash
+	vec3 base_tint = min(COLOR.rgb, vec3(1.18));
+	vec3 hdr_excess = max(COLOR.rgb - vec3(1.18), vec3(0.0));
+	vec3 flash_em = (hdr_excess / (vec3(1.0) + hdr_excess * 0.40)) * mix(vec3(0.35), tex.rgb + vec3(0.30), ink_keep);
 
-	vec3 base_col = tex.rgb * base_tint * foot_ao;
+	vec3 base_col = tex.rgb * base_tint * albedo_gain * foot_ao;
 
-	// Subtle cool cyber rim highlight around silhouette edges
-	float fresnel = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 2.1);
-	vec3 rim_em = rim_color.rgb * (fresnel * rim_strength * ink_keep);
+	// Selective HDR Emission Map (eyes, plasma sacs, neon blades, circuits, visor)
+	vec3 tex_em = vec3(0.0);
+	if (use_emission_map) {
+		float pulse = 1.0 + 0.12 * sin(TIME * pulse_speed + pulse_phase);
+		vec3 raw_em = texture(emission_tex, UV).rgb;
+		tex_em = raw_em * (emission_energy * pulse);
+	}
+
+	// Soft surface energy pulse during attack telegraph (no artificial outline stroke)
+	vec3 tele_em = vec3(0.0);
+	if (telegraph_amount > 0.001) {
+		tele_em = telegraph_color.rgb * (telegraph_amount * 0.42) * mix(vec3(0.18), tex.rgb * 1.4 + vec3(0.16), ink_keep);
+	}
 
 	ALBEDO = base_col;
-	EMISSION = rim_em + flash_em;
-	ROUGHNESS = 0.94;
-	METALLIC = 0.0;
-	ALPHA = tex.a * COLOR.a;
+	EMISSION = tex_em + flash_em + tele_em + dissolve_em;
+	ROUGHNESS = mix(0.95, roughness_val, ink_keep);
+	METALLIC = 0.08 * ink_keep;
+	SPECULAR = specular_val * ink_keep;
+	ALPHA = alpha_val;
 	ALPHA_SCISSOR_THRESHOLD = alpha_scissor;
-}
-
-void light() {
-	// Soft-clamped Lambertian response: explosions warmly rim-light characters while preserving saturated comic colors!
-	float ndl = max(dot(NORMAL, LIGHT), 0.30);
-	vec3 incoming = LIGHT_COLOR * ATTENUATION * (ndl * 0.44);
-	vec3 compressed = incoming / (vec3(1.0) + incoming * 0.68);
-	DIFFUSE_LIGHT += compressed * ALBEDO;
 }

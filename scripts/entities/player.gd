@@ -12,6 +12,7 @@ extends Node3D
 
 signal hp_changed(hp: float, max_hp: float)
 signal san_changed(san: float, max_san: float, state_name: String)
+signal san_route_changed(route_name: String, route_color: Color, is_cyber: bool)
 signal xp_changed(xp: int, xp_next: int, level: int)
 signal level_up_requested(level: int)
 signal aim_mode_changed(is_auto: bool)
@@ -20,6 +21,8 @@ signal combat_meters_changed(ammo: float, max_ammo: float, guard: float, max_gua
 signal died()
 
 enum AnimState { IDLE, RUN, DASH, HIT, DEATH, BRACE, SLASH }
+enum SanRoute { CYBER_SYNC, LIMINAL, ABYSS_FRENZY }
+enum OverdriveMode { NONE, HYPERCLOCK, ABYSS }
 
 const S: float = Arena3DStage.WORLD_SCALE
 
@@ -27,21 +30,24 @@ var pos2d: Vector2 = Vector2.ZERO
 var max_hp: float = 100.0
 var hp: float = 100.0
 var max_san: float = 100.0
-var san: float = 100.0
+var san: float = 60.0
 var xp: int = 0
 var xp_next: int = 75
 var level: int = 1
 var radius: float = 17.0
 var graze_radius: float = 40.0
 
-# Action Combat Resources
+# Action Combat Resources & Dual-Route SAN Mechanics
 var max_sidearm_ammo: float = 100.0
 var sidearm_ammo: float = 100.0
 var max_guard_energy: float = 100.0
 var guard_energy: float = 100.0
 var overdrive_meter: float = 0.0
 var overdrive_timer: float = 0.0
+var overdrive_mode: OverdriveMode = OverdriveMode.NONE
 var wave_charges: int = 0
+var neural_mark_charges: int = 0
+var _frenzy_lifesteal_cd: float = 0.0
 var _meter_emit_timer: float = 0.0
 
 # Core Stats & Action Archetype Upgrades
@@ -112,9 +118,15 @@ var _dash_timer: float = 0.0
 var _dash_dir: Vector2 = Vector2.RIGHT
 var _afterimage_timer: float = 0.0
 
-# Guard & Hardcore Parry
+# Guard & Hardcore Directional Sekiro-Style Parry (145 deg front arc + anti-spam decay + whiff recovery!)
+const PARRY_FRONT_COS: float = 0.29 # cos(73 deg) -> 146 deg front holographic curved shield sector
 var _parry_window_timer: float = 0.0
 var _parry_cooldown_timer: float = 0.0
+var _parry_whiff_stun_timer: float = 0.0
+var _parry_succeeded_this_window: bool = false
+var _parry_spam_count: int = 0
+var _parry_spam_decay_timer: float = 0.0
+var parry_counter_timer: float = 0.0 # 2.2s Golden Riposte Buff after clean parry: next [J]/[I] deals 1.65x crit + 35 stagger!
 var _is_guarding: bool = false
 var _guard_break_timer: float = 0.0
 
@@ -201,8 +213,12 @@ func _load_animation_bank() -> void:
 				var cols: int = int(cfg["cols"])
 				var rows: int = int(cfg["rows"])
 				var cell_h: float = float(tex.get_height()) / float(maxi(rows, 1))
+				var norm_path: String = path.replace(".png", "_normal.png")
+				var em_path: String = path.replace(".png", "_emission.png")
 				_anim_bank[state_key] = {
 					"texture": tex,
+					"normal": load(norm_path) as Texture2D if ResourceLoader.exists(norm_path) else null,
+					"emission": load(em_path) as Texture2D if ResourceLoader.exists(em_path) else null,
 					"cols": cols,
 					"rows": rows,
 					"frames": int(cfg["frames"]),
@@ -237,12 +253,22 @@ func _build_3d_visuals() -> void:
 	_sprite = Sprite3D.new()
 	_sprite.shaded = true
 	_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-	_sprite.alpha_scissor_threshold = 0.42
+	_sprite.alpha_scissor_threshold = 0.40
 	_sprite.double_sided = true
 	_sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_sprite.rotation_degrees.x = -32.0
 	_sprite.position = Vector3(0.0, _sprite_base_y, 0.0)
+	if ResourceLoader.exists("res://shaders/paper_diorama.gdshader"):
+		_sprite_mat = ShaderMaterial.new()
+		_sprite_mat.shader = load("res://shaders/paper_diorama.gdshader") as Shader
+		_sprite_mat.set_shader_parameter("albedo_gain", 1.15)
+		_sprite_mat.set_shader_parameter("emission_energy", 0.95)
+		_sprite_mat.set_shader_parameter("roughness_val", 0.58)
+		_sprite_mat.set_shader_parameter("specular_val", 0.38)
+		_sprite_mat.set_shader_parameter("foot_ao_strength", 0.18)
+		_sprite_mat.set_shader_parameter("normal_depth", 0.80)
+		_sprite.material_override = _sprite_mat
 	add_child(_sprite)
 
 	weapon_mount = WeaponMount3D.new()
@@ -388,7 +414,20 @@ func _apply_anim_state(new_state: AnimState, force_restart: bool = false) -> voi
 	_sprite.pixel_size = _sprite_pixel_size
 	if _sprite_mat != null:
 		_sprite_mat.set_shader_parameter("sprite_tex", _current_tex)
+		_sprite_mat.set_shader_parameter("hframes", _current_hframes)
 		_sprite_mat.set_shader_parameter("vframes", _current_vframes)
+		var norm_tex: Texture2D = entry.get("normal", null)
+		if norm_tex != null:
+			_sprite_mat.set_shader_parameter("normal_tex", norm_tex)
+			_sprite_mat.set_shader_parameter("use_normal_map", true)
+		else:
+			_sprite_mat.set_shader_parameter("use_normal_map", false)
+		var em_tex: Texture2D = entry.get("emission", null)
+		if em_tex != null:
+			_sprite_mat.set_shader_parameter("emission_tex", em_tex)
+			_sprite_mat.set_shader_parameter("use_emission_map", true)
+		else:
+			_sprite_mat.set_shader_parameter("use_emission_map", false)
 
 
 func on_weapon_action(action_type: String, intensity: float, dir: Vector2, weapon_col: Color) -> void:
@@ -441,7 +480,7 @@ func reset_for_run() -> void:
 	max_hp = 100.0
 	hp = 100.0
 	max_san = 100.0
-	san = 100.0
+	san = 60.0
 	xp = 0
 	xp_next = 75
 	level = 1
@@ -452,7 +491,10 @@ func reset_for_run() -> void:
 	guard_energy = 100.0
 	overdrive_meter = 0.0
 	overdrive_timer = 0.0
+	overdrive_mode = OverdriveMode.NONE
 	wave_charges = 0
+	neural_mark_charges = 0
+	_frenzy_lifesteal_cd = 0.0
 
 	move_speed = 318.0
 	magnet_radius = 152.0
@@ -499,6 +541,11 @@ func reset_for_run() -> void:
 	_dash_counter_timer = 0.0
 	_parry_window_timer = 0.0
 	_parry_cooldown_timer = 0.0
+	_parry_whiff_stun_timer = 0.0
+	_parry_succeeded_this_window = false
+	_parry_spam_count = 0
+	_parry_spam_decay_timer = 0.0
+	parry_counter_timer = 0.0
 	_is_guarding = false
 	_guard_break_timer = 0.0
 	_exec_anim_timer = 0.0
@@ -522,7 +569,7 @@ func reset_for_run() -> void:
 	_laser_timer = 1.1
 	_tentacle_timer = 0.9
 	_footprint_timer = 0.0
-	_last_san_tier = 0
+	_last_san_tier = SanRoute.LIMINAL
 	_guard_deploy_t = 0.0
 	_guard_hit_ripple = 0.0
 	_guard_facing_ang = 0.0
@@ -611,6 +658,48 @@ func is_overdrive() -> bool:
 	return overdrive_timer > 0.0
 
 
+func is_hyperclock() -> bool:
+	return overdrive_timer > 0.0 and overdrive_mode == OverdriveMode.HYPERCLOCK
+
+
+func is_abyss_overdrive() -> bool:
+	return overdrive_timer > 0.0 and overdrive_mode == OverdriveMode.ABYSS
+
+
+func get_san_route() -> int:
+	if san >= 75.0:
+		return SanRoute.CYBER_SYNC
+	elif san <= 30.0:
+		return SanRoute.ABYSS_FRENZY
+	return SanRoute.LIMINAL
+
+
+func is_cyber_sync() -> bool:
+	return san >= 75.0 or is_hyperclock()
+
+
+func is_abyss_frenzy() -> bool:
+	return san <= 30.0 or is_abyss_overdrive()
+
+
+func consume_neural_mark() -> bool:
+	if neural_mark_charges > 0:
+		neural_mark_charges -= 1
+		return true
+	return false
+
+
+func try_frenzy_lifesteal(arena: Node) -> void:
+	if not is_abyss_frenzy() or _frenzy_lifesteal_cd > 0.0 or hp >= max_hp:
+		return
+	var cd_val: float = 1.90 if is_abyss_overdrive() else 3.40
+	_frenzy_lifesteal_cd = cd_val
+	var amt: float = 3.5 if is_abyss_overdrive() else 2.5
+	heal(amt)
+	if arena != null and arena.get("vfx") != null:
+		arena.get("vfx").spawn_text(pos2d + Vector2(0, -16), "+%d 嗜血" % int(round(amt)), Color(1.0, 0.28, 0.56, 1.0), false)
+
+
 func is_parry_window_active() -> bool:
 	return _parry_window_timer > 0.0
 
@@ -628,52 +717,68 @@ func is_dead() -> bool:
 
 
 func get_madness_ratio() -> float:
-	var base_m: float = clampf((70.0 - san) / 70.0, 0.0, 1.0)
-	return maxf(base_m, 0.82 if is_overdrive() else 0.0)
+	if is_hyperclock():
+		return 0.0
+	var base_m: float = clampf((65.0 - san) / 65.0, 0.0, 1.0)
+	return maxf(base_m, 0.84 if is_abyss_overdrive() else 0.0)
 
 
 func get_san_state_label() -> String:
-	if is_overdrive():
-		return "深渊超载 OVERDRIVE (%.1fs)" % overdrive_timer
-	if san >= 60.0:
-		return "清醒 STABLE"
-	elif san >= 30.0:
-		return "异化 FRACTURED (+12%伤/暴)"
+	if is_hyperclock():
+		return "战术超频 %.1fs" % overdrive_timer
+	if is_abyss_overdrive():
+		return "深渊降临 %.1fs" % overdrive_timer
+	if san >= 75.0:
+		return "精密义体"
+	elif san <= 30.0:
+		return "深渊狂化"
 	else:
-		return "狂暴 FRENZY (+28%伤/+22%暴)"
+		return "边缘共振"
 
 
 func get_effective_damage_mult() -> float:
 	var bonus: float = style_dmg_bonus
-	if san < 30.0:
-		bonus += 0.28 + madness_power
-	elif san < 60.0:
-		bonus += 0.12 + madness_power * 0.45
-	if is_overdrive():
+	if san <= 30.0:
+		bonus += 0.24 + madness_power
+	elif san < 55.0:
+		bonus += 0.08 + madness_power * 0.35
+	elif san >= 75.0:
+		bonus += 0.08
+	if is_abyss_overdrive():
 		bonus += 0.28
+	elif is_hyperclock():
+		bonus += 0.16
 	return damage_mult * (1.0 + bonus)
 
 
 func get_effective_attack_speed() -> float:
 	var m: float = fire_rate_mult * (1.0 + style_speed_bonus * 0.6)
-	if is_overdrive():
-		m *= 1.28
+	if is_abyss_frenzy():
+		m *= 1.16
+	if is_abyss_overdrive():
+		m *= 1.20
+	elif is_hyperclock():
+		m *= 1.25
 	return m
 
 
 func get_effective_stagger_mult() -> float:
 	var m: float = stagger_bonus_mult * (1.0 + style_stagger_bonus)
+	if is_cyber_sync():
+		m *= 1.18
 	if is_overdrive():
-		m *= 1.28
+		m *= 1.25
 	return m
 
 
 func get_effective_crit_chance() -> float:
 	var bonus: float = style_crit_bonus
-	if san < 30.0:
-		bonus += 0.22
-	elif san < 60.0:
-		bonus += 0.10
+	if san <= 30.0:
+		bonus += 0.18
+	elif san < 55.0:
+		bonus += 0.06
+	elif san >= 75.0:
+		bonus += 0.06
 	if is_overdrive():
 		bonus += 0.16
 	if _quickdraw_timer > 0.0:
@@ -686,13 +791,22 @@ func trigger_quickdraw_buff() -> void:
 		_quickdraw_timer = 1.50
 
 
+func is_in_front_guard_arc(dir_toward_threat: Vector2) -> bool:
+	if dir_toward_threat.length_squared() < 0.0001:
+		return true
+	var shield_fwd: Vector2 = aim_dir.normalized() if aim_dir.length_squared() > 0.0001 else Vector2.RIGHT
+	return shield_fwd.dot(dir_toward_threat.normalized()) >= PARRY_FRONT_COS
+
+
 func get_effective_speed() -> float:
 	var mult: float = 1.0 + style_speed_bonus
-	if san < 30.0:
-		mult *= 1.10
+	if is_abyss_frenzy():
+		mult *= 1.12
 	if is_overdrive():
-		mult *= 1.18
-	if _is_guarding:
+		mult *= 1.16
+	if _parry_whiff_stun_timer > 0.0:
+		mult *= 0.25
+	elif _is_guarding:
 		mult *= 0.45
 	elif _iai_charging:
 		mult *= 0.34
@@ -717,13 +831,14 @@ func add_guard_energy(val: float) -> void:
 func add_overdrive(val: float) -> void:
 	if is_overdrive():
 		return
-	var mult: float = (1.35 if style_dmg_bonus >= 0.20 else 1.0) * overdrive_gain_mult
+	var mult: float = (1.22 if style_dmg_bonus >= 0.20 else 1.0) * overdrive_gain_mult * 0.82
 	overdrive_meter = clampf(overdrive_meter + val * mult, 0.0, 100.0)
 
 
 func extend_overdrive(sec: float) -> void:
 	if is_overdrive():
-		overdrive_timer = minf(overdrive_timer + sec + overdrive_ext_bonus, 9.5)
+		var cap_t: float = 5.8 if overdrive_mode == OverdriveMode.HYPERCLOCK else 7.6
+		overdrive_timer = minf(overdrive_timer + sec + overdrive_ext_bonus * 0.65, cap_t)
 
 
 func add_wave_charge(cnt: int = 1) -> void:
@@ -737,21 +852,39 @@ func consume_wave_slash() -> bool:
 	return false
 
 
+func consume_parry_counter() -> bool:
+	if parry_counter_timer > 0.0:
+		parry_counter_timer = 0.0
+		return true
+	return false
+
+
 func on_parry_success() -> void:
-	_parry_cooldown_timer = 0.0
-	_parry_window_timer = maxf(_parry_window_timer, 0.14)
+	# High-Skill / High-Reward Riposte: mandatory 0.28s cadence prevents spam, while clean parry unlocks massive punish!
+	_parry_succeeded_this_window = true
+	_parry_window_timer = 0.0
+	_parry_cooldown_timer = 0.28
+	_parry_whiff_stun_timer = 0.0
+	_parry_spam_count = 0
+	_parry_spam_decay_timer = 0.0
+	parry_counter_timer = 2.20 # Next [J] Katana or [I] Sidearm deals 1.65x Guaranteed Crit + 35 Stagger!
+	_dash_cd_timer = 0.0 # Instantly resets Phase Dash for fluid counter-reposition!
 	_guard_hit_ripple = 1.0
-	invuln_timer = maxf(invuln_timer, 0.24)
-	add_sidearm_ammo(32.0)
-	add_guard_energy(38.0)
-	add_overdrive(20.0)
-	modify_san(3.5)
+	invuln_timer = maxf(invuln_timer, 0.12)
+	var cyber_mode: bool = is_cyber_sync()
+	add_wave_charge(1) # Fuels Bullet-Harvest Sword Wave!
+	add_sidearm_ammo(46.0 if cyber_mode else 32.0)
+	add_guard_energy(28.0) # Net +10 Guard Energy on clean parry (vs -18 on whiff!)
+	add_overdrive(16.0)
+	if cyber_mode:
+		neural_mark_charges = 1
+	modify_san(3.0)
 	_hero_light_color = GameData.COLOR_GOLD
-	_hero_light_boost = 3.2
+	_hero_light_boost = 3.5
 
 
-func roll_damage(base_dmg: float) -> Dictionary:
-	var is_crit: bool = randf() < get_effective_crit_chance()
+func roll_damage(base_dmg: float, force_crit: bool = false) -> Dictionary:
+	var is_crit: bool = force_crit or (randf() < get_effective_crit_chance())
 	var dmg: float = base_dmg * (crit_mult if is_crit else 1.0)
 	return {"damage": dmg, "crit": is_crit}
 
@@ -759,14 +892,18 @@ func roll_damage(base_dmg: float) -> Dictionary:
 func modify_san(delta_san: float) -> void:
 	if _is_dead:
 		return
+	if is_hyperclock() and delta_san < 0.0:
+		return
 	san = clampf(san + delta_san, 0.0, max_san)
-	var new_tier: int = 2 if san < 30.0 else (1 if san < 60.0 else 0)
-	if new_tier > _last_san_tier:
-		if new_tier == 2:
+	var new_route: int = get_san_route()
+	if new_route != _last_san_tier:
+		_last_san_tier = new_route
+		if new_route == SanRoute.CYBER_SYNC:
+			AudioSfx.play("level_up", 0.05, -2.5)
+			san_route_changed.emit("🔵 精密义体协议同步 // CYBER SYNC (弹反窗+·神经标记必暴)", GameData.COLOR_CYBER_CYAN, true)
+		elif new_route == SanRoute.ABYSS_FRENZY:
 			AudioSfx.play("overdrive", 0.04, -1.0)
-		elif new_tier == 1:
-			AudioSfx.play("slowmo", 0.05, -5.0)
-	_last_san_tier = new_tier
+			san_route_changed.emit("🟣 深渊狂化觉醒 // ABYSS FRENZY (触手追击·嗜血·幻影反噬)", GameData.COLOR_ABYSS_PURPLE, false)
 	san_changed.emit(san, max_san, get_san_state_label())
 
 
@@ -781,15 +918,23 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 	if _is_dead or invuln_timer > 0.0 or is_dashing() or hp <= 0.0:
 		return false
 
-	# 1. Sekiro-style Perfect Parry interception!
-	if _parry_window_timer > 0.0 and is_parryable:
+	# Compute direction from hero toward incoming attack source for 145 deg front-shield validation
+	var threat_dir: Vector2 = Vector2.ZERO
+	if attacker != null and is_instance_valid(attacker) and attacker.get("pos2d") != null:
+		threat_dir = (attacker.get("pos2d") as Vector2) - pos2d
+	elif hit_dir.length_squared() > 0.01:
+		threat_dir = -hit_dir
+	var in_front_arc: bool = is_in_front_guard_arc(threat_dir)
+
+	# 1. Sekiro-style Directional Front-Arc Perfect Parry interception!
+	if _parry_window_timer > 0.0 and is_parryable and in_front_arc:
 		on_parry_success()
 		if arena.has_method("on_player_parry_melee"):
 			arena.call("on_player_parry_melee", pos2d, attacker, hit_dir)
 		return false
 
-	# 2. Sustained Neural Guard damage reduction (costs Guard Energy)
-	if _is_guarding and is_parryable and guard_energy > 4.0:
+	# 2. Sustained Neural Guard damage reduction (front 145 deg arc only; costs Guard Energy)
+	if _is_guarding and is_parryable and in_front_arc and guard_energy > 4.0:
 		var energy_cost: float = amount * 1.45
 		guard_energy = maxf(0.0, guard_energy - energy_cost)
 		var chip_dmg: float = maxf(1.0, amount * 0.22)
@@ -821,8 +966,10 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 				arena.get("vfx").spawn_text(pos2d + Vector2(0, -40), "GUARD BREAK!", GameData.COLOR_ABYSS_CRIMSON, true)
 		return true
 
-	# 3. Direct Hit!
-	hp = maxf(hp - amount, 0.0)
+	# 3. Direct Hit! (Dual-Route Real Risk: Abyss Frenzy takes +20% damage; Cyber Sync loses extra -8 SAN shock!)
+	var dmg_taken: float = amount * (1.20 if is_abyss_frenzy() else 1.0)
+	var was_cyber_sync: bool = (san >= 75.0)
+	hp = maxf(hp - dmg_taken, 0.0)
 	invuln_timer = 0.50 + invuln_bonus
 	_hit_flash = 0.22
 	_hit_anim_timer = 0.24
@@ -833,10 +980,10 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 	_is_guarding = false
 	if weapon_mount != null:
 		weapon_mount.cancel_charge()
-	modify_san(-6.0)
+	modify_san(-12.0 if was_cyber_sync else -4.0)
 	hp_changed.emit(hp, max_hp)
 	if arena.has_method("on_player_damaged"):
-		arena.call("on_player_damaged", amount)
+		arena.call("on_player_damaged", dmg_taken)
 	if hp <= 0.0:
 		_is_dead = true
 		_death_timer = 0.88
@@ -1017,12 +1164,28 @@ func step_player(delta: float, arena: Node) -> void:
 		if _combo_reset_timer <= 0.0:
 			_combo_step = 0
 	if _dash_counter_timer > 0.0: _dash_counter_timer -= delta
-	if _parry_window_timer > 0.0: _parry_window_timer -= delta
+	if parry_counter_timer > 0.0: parry_counter_timer = maxf(0.0, parry_counter_timer - delta)
 	if _parry_cooldown_timer > 0.0: _parry_cooldown_timer -= delta
+	if _parry_whiff_stun_timer > 0.0: _parry_whiff_stun_timer -= delta
+	if _parry_spam_decay_timer > 0.0:
+		_parry_spam_decay_timer -= delta
+		if _parry_spam_decay_timer <= 0.0:
+			_parry_spam_count = 0
+	if _parry_window_timer > 0.0:
+		_parry_window_timer -= delta
+		if _parry_window_timer <= 0.0:
+			_parry_window_timer = 0.0
+			if not _parry_succeeded_this_window:
+				# Whiffed Parry Punishment: full 0.95s cooldown + 0.22s recovery stun + Sekiro anti-spam window decay!
+				_parry_cooldown_timer = 0.95
+				_parry_whiff_stun_timer = 0.22
+				_parry_spam_count = mini(2, _parry_spam_count + 1)
+				_parry_spam_decay_timer = 1.40
 	if _guard_break_timer > 0.0: _guard_break_timer -= delta
 	if _exec_anim_timer > 0.0: _exec_anim_timer -= delta
 	if _quickdraw_timer > 0.0: _quickdraw_timer -= delta
 	if _exec_heal_cd_timer > 0.0: _exec_heal_cd_timer -= delta
+	if _frenzy_lifesteal_cd > 0.0: _frenzy_lifesteal_cd -= delta
 	if _chain_exec_timer > 0.0:
 		_chain_exec_timer -= delta
 		if _chain_exec_timer <= 0.0:
@@ -1030,13 +1193,16 @@ func step_player(delta: float, arena: Node) -> void:
 
 	if overdrive_timer > 0.0:
 		overdrive_timer = maxf(0.0, overdrive_timer - delta)
-		overdrive_meter = (overdrive_timer / 8.0) * 100.0
+		var max_od_t: float = 5.2 if overdrive_mode == OverdriveMode.HYPERCLOCK else 6.8
+		overdrive_meter = clampf((overdrive_timer / max_od_t) * 100.0, 0.0, 100.0)
 		if overdrive_timer <= 0.0:
+			overdrive_mode = OverdriveMode.NONE
 			san_changed.emit(san, max_san, get_san_state_label())
 
-	add_sidearm_ammo(delta * (11.0 if is_overdrive() else 4.5))
+	add_sidearm_ammo(delta * (12.0 if is_hyperclock() else (10.0 if is_overdrive() else 4.5)))
+	var guard_regen_mult: float = 1.30 if is_cyber_sync() else 1.0
 	if not _is_guarding and _parry_window_timer <= 0.0:
-		add_guard_energy(delta * (20.0 if _guard_break_timer <= 0.0 else 12.0))
+		add_guard_energy(delta * (20.0 if _guard_break_timer <= 0.0 else 12.0) * guard_regen_mult)
 	elif _is_guarding:
 		guard_energy = maxf(0.0, guard_energy - delta * 8.0)
 
@@ -1064,16 +1230,27 @@ func step_player(delta: float, arena: Node) -> void:
 		aim_dir = _move_facing
 	facing_angle = aim_dir.angle()
 
-	# 3. [O] ABYSS OVERDRIVE Activation
+	# 3. [O] DUAL-MODE OVERDRIVE ACTIVATION (High SAN >= 75 -> HYPERCLOCK 5.2s | Otherwise -> ABYSS 6.8s!)
 	if Input.is_action_just_pressed("overdrive") and not is_overdrive() and overdrive_meter >= 100.0:
-		overdrive_timer = 8.0
-		overdrive_meter = 100.0
-		modify_san(-14.0)
-		add_sidearm_ammo(50.0)
-		add_guard_energy(50.0)
-		invuln_timer = maxf(invuln_timer, 0.45)
-		if arena.has_method("on_player_overdrive_start"):
-			arena.call("on_player_overdrive_start", pos2d)
+		if san >= 75.0:
+			overdrive_mode = OverdriveMode.HYPERCLOCK
+			overdrive_timer = 5.2
+			overdrive_meter = 100.0
+			add_sidearm_ammo(65.0)
+			add_guard_energy(55.0)
+			invuln_timer = maxf(invuln_timer, 0.40)
+			if arena.has_method("on_player_overdrive_start"):
+				arena.call("on_player_overdrive_start", pos2d, true)
+		else:
+			overdrive_mode = OverdriveMode.ABYSS
+			overdrive_timer = 6.8
+			overdrive_meter = 100.0
+			modify_san(-16.0)
+			add_sidearm_ammo(45.0)
+			add_guard_energy(45.0)
+			invuln_timer = maxf(invuln_timer, 0.40)
+			if arena.has_method("on_player_overdrive_start"):
+				arena.call("on_player_overdrive_start", pos2d, false)
 		san_changed.emit(san, max_san, get_san_state_label())
 
 	# 4. [U] FLASH EXECUTION (Instant blink-kill on Staggered / Low-HP targets!)
@@ -1084,8 +1261,8 @@ func step_player(delta: float, arena: Node) -> void:
 	if Input.is_action_just_pressed("execute") and _exec_available_now and _exec_anim_timer <= 0.0:
 		_perform_flash_execute(exec_target, arena)
 
-	# 5. [K / Space] PHASE DASH + Perfect Dodge Bullet-Time
-	if Input.is_action_just_pressed("dash") and _dash_cd_timer <= 0.0 and _dash_timer <= 0.0:
+	# 5. [K / Space] PHASE DASH + Perfect Dodge Bullet-Time (blocked during parry whiff recovery!)
+	if Input.is_action_just_pressed("dash") and _dash_cd_timer <= 0.0 and _dash_timer <= 0.0 and _parry_whiff_stun_timer <= 0.0:
 		_dash_dir = move_vec.normalized() if has_move_input else aim_dir.normalized()
 		if _dash_dir.length() < 0.1:
 			_dash_dir = Vector2.RIGHT
@@ -1113,6 +1290,7 @@ func step_player(delta: float, arena: Node) -> void:
 			_dash_counter_timer = 1.65
 			add_sidearm_ammo(22.0 + float(graze_retaliate_level) * 8.0)
 			add_overdrive(16.0 + float(graze_retaliate_level) * 4.0)
+			modify_san(2.0)
 			if graze_retaliate_level > 0 and arena.has_method("fire_graze_retaliation"):
 				arena.call("fire_graze_retaliation", pos2d, graze_retaliate_level)
 			if arena.has_method("on_player_perfect_dodge"):
@@ -1123,13 +1301,16 @@ func step_player(delta: float, arena: Node) -> void:
 		if dash_nova_level > 0 and arena.has_method("fire_dash_nova"):
 			arena.call("fire_dash_nova", pos2d, dash_nova_level)
 
-	# 6. [L] NEURAL GUARD & HARDCORE SEKIIRO-STYLE PERFECT PARRY
+	# 6. [L] DIRECTIONAL NEURAL GUARD & SEKIIRO-STYLE ANTI-SPAM PARRY (145 deg front arc + whiff stun!)
 	var guard_held: bool = Input.is_action_pressed("guard")
-	if Input.is_action_just_pressed("guard") and _dash_timer <= 0.0 and _exec_anim_timer <= 0.0:
-		if _parry_cooldown_timer <= 0.0 and _guard_break_timer <= 0.0 and guard_energy >= 12.0:
-			guard_energy = maxf(0.0, guard_energy - 12.0)
-			_parry_window_timer = 0.18 + parry_window_bonus
-			_parry_cooldown_timer = 0.62
+	if Input.is_action_just_pressed("guard") and _dash_timer <= 0.0 and _exec_anim_timer <= 0.0 and _parry_whiff_stun_timer <= 0.0:
+		if _parry_cooldown_timer <= 0.0 and _guard_break_timer <= 0.0 and guard_energy >= 18.0:
+			guard_energy = maxf(0.0, guard_energy - 18.0)
+			var route_parry_bonus: float = 0.035 if is_cyber_sync() else 0.0
+			var spam_mult: float = 1.0 if _parry_spam_count == 0 else (0.62 if _parry_spam_count == 1 else 0.38)
+			_parry_succeeded_this_window = false
+			_parry_window_timer = (0.18 + parry_window_bonus + route_parry_bonus) * spam_mult
+			_parry_cooldown_timer = 0.95 # Shortens to 0.28s ONLY if you cleanly parry an attack!
 			_iai_charging = false
 			_j_hold_time = 0.0
 			if weapon_mount != null:
@@ -1137,14 +1318,14 @@ func step_player(delta: float, arena: Node) -> void:
 			_brace_timer = maxf(_brace_timer, 0.22)
 			AudioSfx.play("guard_block", 0.12, -5.0)
 			if arena.get("vfx") != null:
-				arena.get("vfx").spawn_ring(pos2d, 12.0, 66.0, GameData.COLOR_GOLD, 0.16, 2.8)
+				arena.get("vfx").spawn_ring(pos2d, 10.0, 48.0, GameData.COLOR_GOLD, 0.14, 2.4)
 
 	if _parry_window_timer > 0.0 and arena.has_method("sweep_active_parry"):
-		var parried_cnt: int = int(arena.call("sweep_active_parry", pos2d, aim_dir, 90.0))
+		var parried_cnt: int = int(arena.call("sweep_active_parry", pos2d, aim_dir, 46.0))
 		if parried_cnt > 0:
 			on_parry_success()
 
-	_is_guarding = guard_held and _parry_window_timer <= 0.0 and _guard_break_timer <= 0.0 and guard_energy > 0.0 and _dash_timer <= 0.0 and _exec_anim_timer <= 0.0
+	_is_guarding = guard_held and _parry_window_timer <= 0.0 and _parry_whiff_stun_timer <= 0.0 and _guard_break_timer <= 0.0 and guard_energy > 0.0 and _dash_timer <= 0.0 and _exec_anim_timer <= 0.0
 
 	# 7. [J] KATANA 3-HIT COMBO + HOLD-J IAI BREAKER
 	var j_just_pressed: bool = Input.is_action_just_pressed("attack")
@@ -1156,7 +1337,7 @@ func step_player(delta: float, arena: Node) -> void:
 		_j_hold_time = 0.0
 		_is_guarding = false
 
-	if _dash_timer <= 0.0 and _exec_anim_timer <= 0.0 and not _is_guarding:
+	if _dash_timer <= 0.0 and _exec_anim_timer <= 0.0 and _parry_whiff_stun_timer <= 0.0 and not _is_guarding:
 		if _attack_buffer_timer > 0.0 and weapon_mount != null and weapon_mount.melee_cooldown <= 0.0:
 			_attack_buffer_timer = 0.0
 			_combo_step = (_combo_step % 3) + 1
@@ -1302,25 +1483,27 @@ func step_player(delta: float, arena: Node) -> void:
 				_guard_arc_mat.albedo_color = Color(arc_col.r * (3.2 if is_p else 2.0), arc_col.g * (3.2 if is_p else 2.0), arc_col.b * (3.2 if is_p else 2.0), _guard_deploy_t * 0.85)
 
 	if _overdrive_ring != null:
-		_overdrive_ring.visible = is_overdrive() or _dash_counter_timer > 0.0 or wave_charges >= 3
+		_overdrive_ring.visible = is_overdrive() or _dash_counter_timer > 0.0 or parry_counter_timer > 0.0 or wave_charges >= 3 or neural_mark_charges > 0
 		if _overdrive_ring.visible:
-			var c_od: Color = GameData.COLOR_ABYSS_PURPLE if is_overdrive() else (GameData.COLOR_GOLD if _dash_counter_timer > 0.0 else GameData.COLOR_CYBER_CYAN)
+			var c_od: Color = GameData.COLOR_CYBER_CYAN if is_hyperclock() else (GameData.COLOR_ABYSS_PURPLE if is_abyss_overdrive() else (GameData.COLOR_GOLD if (_dash_counter_timer > 0.0 or parry_counter_timer > 0.0) else GameData.COLOR_CYBER_CYAN))
 			_overdrive_ring_mat.albedo_color = c_od * 2.8
-			_overdrive_ring.rotation.y = -_time * 4.5
+			_overdrive_ring.rotation.y = -_time * (6.2 if is_overdrive() else 4.5)
 			var s_od: float = 1.05 + 0.10 * sin(_time * 14.0)
 			_overdrive_ring.scale = Vector3(s_od, 0.14, s_od)
 
 	if _hero_light != null:
-		var base_col: Color = GameData.COLOR_ABYSS_PURPLE if is_overdrive() else Color(0.28, 0.88, 1.0)
+		var base_col: Color = GameData.COLOR_CYBER_CYAN if is_cyber_sync() else (GameData.COLOR_ABYSS_PURPLE if is_abyss_frenzy() else Color(0.28, 0.88, 1.0))
 		_hero_light.light_color = _hero_light_color.lerp(base_col, 0.35)
-		_hero_light.light_energy = (1.1 if is_overdrive() else 0.45) + _hero_light_boost * 0.48
+		_hero_light.light_energy = (1.15 if is_overdrive() else 0.48) + _hero_light_boost * 0.48
 
-	# On-character one-shot pop alert when Abyss Overdrive hits 100%
+	# On-character one-shot pop alert when Overdrive hits 100% (announces route-specific Ultimate!)
 	if overdrive_meter >= 100.0 and not is_overdrive() and not _overdrive_ready_announced:
 		_overdrive_ready_announced = true
 		if arena.get("vfx") != null:
-			arena.get("vfx").spawn_ring(pos2d, 10.0, 96.0, GameData.COLOR_ABYSS_PURPLE, 0.30, 3.8)
-			arena.get("vfx").spawn_text(pos2d + Vector2(0, -44), "⚡ OVERDRIVE READY [O]!", GameData.COLOR_ABYSS_PURPLE, true)
+			var ult_col: Color = GameData.COLOR_CYBER_CYAN if san >= 75.0 else GameData.COLOR_ABYSS_PURPLE
+			var ult_txt: String = "⚡ 战术超频就绪 [O]!" if san >= 75.0 else "⚡ 深渊降临就绪 [O]!"
+			arena.get("vfx").spawn_ring(pos2d, 10.0, 96.0, ult_col, 0.30, 3.8)
+			arena.get("vfx").spawn_text(pos2d + Vector2(0, -44), ult_txt, ult_col, true)
 	elif overdrive_meter < 95.0:
 		_overdrive_ready_announced = false
 
@@ -1451,6 +1634,8 @@ func _step_animation(delta: float) -> void:
 		_sprite.flip_h = _last_move_vec.x < 0.0
 	elif not _is_dead:
 		_sprite.flip_h = aim_dir.x < 0.0
+	if _sprite_mat != null:
+		_sprite_mat.set_shader_parameter("flip_x", 1.0 if _sprite.flip_h else 0.0)
 
 	var bob_y: float = sin(_time * 13.0) * 0.022 if _anim_state == AnimState.RUN else sin(_time * 3.0) * 0.010
 	var tilt_target: float = _body_tilt_z

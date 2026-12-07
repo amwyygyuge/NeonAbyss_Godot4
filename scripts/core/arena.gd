@@ -52,6 +52,7 @@ var _style_pts: float = 0.0
 var _style_decay_delay: float = 0.0
 var _last_style_action: String = ""
 var _current_style_id: String = "D"
+var _phantom_spawn_timer: float = 6.5
 
 
 func _ready() -> void:
@@ -67,6 +68,7 @@ func _ready() -> void:
 
 	player = PlayerActor.new()
 	_entity_root.add_child(player)
+	player.san_route_changed.connect(_on_player_san_route_changed)
 
 
 func start_new_run() -> void:
@@ -98,6 +100,7 @@ func start_new_run() -> void:
 	_style_decay_delay = 0.0
 	_last_style_action = ""
 	_current_style_id = "D"
+	_phantom_spawn_timer = 5.5
 	active = true
 	AudioSfx.set_menu_duck(false)
 	AudioSfx.start_bgm("battle")
@@ -166,19 +169,31 @@ func _process(delta: float) -> void:
 		_hitstop_timer = maxf(0.0, _hitstop_timer - delta)
 		return
 
-	# Phase Bullet-Time: enemies & projectiles slow dramatically while player stays razor responsive!
+	# Phase Bullet-Time & High-SAN Hyperclock Time Dilation!
 	var world_scale: float = 1.0
 	var player_scale: float = 1.0
 	if _slowmo_timer > 0.0:
 		_slowmo_timer = maxf(0.0, _slowmo_timer - delta)
 		world_scale = 0.24
 		player_scale = 0.84
+	elif player.is_hyperclock():
+		world_scale = 0.62
+		player_scale = 1.0
 
 	var world_dt: float = delta * world_scale
 	var player_dt: float = delta * player_scale
 
 	elapsed += world_dt
 	AudioSfx.set_madness(madness)
+
+	# Low-SAN Abyss Frenzy: periodic Sanity Phantom ambush (hits hard if ignored, parry for burst!)
+	if player.is_abyss_frenzy() and not player.is_dead():
+		_phantom_spawn_timer -= world_dt
+		if _phantom_spawn_timer <= 0.0:
+			_phantom_spawn_timer = 9.0
+			_spawn_sanity_phantom()
+	else:
+		_phantom_spawn_timer = minf(_phantom_spawn_timer, 4.5)
 
 	# 1. Step Player (high-responsiveness time scale)
 	player.step_player(player_dt, self)
@@ -531,150 +546,252 @@ func on_player_perfect_dodge(pos: Vector2, dir: Vector2) -> void:
 	score += 60
 
 
-func on_player_overdrive_start(pos: Vector2) -> void:
+func _on_player_san_route_changed(route_name: String, route_color: Color, _is_cyber: bool) -> void:
+	if not active or player == null:
+		return
+	vfx.spawn_ring(player.pos2d, 10.0, 150.0, route_color, 0.34, 4.5)
+	vfx.spawn_glow(player.pos2d, route_color, 130.0, 0.28, 0.85)
+	banner_requested.emit(route_name, route_color)
+
+
+func _spawn_sanity_phantom() -> void:
+	# At most 1 Sanity Phantom active at a time
+	for existing in _enemies:
+		if is_instance_valid(existing) and existing.is_phantom:
+			return
+	var ang: float = randf() * TAU
+	var bound: Vector2 = GameData.ARENA_HALF_SIZE - Vector2(60.0, 60.0)
+	var sp: Vector2 = player.pos2d + Vector2.from_angle(ang) * randf_range(190.0, 250.0)
+	sp.x = clampf(sp.x, -bound.x, bound.x)
+	sp.y = clampf(sp.y, -bound.y, bound.y)
+	var ph := EnemyActor.new()
+	ph.setup_as_phantom(sp)
+	_entity_root.add_child(ph)
+	_enemies.append(ph)
+	vfx.spawn_ring(sp, 6.0, 68.0, GameData.COLOR_ABYSS_PURPLE, 0.28, 3.0)
+	vfx.spawn_text(sp + Vector2(0, -34), "👁 理智幻影! [L]弹反反噬", GameData.COLOR_ABYSS_PURPLE, true)
+
+
+func spawn_abyss_frenzy_tentacles(origin: Vector2, dir: Vector2, base_dmg: float) -> void:
+	var norm_d: Vector2 = dir.normalized() if dir.length_squared() > 0.01 else Vector2.RIGHT
+	var tent_dmg: float = maxf(18.0, base_dmg * 0.48)
+	for side_i in [-1, 1]:
+		var whip_dir: Vector2 = norm_d.rotated(float(side_i) * 0.34)
+		var end_pt: Vector2 = origin + whip_dir * 195.0
+		vfx.spawn_tentacle_whip(origin, end_pt, GameData.COLOR_ABYSS_PURPLE, 0.28)
+		vfx.spawn_ring(end_pt, 6.0, 48.0, GameData.COLOR_CYBER_MAGENTA, 0.20, 2.5)
+	var hit_any: bool = false
+	for i in range(_enemies.size() - 1, -1, -1):
+		var e: EnemyActor = _enemies[i]
+		if not is_instance_valid(e) or e.is_launched_bomb:
+			continue
+		var rel: Vector2 = e.pos2d - origin
+		var d: float = rel.length()
+		if d <= 205.0 + e.radius:
+			var ang_diff: float = absf(wrapf(rel.angle() - norm_d.angle(), -PI, PI))
+			if ang_diff <= 0.74:
+				hit_any = true
+				_apply_damage_to_enemy(e, tent_dmg, rel.normalized() if d > 1.0 else norm_d, false, GameData.COLOR_ABYSS_PURPLE, 16.0, 185.0, 0.12, false)
+	if hit_any:
+		player.try_frenzy_lifesteal(self)
+
+
+func on_player_overdrive_start(pos: Vector2, is_hyperclock: bool = false) -> void:
 	_slowmo_timer = maxf(_slowmo_timer, 0.26)
 	trigger_hitstop(0.06)
-	add_shake(14.0)
+	add_shake(13.0)
 	add_zoom_punch(0.055)
 	impact_flash_requested.emit(0.90)
-	vfx.spawn_explosion(pos, 175.0, GameData.COLOR_ABYSS_PURPLE, false, 8)
-	vfx.spawn_ring(pos, 12.0, 210.0, GameData.COLOR_CYBER_MAGENTA, 0.36, 5.0)
-	banner_requested.emit("⚡ ABYSS OVERDRIVE // 深渊超载激活 ⚡", GameData.COLOR_ABYSS_PURPLE)
-	# Knock back & stagger nearby crowd on activation!
-	for e in _enemies:
-		if is_instance_valid(e) and e.pos2d.distance_to(pos) <= 210.0:
-			var push_d: Vector2 = (e.pos2d - pos).normalized()
-			_apply_damage_to_enemy(e, 38.0, push_d * 2.0, true, GameData.COLOR_ABYSS_PURPLE, 65.0)
-	add_style_points("overdrive", 32.0)
+	if is_hyperclock:
+		vfx.spawn_explosion(pos, 175.0, GameData.COLOR_CYBER_CYAN, false, 8)
+		vfx.spawn_ring(pos, 12.0, 240.0, GameData.COLOR_CYBER_CYAN, 0.36, 5.0)
+		banner_requested.emit("🔵 HYPERCLOCK // 战术超频 (全场减速 · 节弹必暴穿透)", GameData.COLOR_CYBER_CYAN)
+		for e in _enemies:
+			if is_instance_valid(e) and e.pos2d.distance_to(pos) <= 230.0:
+				var push_d: Vector2 = (e.pos2d - pos).normalized()
+				_apply_damage_to_enemy(e, 28.0, push_d * 2.0, true, GameData.COLOR_CYBER_CYAN, 70.0)
+		add_style_points("hyperclock", 32.0)
+	else:
+		vfx.spawn_explosion(pos, 175.0, GameData.COLOR_ABYSS_PURPLE, false, 8)
+		vfx.spawn_ring(pos, 12.0, 210.0, GameData.COLOR_CYBER_MAGENTA, 0.36, 5.0)
+		banner_requested.emit("🟣 ABYSS OVERDRIVE // 深渊降临 (每刀剑气触手 · 嗜血狂暴)", GameData.COLOR_ABYSS_PURPLE)
+		for e in _enemies:
+			if is_instance_valid(e) and e.pos2d.distance_to(pos) <= 210.0:
+				var push_d: Vector2 = (e.pos2d - pos).normalized()
+				_apply_damage_to_enemy(e, 38.0, push_d * 2.0, true, GameData.COLOR_ABYSS_PURPLE, 65.0)
+		add_style_points("overdrive", 32.0)
 
 
 func sweep_active_parry(p_pos: Vector2, aim_dir: Vector2, parry_radius: float) -> int:
 	var parried_total: int = 0
-	# 1. Reflect all nearby enemy projectiles back at enemies!
+	# 1. Intercept incoming enemy projectiles right at the front 145 deg holographic shield surface (46px)!
 	for pr in _projectiles:
 		if is_instance_valid(pr) and not pr.is_player and pr.parryable:
-			if pr.pos2d.distance_to(p_pos) <= parry_radius + pr.radius:
+			var rel_p: Vector2 = pr.pos2d - p_pos
+			if rel_p.length() <= parry_radius + pr.radius and player.is_in_front_guard_arc(rel_p):
 				_reflect_projectile_by_parry(pr, p_pos)
 				parried_total += 1
+				break # One clean parry per activation window (prevents infinite chain-vacuum!)
 
-	# 2. Parry lunging / imminent melee enemies or charging bombers!
+	if parried_total > 0:
+		return parried_total
+
+	# 2. Only parry point-blank lunging strikes or charging bombers directly in front 145 deg shield arc!
+	# (Remote telegraphing enemies are NO LONGER vacuum-parried from 90px away!)
 	for e in _enemies:
 		if not is_instance_valid(e) or e.is_staggered() or e.is_launched_bomb:
 			continue
-		var d: float = e.pos2d.distance_to(p_pos)
-		if d <= parry_radius + e.radius:
+		var rel_e: Vector2 = e.pos2d - p_pos
+		var d: float = rel_e.length()
+		if d <= 42.0 + e.radius and player.is_in_front_guard_arc(rel_e):
 			if e.ai_type == "bomber":
-				var launch_d: Vector2 = (e.pos2d - p_pos).normalized() if d > 2.0 else aim_dir
+				var launch_d: Vector2 = rel_e.normalized() if d > 2.0 else aim_dir
 				_launch_bomber_into_pack(e, launch_d)
 				parried_total += 1
-			elif e.is_attacking_parryable():
-				on_player_parry_melee(p_pos, e, (e.pos2d - p_pos).normalized())
+				break
+			elif e.lunge_timer > 0.0 and e.lunge_parryable:
+				on_player_parry_melee(p_pos, e, rel_e.normalized())
 				parried_total += 1
+				break
 
 	return parried_total
 
 
 func _reflect_projectile_by_parry(pr: Projectile, p_pos: Vector2) -> void:
 	parries += 1
-	score += 85
-	var target: Node3D = find_nearest_enemy(pr.pos2d, 720.0)
-	var reflect_dir: Vector2 = -pr.velocity.normalized()
-	if target != null and is_instance_valid(target):
-		reflect_dir = (target.get("pos2d") - pr.pos2d).normalized()
-	var reflect_dmg: float = 95.0 * player.get_effective_damage_mult()
+	score += 80
+	# Aimed directional reflection with gentle +/-24 deg forward cone aim-assist (feels crisp, no 360 auto-aim!)
+	var fwd: Vector2 = player.aim_dir.normalized() if player.aim_dir.length_squared() > 0.01 else -pr.velocity.normalized()
+	var reflect_dir: Vector2 = fwd
+	var best_d: float = 640.0
+	for e in _enemies:
+		if not is_instance_valid(e) or e.is_launched_bomb:
+			continue
+		var rel: Vector2 = e.pos2d - pr.pos2d
+		var d: float = rel.length()
+		if d > 8.0 and d < best_d and fwd.dot(rel / d) >= 0.91: # +/-24 deg cone
+			best_d = d
+			reflect_dir = rel / d
+	var reflect_dmg: float = 48.0 * player.get_effective_damage_mult()
 	pr.reflect_by_parry(reflect_dir, reflect_dmg)
-	# Phase Prism Upgrade: split reflected projectile into bonus homing crit bolts!
+	# Phase Prism Upgrade: split reflected projectile into light stagger-suppressing side bolts!
 	if player.parry_split_count > 0:
 		for si in range(player.parry_split_count):
-			var spread_ang: float = (float(si) - float(player.parry_split_count - 1) * 0.5) * 0.34
+			var spread_ang: float = (float(si) - float(player.parry_split_count - 1) * 0.5) * 0.28
 			if absf(spread_ang) < 0.05:
-				spread_ang = 0.22 if (si % 2 == 0) else -0.22
+				spread_ang = 0.18 if (si % 2 == 0) else -0.18
 			spawn_projectile(
 				pr.pos2d,
 				reflect_dir.rotated(spread_ang),
-				780.0,
-				reflect_dmg * 0.62,
+				750.0,
+				reflect_dmg * 0.48,
 				GameData.COLOR_GOLD,
 				true,
-				8.0,
-				1,
-				2.0,
-				true,
-				9.5,
-				44.0,
-				true
+				7.0,
+				0,
+				1.6,
+				false,
+				2.5,
+				24.0,
+				false
 			)
 	if player.parry_lightning_level > 0:
 		_trigger_parry_lightning(p_pos, player.parry_lightning_level)
 
-	vfx.spawn_vertical_ring(pr.pos2d, reflect_dir, 10.0, 62.0, GameData.COLOR_GOLD, 0.20)
-	vfx.spawn_cross_cut(pr.pos2d, reflect_dir.angle() + 0.65, GameData.COLOR_GOLD, 96.0, 0.14)
-	vfx.spawn_cross_cut(pr.pos2d, reflect_dir.angle() - 0.65, GameData.COLOR_CYBER_CYAN, 88.0, 0.14)
-	vfx.spawn_impact_star(pr.pos2d, GameData.COLOR_GOLD, 1.45, 0.095)
-	vfx.spawn_directional_sparks(pr.pos2d, reflect_dir, GameData.COLOR_GOLD, 18, 0.65, 220.0, 540.0)
+	vfx.spawn_vertical_ring(pr.pos2d, reflect_dir, 10.0, 56.0, GameData.COLOR_GOLD, 0.18)
+	vfx.spawn_cross_cut(pr.pos2d, reflect_dir.angle() + 0.65, GameData.COLOR_GOLD, 84.0, 0.13)
+	vfx.spawn_cross_cut(pr.pos2d, reflect_dir.angle() - 0.65, GameData.COLOR_CYBER_CYAN, 76.0, 0.13)
+	vfx.spawn_impact_star(pr.pos2d, GameData.COLOR_GOLD, 1.30, 0.085)
+	vfx.spawn_directional_sparks(pr.pos2d, reflect_dir, GameData.COLOR_GOLD, 16, 0.65, 200.0, 480.0)
 	vfx.spawn_text(p_pos + Vector2(0, -34), "PARRY! 弹反", GameData.COLOR_GOLD, true)
 	AudioSfx.play("parry", 0.05, 1.0)
-	trigger_hitstop(0.055)
-	_slowmo_timer = maxf(_slowmo_timer, 0.24)
-	add_shake(7.5)
-	add_zoom_punch(0.035)
-	impact_flash_requested.emit(0.75)
-	add_style_points("parry_bullet", 24.0)
+	trigger_hitstop(0.045)
+	_slowmo_timer = maxf(_slowmo_timer, 0.18)
+	add_shake(6.5)
+	add_zoom_punch(0.028)
+	impact_flash_requested.emit(0.65)
+	add_style_points("parry_bullet", 18.0)
 
 
 func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> void:
 	parries += 1
-	score += 120
+	score += 100
 	var dir_out: Vector2 = hit_dir.normalized() if hit_dir.length_squared() > 0.01 else player.aim_dir
 	AudioSfx.play("parry", 0.04, 2.0)
-	trigger_hitstop(0.075)
-	_slowmo_timer = maxf(_slowmo_timer, 0.30)
-	add_shake(10.5)
-	add_zoom_punch(0.042)
-	impact_flash_requested.emit(0.85)
+	trigger_hitstop(0.068)
+	_slowmo_timer = maxf(_slowmo_timer, 0.24)
+	add_shake(9.5)
+	add_zoom_punch(0.038)
+	impact_flash_requested.emit(0.80)
 	var clash_pos: Vector2 = p_pos + dir_out * 24.0
-	vfx.spawn_vertical_ring(clash_pos, dir_out, 12.0, 82.0, GameData.COLOR_GOLD, 0.24)
-	vfx.spawn_cross_cut(clash_pos, dir_out.angle() + 0.72, GameData.COLOR_GOLD, 145.0, 0.16)
-	vfx.spawn_cross_cut(clash_pos, dir_out.angle() - 0.72, GameData.COLOR_CYBER_CYAN, 130.0, 0.16)
-	vfx.spawn_ring(p_pos, 12.0, 95.0, GameData.COLOR_GOLD, 0.24, 3.5)
-	vfx.spawn_impact_star(clash_pos, GameData.COLOR_GOLD, 1.75, 0.115)
-	vfx.spawn_directional_sparks(clash_pos, dir_out, GameData.COLOR_GOLD, 22, 0.9, 240.0, 580.0)
+	vfx.spawn_vertical_ring(clash_pos, dir_out, 12.0, 78.0, GameData.COLOR_GOLD, 0.22)
+	vfx.spawn_cross_cut(clash_pos, dir_out.angle() + 0.72, GameData.COLOR_GOLD, 138.0, 0.15)
+	vfx.spawn_cross_cut(clash_pos, dir_out.angle() - 0.72, GameData.COLOR_CYBER_CYAN, 124.0, 0.15)
+	vfx.spawn_ring(p_pos, 12.0, 88.0, GameData.COLOR_GOLD, 0.22, 3.2)
+	vfx.spawn_impact_star(clash_pos, GameData.COLOR_GOLD, 1.65, 0.11)
+	vfx.spawn_directional_sparks(clash_pos, dir_out, GameData.COLOR_GOLD, 20, 0.85, 220.0, 540.0)
 	vfx.spawn_text(p_pos + Vector2(0, -38), "PERFECT PARRY!!", GameData.COLOR_GOLD, true)
-	add_style_points("parry_melee", 30.0)
+	add_style_points("parry_melee", 26.0)
 	if player.parry_lightning_level > 0:
 		_trigger_parry_lightning(p_pos, player.parry_lightning_level)
 
 	if attacker != null and is_instance_valid(attacker) and attacker is EnemyActor:
 		var e := attacker as EnemyActor
-		if e.ai_type == "bomber":
+		if e.is_phantom:
+			# Low-SAN High-Risk Payoff: Parrying a Sanity Phantom dispels it for crisp Overdrive + Ammo + HP!
+			var ph_pos: Vector2 = e.pos2d
+			player.add_overdrive(24.0)
+			player.add_sidearm_ammo(55.0)
+			player.heal(5.0)
+			vfx.spawn_explosion(ph_pos, 120.0, GameData.COLOR_ABYSS_PURPLE, true, 10)
+			vfx.spawn_ring(ph_pos, 10.0, 130.0, GameData.COLOR_GOLD, 0.30, 4.2)
+			vfx.spawn_text(ph_pos + Vector2(0, -40), "⚡ 幻影反噬! +24%超载 +5HP", GameData.COLOR_GOLD, true)
+			add_style_points("phantom_parry", 36.0)
+			_enemies.erase(e)
+			e.queue_free()
+		elif e.ai_type == "bomber":
 			_launch_bomber_into_pack(e, (e.pos2d - p_pos).normalized())
 		else:
-			if e.is_boss:
-				_apply_damage_to_enemy(e, 140.0 * player.get_effective_damage_mult(), dir_out, true, GameData.COLOR_GOLD, 120.0)
-			else:
-				e.force_stagger(3.6)
+			if player.is_cyber_sync():
+				# Cyber Sync Signature: Neural Lock-On Beam marks counter-target for next sidearm crit!
+				vfx.spawn_beam(p_pos, e.pos2d, GameData.COLOR_CYBER_CYAN, 14.0, 0.24)
+				vfx.spawn_text(p_pos + Vector2(0, -56), "🎯 神经标记就绪 [I]必暴穿透!", GameData.COLOR_CYBER_CYAN, false)
+
+			# High-Payoff Sekiro Posture Rule: Zero lethal parry-spam damage, HUGE posture break!
+			# Regular mob -> instant 100% Stagger ([U] Execute ready!) | Elite -> 55% Stagger | Boss -> +115 Stagger!
+			var push_dir: Vector2 = (e.pos2d - p_pos).normalized() if e.pos2d.distance_squared_to(p_pos) > 1.0 else dir_out
+			var was_staggered: bool = e.is_staggered()
+			var stag_hit: float = 115.0 if e.is_boss else (e.max_stagger * 0.55 if e.ai_type == "elite_reaper" else e.max_stagger * 1.05)
+			e.lunge_timer = 0.0
+			e.telegraph_timer = 0.0
+			e.take_damage(0.0, push_dir, 320.0, stag_hit, 0.72, true)
+			if not was_staggered and e.is_staggered():
 				AudioSfx.play("stagger_break", 0.05, 0.0)
-				_apply_damage_to_enemy(e, 42.0 * player.get_effective_damage_mult(), dir_out * 2.2, true, GameData.COLOR_GOLD, 0.0)
-				vfx.spawn_text(e.pos2d + Vector2(0, -32), "破防! [U]斩杀", GameData.COLOR_GOLD, true)
+				vfx.spawn_ring(e.pos2d, 8.0, e.radius * 3.0, GameData.COLOR_GOLD, 0.28, 4.0)
+				vfx.spawn_text(e.pos2d + Vector2(0, -34), "破防! [U]斩杀 / 反击爆发!", GameData.COLOR_GOLD, true)
+			else:
+				vfx.spawn_text(e.pos2d + Vector2(0, -32), "重挫失衡! 反击强化!", GameData.COLOR_GOLD, false)
 
 
 func _trigger_parry_lightning(origin: Vector2, lv: int) -> void:
+	# Posture-focused stun arcs (non-lethal: leaves at least 1 HP so standing & spamming L never kills!)
 	var max_targets: int = 2 + lv
-	var arc_dmg: float = (36.0 + float(lv - 1) * 18.0) * player.get_effective_damage_mult()
-	var arc_stagger: float = 28.0 + float(lv - 1) * 10.0
+	var arc_dmg: float = (10.0 + float(lv - 1) * 5.0) * player.get_effective_damage_mult()
+	var arc_stagger: float = 24.0 + float(lv - 1) * 8.0
 	var struck: int = 0
 	var prev_pt: Vector2 = origin
 	for i in range(_enemies.size() - 1, -1, -1):
 		if struck >= max_targets:
 			break
 		var e: EnemyActor = _enemies[i]
-		if not is_instance_valid(e) or e.is_launched_bomb:
+		if not is_instance_valid(e) or e.is_launched_bomb or e.is_phantom:
 			continue
-		if e.pos2d.distance_to(origin) <= 340.0:
+		if e.pos2d.distance_to(origin) <= 290.0:
 			var target_pos: Vector2 = e.pos2d
 			vfx.spawn_arc_lightning(prev_pt, target_pos, GameData.COLOR_CYBER_CYAN, 6, 16.0, 0.22)
-			vfx.spawn_impact_star(target_pos, GameData.COLOR_CYBER_CYAN, 1.15, 0.08)
-			_apply_damage_to_enemy(e, arc_dmg, (target_pos - prev_pt).normalized(), false, GameData.COLOR_CYBER_CYAN, arc_stagger)
+			vfx.spawn_impact_star(target_pos, GameData.COLOR_CYBER_CYAN, 1.05, 0.08)
+			var safe_dmg: float = minf(arc_dmg, maxf(0.0, e.hp - 1.0))
+			_apply_damage_to_enemy(e, safe_dmg, (target_pos - prev_pt).normalized(), false, GameData.COLOR_CYBER_CYAN, arc_stagger)
 			prev_pt = target_pos
 			struck += 1
 
@@ -853,6 +970,12 @@ func _apply_damage_to_enemy(
 
 func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_executed: bool = false) -> void:
 	var pos: Vector2 = e.pos2d
+	if e.is_phantom:
+		vfx.spawn_ring(pos, 6.0, 62.0, GameData.COLOR_ABYSS_PURPLE, 0.24, 2.8)
+		vfx.spawn_text(pos + Vector2(0, -28), "幻影消散", GameData.COLOR_ABYSS_PURPLE, false)
+		_enemies.erase(e)
+		e.queue_free()
+		return
 	var was_boss: bool = e.is_boss
 	var was_elite: bool = e.ai_type == "elite_reaper"
 	var was_bomber: bool = e.ai_type == "bomber"
@@ -861,8 +984,10 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 	_combo_count += 1
 	_combo_timer = 2.8
 	chain_updated.emit(_combo_count, 1.0)
-	player.add_overdrive(10.0 if was_elite else 5.5)
-	player.extend_overdrive(0.85)
+	player.add_overdrive(9.0 if was_elite else 5.0)
+	player.extend_overdrive(0.45)
+	if player.is_abyss_frenzy():
+		player.try_frenzy_lifesteal(self)
 
 	if was_boss:
 		vfx.spawn_explosion(pos, 185.0, GameData.COLOR_ABYSS_CRIMSON, true, 16)
@@ -906,6 +1031,8 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 	var idx: int = _enemies.find(e)
 	if idx >= 0:
 		_enemies.remove_at(idx)
+	if e.has_method("spawn_death_dissolve"):
+		e.spawn_death_dissolve(_entity_root)
 	e.queue_free()
 
 	if was_boss:

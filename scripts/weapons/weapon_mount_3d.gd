@@ -298,15 +298,20 @@ func trigger_katana_combo(
 		radius_mult *= 1.16
 		dmg_mult_step *= 1.18
 
-	var slash_r: float = (float(kcfg.get("slash_radius", 96.0)) + float(player.pulse_extra_proj) * 8.0) * radius_mult
+	var parry_riposte: bool = player.consume_parry_counter()
+	var slash_r: float = (float(kcfg.get("slash_radius", 96.0)) + float(player.pulse_extra_proj) * 8.0) * radius_mult * (1.16 if parry_riposte else 1.0)
 	var arc_rad: float = deg_to_rad(clampf(float(kcfg.get("slash_arc_deg", 116.0)) + arc_bonus + float(player.pulse_pierce) * 6.0, 100.0, 220.0))
-	var base_dmg: float = float(kcfg.get("base_damage", 22.0)) * dmg_mult_step * (1.0 + float(player.pulse_extra_proj) * 0.08) * player.get_effective_damage_mult()
-	var stagger_val: float = float(kcfg.get("stagger_damage", 20.0)) * stagger_mult * player.get_effective_stagger_mult()
+	var base_dmg: float = float(kcfg.get("base_damage", 22.0)) * dmg_mult_step * (1.65 if parry_riposte else 1.0) * (1.0 + float(player.pulse_extra_proj) * 0.08) * player.get_effective_damage_mult()
+	var stagger_val: float = (float(kcfg.get("stagger_damage", 20.0)) * stagger_mult + (35.0 if parry_riposte else 0.0)) * player.get_effective_stagger_mult()
 
-	var roll: Dictionary = player.roll_damage(base_dmg)
-	var is_crit_final: bool = bool(roll["crit"]) or is_dash_counter or (is_iai and randf() < 0.35)
+	var roll: Dictionary = player.roll_damage(base_dmg, parry_riposte)
+	var is_crit_final: bool = bool(roll["crit"]) or is_dash_counter or parry_riposte or (is_iai and randf() < 0.35)
 	var final_dmg: float = float(roll["damage"]) if bool(roll["crit"]) else (base_dmg * player.crit_mult if is_crit_final else base_dmg)
 	var hit_col: Color = GameData.COLOR_GOLD if is_crit_final else col
+
+	if parry_riposte and arena.get("vfx") != null:
+		arena.get("vfx").spawn_ring(player.pos2d, 8.0, 66.0, GameData.COLOR_GOLD, 0.20, 3.2)
+		arena.get("vfx").spawn_text(player.pos2d + Vector2(0, -36), "⚡ 金光反击斩!", GameData.COLOR_GOLD, true)
 
 	player.on_weapon_action("iai_slash" if is_iai else ("melee_heavy" if combo_step >= 3 else "melee_slash"), swing_sign, _aim_dir, hit_col)
 
@@ -374,6 +379,12 @@ func trigger_katana_combo(
 				true
 			)
 
+	# Abyss Frenzy (SAN <= 30) / Abyss Overdrive Signature: Void Tentacle Follow-up Strike!
+	var is_abyss_od: bool = player.is_abyss_overdrive()
+	if player.is_abyss_frenzy() and (combo_step >= 3 or is_iai or is_abyss_od):
+		if arena.has_method("spawn_abyss_frenzy_tentacles"):
+			arena.call("spawn_abyss_frenzy_tentacles", player.pos2d, _aim_dir, final_dmg)
+
 	AudioSfx.play("iai_slash" if is_iai else "katana_slash", 0.12, 0.5 if (is_iai or combo_step >= 3) else 0.0)
 	return true
 
@@ -382,8 +393,10 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 	if sidearm_cooldown > 0.0:
 		return false
 	var scfg: Dictionary = GameData.PRIMARY_WEAPONS.get(sidearm_id, GameData.PRIMARY_WEAPONS["pulse_rifle"])
-	var cost: float = float(scfg.get("ammo_cost", 10.0)) * player.ammo_cost_mult
-	if not player.consume_sidearm_ammo(cost):
+	var is_hc: bool = player.is_hyperclock()
+	# Balanced Hyperclock: 55% ammo discount (not free infinite spam) + 1.48x fire rate + guaranteed crit/pierce!
+	var cost: float = float(scfg.get("ammo_cost", 10.0)) * player.ammo_cost_mult * (0.45 if is_hc else 1.0)
+	if cost > 0.0 and not player.consume_sidearm_ammo(cost):
 		return false
 
 	_aim_dir = dir.normalized()
@@ -391,22 +404,36 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 	_apply_visual_weapon(sidearm_id)
 	player.trigger_quickdraw_buff()
 
-	var rate_scale: float = maxf(player.get_effective_attack_speed(), 0.35)
+	# Cyber Sync Neural Mark OR Golden Parry Riposte OR Hyperclock -> Guaranteed Crit + High Stagger!
+	var parry_riposte: bool = player.consume_parry_counter()
+	var neural_marked: bool = (not is_hc) and player.consume_neural_mark()
+	var super_shot: bool = is_hc or neural_marked or parry_riposte
+	var riposte_dmg_mult: float = 1.65 if parry_riposte else 1.0
+
+	var rate_scale: float = maxf(player.get_effective_attack_speed(), 0.35) * (1.48 if is_hc else 1.0)
 	sidearm_cooldown = float(scfg.get("base_cooldown", 0.22)) / rate_scale
 	cooldown_timer = sidearm_cooldown
 
-	var col: Color = scfg.get("color", GameData.COLOR_CYBER_CYAN)
+	var col: Color = GameData.COLOR_GOLD if parry_riposte else (GameData.COLOR_CYBER_CYAN if super_shot else scfg.get("color", GameData.COLOR_CYBER_CYAN))
 	var muzzle_pos: Vector2 = get_muzzle_pos2d(player.pos2d)
 	var cat: String = str(scfg.get("category", "gun"))
 	var launches_bomber: bool = bool(scfg.get("launches_bomber", false))
-	var stagger_val: float = float(scfg.get("stagger_damage", 16.0)) * player.get_effective_stagger_mult()
+	var bonus_stag: float = (35.0 if parry_riposte else 0.0) + (22.0 if neural_marked else (8.0 if is_hc else 0.0))
+	var stagger_val: float = (float(scfg.get("stagger_damage", 16.0)) + bonus_stag) * player.get_effective_stagger_mult()
+
+	if parry_riposte and arena.get("vfx") != null:
+		arena.get("vfx").spawn_ring(muzzle_pos, 6.0, 62.0, GameData.COLOR_GOLD, 0.20, 3.2)
+		arena.get("vfx").spawn_text(player.pos2d + Vector2(0, -36), "⚡ 金光反击处决枪!", GameData.COLOR_GOLD, true)
+	elif neural_marked and arena.get("vfx") != null:
+		arena.get("vfx").spawn_ring(muzzle_pos, 6.0, 56.0, GameData.COLOR_CYBER_CYAN, 0.18, 3.0)
+		arena.get("vfx").spawn_text(player.pos2d + Vector2(0, -34), "🎯 神经标记必暴!", GameData.COLOR_CYBER_CYAN, true)
 
 	if cat == "charge_rail":
 		var range_len: float = float(scfg.get("range", 800.0))
-		var beam_w: float = float(scfg.get("beam_width", 30.0)) + float(player.pulse_pierce) * 5.0
-		var dmg_bonus: float = player.sidearm_dmg_mult * (1.0 + float(player.pulse_extra_proj) * 0.20)
+		var beam_w: float = float(scfg.get("beam_width", 30.0)) + float(player.pulse_pierce) * 5.0 + (10.0 if super_shot else 0.0)
+		var dmg_bonus: float = player.sidearm_dmg_mult * riposte_dmg_mult * (1.0 + float(player.pulse_extra_proj) * 0.20)
 		var base_dmg: float = float(scfg.get("base_damage", 165.0)) * dmg_bonus * player.get_effective_damage_mult()
-		var roll: Dictionary = player.roll_damage(base_dmg)
+		var roll: Dictionary = player.roll_damage(base_dmg, super_shot)
 		var boss_stagger_bonus: float = float(scfg.get("staggered_boss_mult", 1.40))
 		arena.call("fire_rail_laser", muzzle_pos, _aim_dir, range_len, beam_w, float(roll["damage"]), bool(roll["crit"]), stagger_val, launches_bomber, boss_stagger_bonus)
 		_recoil_dist = float(scfg.get("recoil_kick", 15.0))
@@ -417,10 +444,10 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 		var base_count: int = int(scfg.get("base_projectiles", 1))
 		var extra: int = player.pulse_extra_proj if sidearm_id == "pulse_rifle" else (player.pulse_extra_proj * 2)
 		var count: int = base_count + extra
-		var base_dmg: float = float(scfg.get("base_damage", 18.0)) * player.sidearm_dmg_mult * player.get_effective_damage_mult()
-		var speed: float = float(scfg.get("base_speed", 880.0)) * player.proj_speed_mult
+		var base_dmg: float = float(scfg.get("base_damage", 18.0)) * player.sidearm_dmg_mult * riposte_dmg_mult * player.get_effective_damage_mult()
+		var speed: float = float(scfg.get("base_speed", 880.0)) * player.proj_speed_mult * (1.22 if is_hc else 1.0)
 		var spread: float = float(scfg.get("spread_rad", 0.09))
-		var pierce: int = int(scfg.get("base_pierce", 0)) + player.pulse_pierce
+		var pierce: int = int(scfg.get("base_pierce", 0)) + player.pulse_pierce + (2 if super_shot else 0)
 		var proj_rad: float = float(scfg.get("proj_radius", 6.0))
 		var proj_life: float = float(scfg.get("proj_life", 1.25))
 
@@ -430,8 +457,8 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 				offset_ang += randf_range(-0.048, 0.048)
 			var shot_dir: Vector2 = _aim_dir.rotated(offset_ang)
 			var spd_i: float = speed * (randf_range(0.88, 1.12) if sidearm_id == "neon_shotgun" else 1.0)
-			var roll: Dictionary = player.roll_damage(base_dmg)
-			var bullet_col: Color = GameData.COLOR_GOLD if bool(roll["crit"]) else col
+			var roll: Dictionary = player.roll_damage(base_dmg, super_shot)
+			var bullet_col: Color = GameData.COLOR_CYBER_CYAN if super_shot else (GameData.COLOR_GOLD if bool(roll["crit"]) else col)
 			arena.call(
 				"spawn_projectile",
 				muzzle_pos,

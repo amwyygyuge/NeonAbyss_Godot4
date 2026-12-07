@@ -677,13 +677,28 @@ func _build_ui() -> void:
 	san_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row_hp_san.add_child(san_col)
 	_san_label = Label.new()
-	_san_label.text = "SAN 100 // 清醒"
-	_style_label(_san_label, 11, GameData.COLOR_CYBER_CYAN, 2)
+	_san_label.text = "SAN 60 · 边缘共振"
+	_style_label(_san_label, 11, Color(0.76, 0.88, 0.98), 2)
 	san_col.add_child(_san_label)
 	var san_pack := _make_gradient_bar(Color(0.28, 0.14, 0.68), GameData.COLOR_ABYSS_PURPLE, 12.0, 174.0)
 	_san_bar = san_pack["bar"]
 	_san_fill_grad = san_pack["grad"]
 	san_col.add_child(_san_bar)
+
+	# Dual-Route Threshold Ticks on SAN Bar: 30 (Abyss Frenzy Purple) & 75 (Cyber Sync Cyan)
+	var tick_frenzy := ColorRect.new()
+	tick_frenzy.color = Color(1.0, 0.25, 0.55, 0.92)
+	tick_frenzy.position = Vector2(174.0 * 0.30 - 1.0, -1.0)
+	tick_frenzy.size = Vector2(2.0, 14.0)
+	tick_frenzy.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_san_bar.add_child(tick_frenzy)
+
+	var tick_cyber := ColorRect.new()
+	tick_cyber.color = Color(0.10, 0.98, 1.0, 0.95)
+	tick_cyber.position = Vector2(174.0 * 0.75 - 1.0, -1.0)
+	tick_cyber.size = Vector2(2.0, 14.0)
+	tick_cyber.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_san_bar.add_child(tick_cyber)
 
 	# Row 2: Side-by-side Combat Meters (AMMO [I] | GUARD [L] | OVERDRIVE [O])
 	var row_meters := HBoxContainer.new()
@@ -888,7 +903,7 @@ func _build_upgrade_screen() -> void:
 	hdr_vb.add_child(hdr)
 
 	var hint := Label.new()
-	hint.text = "赛博模组 [青] 稳定理智；旧日赐福 [紫] 消耗 SAN 换取高风险爆发"
+	hint.text = "🔵 SAN ≥ 75【精密义体】(宽弹反·神经标记必暴·战术超频)   |   🟣 SAN ≤ 30【深渊狂化】(触手追击·嗜血·幻影反噬)"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_label(hint, 13, Color(0.76, 0.88, 0.98), 2)
 	hdr_vb.add_child(hint)
@@ -1339,8 +1354,9 @@ func update_hp(hp: float, max_hp: float) -> void:
 func update_san(san: float, max_san: float, state_name: String) -> void:
 	_san_bar.max_value = max_san
 	_san_bar.value = san
-	_san_label.text = "SAN %d · %s" % [int(round(san)), state_name.split(" ")[0]]
-	var col: Color = GameData.COLOR_CYBER_CYAN if san >= 60.0 else (GameData.COLOR_ABYSS_PURPLE if san >= 30.0 else GameData.COLOR_ABYSS_CRIMSON)
+	var badge: String = "🔵" if san >= 75.0 else ("🟣" if san <= 30.0 else "⚪")
+	_san_label.text = "%s SAN %d · %s" % [badge, int(round(san)), state_name]
+	var col: Color = GameData.COLOR_CYBER_CYAN if san >= 75.0 else (Color(0.68, 0.80, 0.96) if san > 30.0 else GameData.COLOR_ABYSS_CRIMSON)
 	_san_label.add_theme_color_override("font_color", col)
 	if _san_fill_grad != null:
 		_san_fill_grad.set_color(0, col.darkened(0.45))
@@ -1376,15 +1392,16 @@ func update_combat_meters(
 		_overdrive_bar.max_value = 100.0
 		_overdrive_bar.value = overdrive
 	if _overdrive_label != null:
+		var is_cyber_ult: bool = _san_bar != null and _san_bar.value >= 75.0
 		if overdrive_active:
-			_overdrive_label.text = "⚡ 超载狂暴中!"
-			_overdrive_label.add_theme_color_override("font_color", GameData.COLOR_CYBER_MAGENTA)
+			_overdrive_label.text = "🔵 战术超频中!" if is_cyber_ult else "🟣 深渊降临中!"
+			_overdrive_label.add_theme_color_override("font_color", GameData.COLOR_CYBER_CYAN if is_cyber_ult else GameData.COLOR_CYBER_MAGENTA)
 		elif overdrive >= 99.5:
-			_overdrive_label.text = "⚡ 按 [O] 激活超载!"
-			_overdrive_label.add_theme_color_override("font_color", GameData.COLOR_GOLD)
+			_overdrive_label.text = "⚡ [O] 战术超频!" if is_cyber_ult else "⚡ [O] 深渊降临!"
+			_overdrive_label.add_theme_color_override("font_color", GameData.COLOR_CYBER_CYAN if is_cyber_ult else GameData.COLOR_GOLD)
 		else:
 			_overdrive_label.text = "OVERDRIVE [O] %d%%" % int(round(overdrive))
-			_overdrive_label.add_theme_color_override("font_color", GameData.COLOR_ABYSS_PURPLE)
+			_overdrive_label.add_theme_color_override("font_color", GameData.COLOR_CYBER_CYAN if is_cyber_ult else GameData.COLOR_ABYSS_PURPLE)
 
 	if _exec_prompt_panel != null:
 		_exec_prompt_panel.visible = exec_available

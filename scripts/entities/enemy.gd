@@ -16,6 +16,8 @@ var enemy_id: String = "cyber_husk"
 var display_name: String = ""
 var ai_type: String = "chaser"
 var is_boss: bool = false
+var is_phantom: bool = false
+var _phantom_life: float = 0.0
 var max_hp: float = 88.0
 var hp: float = 88.0
 var max_stagger: float = 60.0
@@ -67,7 +69,12 @@ var _boss_pattern_idx: int = 0
 var _boss_spiral_angle: float = 0.0
 
 var _sprite: Sprite3D = null
+var _sprite_mat: ShaderMaterial = null
 var _contact_shadow: Sprite3D = null
+var _ground_glow: Sprite3D = null
+var _ground_glow_mat: StandardMaterial3D = null
+var _ground_glow_base_col: Color = Color(0.58, 0.22, 0.96, 0.45)
+var _pulse_phase: float = 0.0
 var _bar_mesh: MeshInstance3D = null
 var _bar_mat: ShaderMaterial = null
 var _hp_trail_ratio: float = 1.0
@@ -157,12 +164,15 @@ func _build_3d_visuals(cfg: Dictionary) -> void:
 	_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_sprite.rotation_degrees.x = -32.0
 
-	var cols: int = int(cfg.get("sheet_cols", 10))
-	var rows: int = int(cfg.get("sheet_rows", 6))
+	var cols: int = int(cfg.get("sheet_cols", 4))
+	var rows: int = int(cfg.get("sheet_rows", 3))
 	_sheet_total_frames = maxi(cols * rows, 1)
+	_anim_frame_f = randf_range(0.0, float(_sheet_total_frames))
+	_pulse_phase = randf_range(0.0, TAU)
 
 	var sheet_path: String = str(cfg.get("sheet_path", ""))
 	var spath: String = str(cfg.get("sprite_path", ""))
+	var active_tex_path: String = ""
 	if sheet_path != "" and ResourceLoader.exists(sheet_path):
 		var sheet := load(sheet_path) as Texture2D
 		if sheet != null:
@@ -171,13 +181,127 @@ func _build_3d_visuals(cfg: Dictionary) -> void:
 			_sprite.vframes = rows
 			_sprite.frame = int(_anim_frame_f) % _sheet_total_frames
 			_has_sheet = true
+			active_tex_path = sheet_path
 			var cell_h: float = float(sheet.get_height()) / float(rows)
 			_sprite.pixel_size = target_h_m / maxf(cell_h, 1.0)
 	elif spath != "" and ResourceLoader.exists(spath):
 		var tex := load(spath) as Texture2D
 		if tex != null:
 			_sprite.texture = tex
+			active_tex_path = spath
 			_sprite.pixel_size = target_h_m / maxf(float(tex.get_height()), 1.0)
+
+	# Upgraded 2.5D Diorama Shader: 2D sculpted normals + selective HDR emission + dual neon rim + foot AO
+	if _sprite.texture != null and ResourceLoader.exists("res://shaders/paper_diorama.gdshader"):
+		_sprite_mat = ShaderMaterial.new()
+		_sprite_mat.shader = load("res://shaders/paper_diorama.gdshader") as Shader
+		_sprite_mat.set_shader_parameter("sprite_tex", _sprite.texture)
+		_sprite_mat.set_shader_parameter("hframes", cols if _has_sheet else 1)
+		_sprite_mat.set_shader_parameter("vframes", rows if _has_sheet else 1)
+		_sprite_mat.set_shader_parameter("pulse_phase", _pulse_phase)
+
+		var norm_path: String = active_tex_path.replace(".png", "_normal.png")
+		if active_tex_path != "" and ResourceLoader.exists(norm_path):
+			_sprite_mat.set_shader_parameter("normal_tex", load(norm_path) as Texture2D)
+			_sprite_mat.set_shader_parameter("use_normal_map", true)
+			_sprite_mat.set_shader_parameter("normal_depth", 1.15)
+		else:
+			_sprite_mat.set_shader_parameter("use_normal_map", false)
+
+		var em_path: String = active_tex_path.replace(".png", "_emission.png")
+		if active_tex_path != "" and ResourceLoader.exists(em_path):
+			_sprite_mat.set_shader_parameter("emission_tex", load(em_path) as Texture2D)
+			_sprite_mat.set_shader_parameter("use_emission_map", true)
+		else:
+			_sprite_mat.set_shader_parameter("use_emission_map", false)
+
+		var em_energy: float = 1.25
+		var rough_v: float = 0.62
+		var spec_v: float = 0.36
+		var foot_ao: float = 0.22
+		var gain_v: float = 1.18
+		var norm_d: float = 0.82
+		var glow_col := Color(0.95, 0.22, 0.45, 0.14)
+		match enemy_id:
+			"cyber_husk":
+				em_energy = 1.65
+				rough_v = 0.54
+				spec_v = 0.44
+				foot_ao = 0.20
+				gain_v = 1.62
+				norm_d = 0.85
+				glow_col = Color(0.92, 0.18, 0.40, 0.12)
+			"neon_bomber":
+				em_energy = 0.72
+				rough_v = 0.48
+				spec_v = 0.50
+				foot_ao = 0.20
+				gain_v = 1.12
+				norm_d = 0.88
+				glow_col = Color(1.0, 0.50, 0.08, 0.18)
+			"eyeball_drone":
+				em_energy = 1.12
+				rough_v = 0.46
+				spec_v = 0.52
+				foot_ao = 0.06
+				gain_v = 1.15
+				norm_d = 0.90
+				glow_col = Color(0.42, 1.0, 0.14, 0.16)
+			"tentacle_host":
+				em_energy = 1.35
+				rough_v = 0.44
+				spec_v = 0.52
+				foot_ao = 0.24
+				gain_v = 1.18
+				norm_d = 0.88
+				glow_col = Color(0.60, 0.20, 1.0, 0.16)
+			"abyss_reaper":
+				em_energy = 1.55
+				rough_v = 0.50
+				spec_v = 0.48
+				foot_ao = 0.10
+				gain_v = 1.48
+				norm_d = 0.86
+				glow_col = Color(1.0, 0.14, 0.32, 0.18)
+			"boss_cthulhu_os":
+				em_energy = 1.35
+				rough_v = 0.48
+				spec_v = 0.50
+				foot_ao = 0.08
+				gain_v = 1.25
+				norm_d = 0.90
+				glow_col = Color(0.66, 0.18, 1.0, 0.22)
+
+		_ground_glow_base_col = glow_col
+		_sprite_mat.set_shader_parameter("albedo_gain", gain_v)
+		_sprite_mat.set_shader_parameter("emission_energy", em_energy)
+		_sprite_mat.set_shader_parameter("roughness_val", rough_v)
+		_sprite_mat.set_shader_parameter("specular_val", spec_v)
+		_sprite_mat.set_shader_parameter("foot_ao_strength", foot_ao)
+		_sprite_mat.set_shader_parameter("normal_depth", norm_d)
+		_sprite_mat.set_shader_parameter("dissolve_color", accent_color)
+		_sprite.material_override = _sprite_mat
+
+	# Subtle additive neon floor pool under enemies -> visually couples sprites onto wet PBR tiles
+	if not is_boss and ResourceLoader.exists("res://assets/textures/vfx/ground_glow.png"):
+		var glow_tex := load("res://assets/textures/vfx/ground_glow.png") as Texture2D
+		if glow_tex != null:
+			_ground_glow = Sprite3D.new()
+			_ground_glow.texture = glow_tex
+			_ground_glow.rotation_degrees.x = -90.0
+			_ground_glow.position = Vector3(0.0, 0.024, 0.0)
+			_ground_glow.pixel_size = (radius * S * 5.2) / 256.0
+			_ground_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_ground_glow_mat = StandardMaterial3D.new()
+			_ground_glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_ground_glow_mat.albedo_texture = glow_tex
+			_ground_glow_mat.albedo_color = _ground_glow_base_col
+			_ground_glow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			_ground_glow_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			_ground_glow_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+			_ground_glow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			_ground_glow.material_override = _ground_glow_mat
+			add_child(_ground_glow)
 
 	_sprite_base_y = target_h_m * 0.42 + _hover_height
 	_bar_base_y = target_h_m * 0.90 + _hover_height + 0.14
@@ -310,6 +434,23 @@ func force_stagger(duration: float = 3.5) -> void:
 	lunge_timer = 0.0
 	lunge_hit_done = true
 	_refresh_bars()
+
+
+func setup_as_phantom(spawn_pos: Vector2) -> void:
+	setup("blade_stalker", spawn_pos, 1.0)
+	is_phantom = true
+	_phantom_life = 5.6
+	display_name = "深渊理智幻影"
+	max_hp = 1.0
+	hp = 1.0
+	max_stagger = 20.0
+	speed = 278.0
+	contact_damage = 19.0
+	xp_value = 0
+	score_value = 0
+	body_color = GameData.COLOR_ABYSS_PURPLE
+	accent_color = GameData.COLOR_CYBER_MAGENTA
+	_melee_cd = 0.05
 
 
 func launch_as_bomb(dir: Vector2, launch_speed: float = 740.0) -> void:
@@ -470,11 +611,28 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 		_clamp_and_sync_visuals(delta, lunge_dir, arena)
 		return true
 
+	# Sanity Phantom (low SAN <= 30): sprints in, flashes GOLD parryable slash, dissipates after 5.6s!
+	if is_phantom:
+		_phantom_life -= delta
+		if _phantom_life <= 0.0:
+			if arena.get("vfx") != null:
+				arena.get("vfx").spawn_ring(pos2d, 6.0, 44.0, GameData.COLOR_ABYSS_PURPLE, 0.22, 2.2)
+			return false
+
 	# Active attack telegraph wind-up
 	if telegraph_timer > 0.0:
 		telegraph_timer -= delta
 		if telegraph_timer <= 0.0:
 			_execute_telegraphed_attack(player_pos, dir, arena)
+		_clamp_and_sync_visuals(delta, dir, arena)
+		return true
+
+	if is_phantom:
+		if dist <= 165.0 and _melee_cd <= 0.0:
+			_begin_telegraph(0.42, "parryable", dir, arena)
+			_melee_cd = 2.0
+		else:
+			pos2d += dir * speed * delta
 		_clamp_and_sync_visuals(delta, dir, arena)
 		return true
 
@@ -620,12 +778,38 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 			var p_blink: float = 1.45 + 0.45 * sin(_time * 18.0)
 			_sprite.modulate = Color(p_blink * 1.15, p_blink * 0.85, p_blink * 0.35, 1.0)
 		elif telegraph_timer > 0.0:
-			var t_col: Color = GameData.COLOR_GOLD if telegraph_kind == "parryable" else GameData.COLOR_ABYSS_CRIMSON
-			_sprite.modulate = Color(1.0 + t_col.r * 1.2, 1.0 + t_col.g * 1.2, 1.0 + t_col.b * 1.2, 1.0)
+			_sprite.modulate = Color(1.08, 1.08, 1.10, 0.88 if is_phantom else 1.0)
+		elif is_phantom:
+			var ph_a: float = 0.56 + 0.14 * sin(_time * 12.0)
+			_sprite.modulate = Color(1.45, 0.42, 1.85, ph_a)
 		elif is_boss and _boss_phase == 2:
 			_sprite.modulate = Color(1.32, 0.82, 1.18, 1.0)
 		else:
 			_sprite.modulate = Color(1.04, 1.05, 1.08, 1.0)
+
+		if _sprite_mat != null:
+			_sprite_mat.set_shader_parameter("flip_x", 1.0 if _sprite.flip_h else 0.0)
+			if telegraph_timer > 0.0:
+				var t_col: Color = GameData.COLOR_GOLD if telegraph_kind == "parryable" else GameData.COLOR_ABYSS_CRIMSON
+				var t_prog: float = 1.0 - clampf(telegraph_timer / maxf(telegraph_duration, 0.05), 0.0, 1.0)
+				var t_amt: float = clampf(0.42 + t_prog * 0.58 + 0.14 * sin(_time * 28.0), 0.0, 1.0)
+				_sprite_mat.set_shader_parameter("telegraph_color", t_col)
+				_sprite_mat.set_shader_parameter("telegraph_amount", t_amt)
+			else:
+				_sprite_mat.set_shader_parameter("telegraph_amount", 0.0)
+
+	if _ground_glow != null and _ground_glow_mat != null:
+		var g_pulse: float = 0.86 + 0.16 * sin(_time * 3.8 + _pulse_phase)
+		if telegraph_timer > 0.0:
+			var tc: Color = GameData.COLOR_GOLD if telegraph_kind == "parryable" else GameData.COLOR_ABYSS_CRIMSON
+			_ground_glow_mat.albedo_color = Color(tc.r, tc.g, tc.b, 0.68)
+			_ground_glow.scale = Vector3(1.22, 1.22, 1.0)
+		elif staggered_timer > 0.0:
+			_ground_glow_mat.albedo_color = Color(GameData.COLOR_GOLD.r, GameData.COLOR_GOLD.g, GameData.COLOR_GOLD.b, 0.56 * g_pulse)
+			_ground_glow.scale = Vector3(1.12, 1.12, 1.0)
+		else:
+			_ground_glow_mat.albedo_color = Color(_ground_glow_base_col.r, _ground_glow_base_col.g, _ground_glow_base_col.b, _ground_glow_base_col.a * g_pulse)
+			_ground_glow.scale = Vector3(g_pulse, g_pulse, 1.0)
 
 	var can_exec: bool = is_executable()
 	if _exec_ring != null:
@@ -646,6 +830,37 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 
 	if _boss_ring != null:
 		_boss_ring.rotation.y = _time * (1.8 if _boss_phase == 2 else 0.9)
+
+
+func spawn_death_dissolve(parent_node: Node) -> void:
+	if parent_node == null or _sprite == null or _sprite.texture == null or _sprite_mat == null:
+		return
+	var ghost := Sprite3D.new()
+	ghost.texture = _sprite.texture
+	ghost.hframes = _sprite.hframes
+	ghost.vframes = _sprite.vframes
+	ghost.frame = _sprite.frame
+	ghost.flip_h = _sprite.flip_h
+	ghost.pixel_size = _sprite.pixel_size
+	ghost.double_sided = true
+	ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ghost.global_transform = _sprite.global_transform
+	ghost.modulate = Color(1.35, 1.35, 1.35, 1.0)
+
+	var mat := _sprite_mat.duplicate() as ShaderMaterial
+	mat.set_shader_parameter("flip_x", 1.0 if ghost.flip_h else 0.0)
+	mat.set_shader_parameter("telegraph_amount", 0.0)
+	mat.set_shader_parameter("dissolve_amount", 0.0)
+	mat.set_shader_parameter("dissolve_color", accent_color.lerp(body_color, 0.35))
+	ghost.material_override = mat
+	parent_node.add_child(ghost)
+
+	var dur: float = 0.48 if is_boss else 0.32
+	var tw := ghost.create_tween()
+	tw.set_parallel(true)
+	tw.tween_method(func(v: float) -> void: mat.set_shader_parameter("dissolve_amount", v), 0.0, 1.0, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(ghost, "position:y", ghost.position.y + (0.35 if is_boss else 0.16), dur).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.chain().tween_callback(ghost.queue_free)
 
 
 func _step_boss(delta: float, player_pos: Vector2, dir: Vector2, dist: float, arena: Node) -> void:
