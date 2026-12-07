@@ -18,6 +18,8 @@ var _tex_scorch_em: Texture2D = null
 var _tex_splatter: Texture2D = null
 var _tex_footprint: Texture2D = null
 var _tex_smoke: Texture2D = null
+var _tex_flame: Texture2D = null
+var _tex_debris: Texture2D = null
 var _tex_muzzle_pulse: Texture2D = null
 var _tex_muzzle_shotgun: Texture2D = null
 var _tex_impact_star: Texture2D = null
@@ -25,6 +27,7 @@ var _tex_slash_brush: Texture2D = null
 
 var _lights: Array[Dictionary] = []
 var _smokes: Array[Dictionary] = []
+var _flames: Array[Dictionary] = []
 var _decals: Array[Dictionary] = []
 var _debris: Array[Dictionary] = []
 var _shells: Array[Dictionary] = []
@@ -59,7 +62,11 @@ func _ready() -> void:
 	_tex_scorch_em = _load_tex("res://assets/textures/vfx/decal_scorch_emission.png")
 	_tex_splatter = _load_tex("res://assets/textures/vfx/decal_splatter.png")
 	_tex_footprint = _load_tex("res://assets/textures/vfx/decal_footprint.png")
-	_tex_smoke = _load_tex("res://assets/textures/vfx/smoke_puff.png")
+	_tex_smoke = _load_tex("res://assets/textures/vfx/smoke_dark_puff.png")
+	if _tex_smoke == null:
+		_tex_smoke = _load_tex("res://assets/textures/vfx/smoke_puff.png")
+	_tex_flame = _load_tex("res://assets/textures/vfx/flame_tongue.png")
+	_tex_debris = _load_tex("res://assets/textures/vfx/debris_parts.png")
 	_tex_muzzle_pulse = _load_tex("res://assets/textures/vfx/vfx_muzzle_pulse.png")
 	_tex_muzzle_shotgun = _load_tex("res://assets/textures/vfx/vfx_muzzle_shotgun.png")
 	_tex_impact_star = _load_tex("res://assets/textures/vfx/vfx_impact_star.png")
@@ -142,6 +149,10 @@ func clear_all() -> void:
 		if is_instance_valid(d["node"]):
 			d["node"].queue_free()
 	_smokes.clear()
+	for d in _flames:
+		if is_instance_valid(d["node"]):
+			d["node"].queue_free()
+	_flames.clear()
 	for d in _decals:
 		if is_instance_valid(d["node"]):
 			d["node"].queue_free()
@@ -195,45 +206,72 @@ func clear_all() -> void:
 		_text_canvas.queue_redraw()
 
 
-# --- High-impact diorama explosion: dynamic floor light + molten scorch crater + lit smoke + flying 3D debris ---
-func spawn_explosion(pos: Vector2, radius_2d: float, col: Color, with_crater: bool = true, debris_count: int = 7) -> void:
-	# Dramatic warm amber-orange explosion flash illuminating surrounding wet tiles & billowing smoke underside!
-	var flash_col: Color = col.lerp(Color(1.0, 0.56, 0.16), 0.72)
-	spawn_glow(pos, flash_col, radius_2d * 4.2, 0.88, 1.95)
-	spawn_ring(pos, 10.0, radius_2d * 1.45, flash_col, 0.36, 4.5)
-	spawn_ring(pos, 6.0, radius_2d * 0.9, Color(1.0, 0.95, 0.8), 0.20, 2.5)
-	spawn_burst(pos, flash_col, 30, 130.0, 440.0, 5.6)
+# --- 4-Tier Reference-Grade Diorama Explosion (Charcoal Crater -> Fiery Flame Core -> Dark Smoke -> Inked Debris) ---
+func spawn_explosion(pos: Vector2, radius_2d: float, col: Color, with_crater: bool = true, debris_count: int = 10) -> void:
+	var flash_col: Color = col.lerp(Color(1.0, 0.50, 0.10), 0.78)
+	# Tier 0: Crisp warm floor spill light (low fog scatter -> zero milky veil!) + shockwaves + ember burst
+	spawn_glow(pos, flash_col, radius_2d * 3.5, 0.72, 1.72)
+	spawn_ring(pos, 10.0, radius_2d * 1.42, flash_col, 0.32, 4.2)
+	spawn_ring(pos, 6.0, radius_2d * 0.85, Color(1.0, 0.94, 0.72), 0.18, 2.4)
+	spawn_burst(pos, flash_col, 32, 140.0, 440.0, 5.4)
 
+	# Tier 1: Sharp deep-charcoal scorch crater with glowing molten orange cracks on wet tiles
 	if with_crater:
-		spawn_scorch_crater(pos, radius_2d * 1.75, flash_col)
+		spawn_scorch_crater(pos, radius_2d * 1.80, flash_col)
 
-	# Lit billowing smoke puffs rising over the crater (receive real 3D warm light from the explosion!)
-	var smoke_n: int = clampi(int(radius_2d / 11.0), 7, 14)
+	# Tier 2: Hand-drawn high-contrast fiery yellow/orange flame tongues right in the blast heart
+	if _tex_flame != null:
+		var flame_n: int = clampi(int(radius_2d / 18.0), 4, 8)
+		for i in range(flame_n):
+			var ang: float = (float(i) / float(flame_n)) * TAU + randf_range(-0.3, 0.3)
+			var dist: float = randf_range(0.05, radius_2d * 0.36) * S
+			var sp := Sprite3D.new()
+			sp.texture = _tex_flame
+			sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			sp.shaded = false
+			sp.transparent = true
+			sp.pixel_size = randf_range(0.0048, 0.0078) * clampf(radius_2d / 78.0, 0.75, 1.55)
+			sp.position = Arena3DStage.to_world(pos, randf_range(0.18, 0.42)) + Vector3(cos(ang) * dist, 0.0, sin(ang) * dist)
+			sp.modulate = Color(1.42, 1.12, 0.82, 0.96)
+			sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(sp)
+			var flife: float = randf_range(0.32, 0.54)
+			_flames.append({
+				"node": sp,
+				"vel": Vector3(cos(ang) * randf_range(0.15, 0.55), randf_range(0.52, 1.18), sin(ang) * randf_range(0.15, 0.55)),
+				"life": flife,
+				"max_life": flife,
+				"base_scale": randf_range(0.75, 1.15),
+			})
+
+	# Tier 3: Dark charcoal billowing smoke puffs on perimeter (keeps central lava cracks visible, zero whiteout!)
+	var smoke_n: int = clampi(int(radius_2d / 14.0), 6, 11)
 	for i in range(smoke_n):
-		var ang: float = randf() * TAU
-		var dist: float = randf_range(0.0, radius_2d * 0.65) * S
-		var p3 := Arena3DStage.to_world(pos, randf_range(0.24, 0.68)) + Vector3(cos(ang) * dist, 0.0, sin(ang) * dist)
+		var ang: float = (float(i) / float(smoke_n)) * TAU + randf_range(-0.25, 0.25)
+		var dist: float = randf_range(radius_2d * 0.26, radius_2d * 0.72) * S
+		var p3 := Arena3DStage.to_world(pos, randf_range(0.28, 0.65)) + Vector3(cos(ang) * dist, 0.0, sin(ang) * dist)
 		var sp := Sprite3D.new()
 		sp.texture = _tex_smoke
 		sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		sp.shaded = true
 		sp.transparent = true
-		sp.pixel_size = randf_range(0.0085, 0.0135) * clampf(radius_2d / 75.0, 0.8, 1.8)
+		sp.pixel_size = randf_range(0.0065, 0.0102) * clampf(radius_2d / 78.0, 0.75, 1.55)
 		sp.position = p3
-		sp.modulate = Color(0.62, 0.60, 0.62, 0.90)
+		sp.modulate = Color(0.26, 0.23, 0.22, 0.86)
 		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(sp)
-		var life: float = randf_range(0.95, 1.65)
+		var life: float = randf_range(0.85, 1.45)
 		_smokes.append({
 			"node": sp,
-			"vel": Vector3(cos(ang) * randf_range(0.28, 0.95), randf_range(0.45, 1.15), sin(ang) * randf_range(0.28, 0.95)),
+			"vel": Vector3(cos(ang) * randf_range(0.45, 1.22), randf_range(0.42, 1.05), sin(ang) * randf_range(0.45, 1.22)),
 			"life": life,
 			"max_life": life,
-			"base_scale": randf_range(0.75, 1.18),
+			"base_scale": randf_range(0.72, 1.12),
 		})
 
+	# Tier 4: Ink-outlined hand-drawn 2.5D scrap debris flying & resting flat on floor!
 	if debris_count > 0:
-		spawn_debris(pos, col, debris_count, 1.25)
+		spawn_debris(pos, col, debris_count, 1.28)
 
 
 func spawn_smoke_puff(pos: Vector2, vel: Vector3, base_scale: float = 0.65, life: float = 0.48, tint: Color = Color(0.55, 0.52, 0.56, 0.72)) -> void:
@@ -339,35 +377,43 @@ func _trim_decals(max_keep: int) -> void:
 			old["node"].queue_free()
 
 
-func spawn_debris(pos: Vector2, tint: Color, count: int = 5, impulse_scale: float = 1.0) -> void:
-	while _debris.size() + count > 105:
+func spawn_debris(pos: Vector2, tint: Color, count: int = 8, impulse_scale: float = 1.0) -> void:
+	while _debris.size() + count > 84:
 		var old: Dictionary = _debris.pop_front()
 		if is_instance_valid(old["node"]):
 			old["node"].queue_free()
 
 	for i in range(count):
-		var mi := MeshInstance3D.new()
-		mi.mesh = _debris_mesh_cyl if (i % 3 == 0) else _debris_mesh_box
-		var m := StandardMaterial3D.new()
-		# Dark gunmetal / armored scrap chunks with crisp contrast on floor (like reference scattered parts)
-		var is_accent: bool = (i == 0)
-		m.albedo_color = tint.darkened(0.32) if is_accent else Color(0.14, 0.17, 0.21, 1.0).lerp(Color(0.38, 0.44, 0.48), randf_range(0.0, 0.55))
-		m.metallic = 0.55
-		m.roughness = 0.45
-		mi.material_override = m
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		var sc: float = randf_range(0.65, 1.38)
-		mi.scale = Vector3(sc, sc * randf_range(0.7, 1.2), sc * randf_range(0.8, 1.5))
-		mi.position = Arena3DStage.to_world(pos, randf_range(0.22, 0.55))
-		mi.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
-		add_child(mi)
+		var holder := Node3D.new()
+		holder.position = Arena3DStage.to_world(pos, randf_range(0.18, 0.46))
+
+		var sp := Sprite3D.new()
+		sp.texture = _tex_debris
+		sp.hframes = 2
+		sp.vframes = 2
+		sp.frame = randi() % 4
+		sp.shaded = true
+		sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+		sp.alpha_scissor_threshold = 0.35
+		sp.double_sided = true
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		sp.pixel_size = randf_range(0.0025, 0.0042) * clampf(impulse_scale, 0.85, 1.35)
+		if sp.frame == 2:
+			# Crisp white shattered lab ceramic/glass shard like reference!
+			sp.modulate = Color(0.96, 0.99, 1.0, 1.0)
+		else:
+			sp.modulate = Color(0.84, 0.88, 0.92).lerp(tint, 0.16)
+		holder.add_child(sp)
+		add_child(holder)
 
 		var ang: float = randf() * TAU
 		var spd: float = randf_range(1.6, 5.2) * impulse_scale
 		_debris.append({
-			"node": mi,
+			"node": holder,
+			"sprite": sp,
 			"vel": Vector3(cos(ang) * spd, randf_range(2.6, 5.8) * impulse_scale, sin(ang) * spd),
-			"rot_vel": Vector3(randf_range(-10, 10), randf_range(-10, 10), randf_range(-10, 10)),
+			"spin": randf_range(-13.0, 13.0),
+			"rest_y": randf_range(0.030, 0.048),
 			"settled": false,
 			"age": 0.0,
 		})
@@ -379,13 +425,14 @@ func spawn_glow(pos: Vector2, color: Color, radius_2d: float, duration: float = 
 		if is_instance_valid(old["node"]):
 			old["node"].queue_free()
 	var l := OmniLight3D.new()
-	l.position = Arena3DStage.to_world(pos, 0.75)
+	l.position = Arena3DStage.to_world(pos, 0.72)
 	l.light_color = color
-	var energy: float = clampf(alpha * 8.6, 0.8, 16.5)
+	# Crisp localized warm spill illuminating wet tiles without fogging the mid-ground!
+	var energy: float = clampf(alpha * 7.8, 0.8, 13.8)
 	l.light_energy = energy
-	l.omni_range = clampf(radius_2d * S * 3.0, 2.4, 12.5)
-	l.omni_attenuation = 1.22
-	l.light_volumetric_fog_energy = 2.8
+	l.omni_range = clampf(radius_2d * S * 2.6, 2.2, 10.5)
+	l.omni_attenuation = 1.42
+	l.light_volumetric_fog_energy = 0.42
 	l.shadow_enabled = false
 	add_child(l)
 	_lights.append({
@@ -1000,6 +1047,24 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 			var alpha: float = sin(clampf(frac, 0.0, 1.0) * PI) * 0.85
 			sp.modulate.a = alpha
 
+	# 2b. Fiery explosion core flame tongues
+	for i in range(_flames.size() - 1, -1, -1):
+		var d: Dictionary = _flames[i]
+		d["life"] = float(d["life"]) - delta
+		var sp: Sprite3D = d["node"]
+		if float(d["life"]) <= 0.0 or not is_instance_valid(sp):
+			if is_instance_valid(sp):
+				sp.queue_free()
+			_flames.remove_at(i)
+		else:
+			var frac: float = 1.0 - float(d["life"]) / float(d["max_life"])
+			var vel: Vector3 = d["vel"]
+			sp.position += vel * delta
+			d["vel"] = vel * maxf(0.0, 1.0 - delta * 2.5)
+			var sc: float = float(d["base_scale"]) * (1.0 + frac * 0.42) * (1.0 - frac * 0.52)
+			sp.scale = Vector3(sc, sc * 1.15, sc)
+			sp.modulate.a = clampf((1.0 - frac) * 1.45, 0.0, 1.0)
+
 	# 3. Decals ember cooling & slow expiration
 	for i in range(_decals.size() - 1, -1, -1):
 		var d: Dictionary = _decals[i]
@@ -1020,29 +1085,32 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 		elif age > max_age - 3.0:
 			dec.modulate.a = clampf((max_age - age) / 3.0, 0.0, 1.0) * 0.85
 
-	# 4. Physical bouncing 3D debris chunks settling on the floor
+	# 4. Physical bouncing ink-outlined hand-drawn 2.5D debris settling flat on floor tiles!
 	for i in range(_debris.size() - 1, -1, -1):
 		var d: Dictionary = _debris[i]
-		var mi: MeshInstance3D = d["node"]
-		if not is_instance_valid(mi):
+		var holder: Node3D = d["node"]
+		var sp: Sprite3D = d["sprite"]
+		if not is_instance_valid(holder) or not is_instance_valid(sp):
 			_debris.remove_at(i)
 			continue
 		d["age"] = float(d["age"]) + delta
 		if not bool(d["settled"]):
 			var vel: Vector3 = d["vel"]
-			vel.y -= 15.5 * delta
-			mi.position += vel * delta
-			mi.rotation += (d["rot_vel"] as Vector3) * delta
-			if mi.position.y <= 0.05:
-				mi.position.y = 0.05
-				vel.y = -vel.y * 0.42
-				vel.x *= 0.62
-				vel.z *= 0.62
-				d["rot_vel"] = (d["rot_vel"] as Vector3) * 0.55
-				if absf(vel.y) < 0.45 and Vector2(vel.x, vel.z).length() < 0.35:
+			vel.y -= 15.8 * delta
+			holder.position += vel * delta
+			sp.rotation.z += float(d["spin"]) * delta
+			var ry: float = float(d["rest_y"])
+			if holder.position.y <= ry:
+				holder.position.y = ry
+				if absf(vel.y) > 0.85:
+					vel.y = -vel.y * 0.36
+					vel.x *= 0.62
+					vel.z *= 0.62
+					d["spin"] = float(d["spin"]) * 0.62
+				else:
 					d["settled"] = true
-					mi.rotation.x = 0.0
-					mi.rotation.z = 0.0
+					vel = Vector3.ZERO
+					sp.rotation = Vector3(deg_to_rad(-82.0), randf_range(0.0, TAU), 0.0)
 			d["vel"] = vel
 
 	# 4b. Physical bouncing glowing shell casings

@@ -1,10 +1,11 @@
 class_name EnemyActor
 extends Node3D
 
-## 2.5D Diorama Action-Combat Enemies + 2-phase Boss CTHULHU-OS:
-## - Stagger Bar + Executable State (pulsing Crimson-Gold floor lock ring & overhead diamond marker for [U] Execution!)
-## - Telegraphed Attacks: Cyan-Gold Flash (Parryable with [L]!) vs Crimson-Purple Glitch Flash (Unblockable -> Dodge with [K]!)
-## - Bomber Bowling: heavy strike / shotgun / parry launches Neon Bombers at 720 px/s into enemy packs for chain stagger blasts!
+## 2.5D Hardcore Action Enemy & 2-Phase Boss CTHULHU-OS:
+## - Unified Billboard Shader HP Bar (left-aligned HP + white delayed damage trail + gold stagger fill!)
+## - Visceral melee hit reaction (hitstun, strong knockback, squash/stretch, recoil tilt, 2-phase white->crimson flash)
+## - Clean gold (parryable) vs crimson (unblockable) attack telegraphs (body glow only, no ground ring/sound clutter)
+## - Stagger -> Executable [U] red-gold lock-on ring + spinning diamond, Bomber Bowling physics
 
 signal boss_phase_changed(phase: int)
 
@@ -15,23 +16,23 @@ var enemy_id: String = "cyber_husk"
 var display_name: String = ""
 var ai_type: String = "chaser"
 var is_boss: bool = false
-var max_hp: float = 72.0
-var hp: float = 72.0
-var max_stagger: float = 52.0
+var max_hp: float = 88.0
+var hp: float = 88.0
+var max_stagger: float = 60.0
 var stagger: float = 0.0
 var staggered_timer: float = 0.0
-var speed: float = 140.0
+var speed: float = 152.0
 var radius: float = 17.0
-var contact_damage: float = 12.0
-var xp_value: int = 15
-var score_value: int = 45
+var contact_damage: float = 15.0
+var xp_value: int = 18
+var score_value: int = 55
 var body_color: Color = GameData.COLOR_ABYSS_CRIMSON
 var accent_color: Color = GameData.COLOR_ABYSS_GREEN
 
-# Attack telegraph & lunge state (gives crisp parry / dodge windows!)
+# Attack Telegraph & Lunge State
 var telegraph_timer: float = 0.0
 var telegraph_duration: float = 0.42
-var telegraph_kind: String = "" # "parryable" or "unblockable"
+var telegraph_kind: String = "" # "parryable" (Gold) or "unblockable" (Crimson)
 var lunge_timer: float = 0.0
 var lunge_dir: Vector2 = Vector2.ZERO
 var lunge_hit_done: bool = false
@@ -39,7 +40,7 @@ var lunge_parryable: bool = true
 var _attack_cycle: int = 0
 var _melee_cd: float = 0.0
 
-# Bomber bowling state (when launched into enemy pack!)
+# Bomber Bowling State
 var is_launched_bomb: bool = false
 var launch_vel: Vector2 = Vector2.ZERO
 var launch_timer: float = 0.0
@@ -48,7 +49,9 @@ var _launch_trail_cd: float = 0.0
 var _shoot_cd: float = 2.0
 var _shoot_timer: float = 1.2
 var _preferred_dist: float = 280.0
-var _explosion_radius: float = 108.0
+var _explosion_radius: float = 114.0
+
+# Visceral Hit Feedback States
 var _hit_flash: float = 0.0
 var _hit_flash_max: float = 0.16
 var _hitstun_timer: float = 0.0
@@ -56,6 +59,7 @@ var _hit_shake_timer: float = 0.0
 var _hit_tilt_z: float = 0.0
 var _hit_squash: Vector2 = Vector2.ONE
 var last_hit_interrupted: bool = false
+
 var _time: float = 0.0
 var _knockback: Vector2 = Vector2.ZERO
 var _boss_phase: int = 1
@@ -92,65 +96,70 @@ func setup(id: String, spawn_pos: Vector2, difficulty_scale: float = 1.0) -> voi
 	is_boss = bool(cfg.get("is_boss", false))
 	max_hp = float(cfg["hp"]) * (1.0 if is_boss else difficulty_scale)
 	hp = max_hp
-	max_stagger = float(cfg.get("stagger_max", 60.0)) * (1.0 if is_boss else (1.0 + (difficulty_scale - 1.0) * 0.45))
+	max_stagger = float(cfg.get("stagger_max", 60.0)) * (1.0 if is_boss else (0.85 + 0.15 * difficulty_scale))
 	stagger = 0.0
 	staggered_timer = 0.0
-	speed = float(cfg["speed"])
+	speed = float(cfg["speed"]) * (1.0 + (difficulty_scale - 1.0) * 0.16)
 	radius = float(cfg["radius"])
-	contact_damage = float(cfg["contact_damage"])
+	contact_damage = float(cfg["contact_damage"]) * (1.0 + (difficulty_scale - 1.0) * 0.22)
 	xp_value = int(cfg["xp"])
 	score_value = int(cfg["score"])
 	body_color = cfg["color"]
 	accent_color = cfg["accent"]
 	_shoot_cd = float(cfg.get("shoot_cd", 2.0))
-	_shoot_timer = randf_range(0.65, _shoot_cd)
+	_shoot_timer = randf_range(0.55, _shoot_cd)
+	_melee_cd = randf_range(0.35, 0.95)
 	_preferred_dist = float(cfg.get("preferred_dist", 280.0))
-	_explosion_radius = float(cfg.get("explosion_radius", 108.0))
+	_explosion_radius = float(cfg.get("explosion_radius", 114.0))
+	_anim_fps = float(cfg.get("anim_fps", 56.0))
+	_anim_frame_f = randf_range(0.0, 60.0)
+
 	pos2d = spawn_pos
 	position = Arena3DStage.to_world(pos2d, 0.0)
-	_time = randf() * TAU
-
-	if ai_type == "shooter":
-		_hover_height = 0.58
-	elif ai_type == "elite_reaper":
-		_hover_height = 0.32
-	elif is_boss:
-		_hover_height = 0.25
-	else:
-		_hover_height = 0.0
-
-	var cols: int = int(cfg.get("sheet_cols", 10))
-	var rows: int = int(cfg.get("sheet_rows", 6))
-	_sheet_total_frames = maxi(cols * rows, 1)
-	_anim_frame_f = randf() * float(_sheet_total_frames)
-	_anim_fps = float(cfg.get("anim_fps", 54.0 if is_boss else 60.0))
-
-	_build_3d_visuals(cfg, cols, rows)
+	_build_3d_visuals(cfg)
 
 
-func _build_3d_visuals(cfg: Dictionary, cols: int, rows: int) -> void:
+func _build_3d_visuals(cfg: Dictionary) -> void:
+	var target_h_m: float = clampf(radius * S * 4.5, 1.05, 1.85)
+	_hover_height = 0.0
+	if is_boss:
+		target_h_m = 4.35
+		_hover_height = 0.30
+	elif enemy_id == "eyeball_drone":
+		target_h_m = 1.25
+		_hover_height = 0.42
+	elif enemy_id == "abyss_reaper":
+		target_h_m = 2.05
+	elif enemy_id == "tentacle_host":
+		target_h_m = 1.88
+	elif enemy_id == "cyber_husk":
+		target_h_m = 1.48
+	elif enemy_id == "neon_bomber":
+		target_h_m = 1.12
+
 	if ResourceLoader.exists("res://assets/textures/vfx/contact_shadow.png"):
 		_contact_shadow = Sprite3D.new()
 		_contact_shadow.texture = load("res://assets/textures/vfx/contact_shadow.png") as Texture2D
 		_contact_shadow.rotation_degrees.x = -90.0
 		_contact_shadow.position = Vector3(0.0, 0.015, 0.0)
-		_contact_shadow.pixel_size = clampf(radius * 0.00042, 0.005, 0.028)
+		_contact_shadow.pixel_size = (radius * S * 2.55) / 128.0
 		_contact_shadow.shaded = false
 		_contact_shadow.transparent = true
-		_contact_shadow.modulate = Color(1.0, 1.0, 1.0, 0.55 if _hover_height > 0.2 else 0.80)
+		_contact_shadow.modulate = Color(1.0, 1.0, 1.0, 0.65 if _hover_height > 0.1 else 0.85)
 		add_child(_contact_shadow)
 
 	_sprite = Sprite3D.new()
 	_sprite.shaded = true
 	_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-	_sprite.alpha_scissor_threshold = 0.40
+	_sprite.alpha_scissor_threshold = 0.42
 	_sprite.double_sided = true
 	_sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_sprite.rotation_degrees.x = -32.0
 
-	var target_h_m: float = radius * S * (5.2 if is_boss else 6.6)
-	target_h_m = clampf(target_h_m, 0.92, 3.35)
+	var cols: int = int(cfg.get("sheet_cols", 10))
+	var rows: int = int(cfg.get("sheet_rows", 6))
+	_sheet_total_frames = maxi(cols * rows, 1)
 
 	var sheet_path: String = str(cfg.get("sheet_path", ""))
 	var spath: String = str(cfg.get("sprite_path", ""))
@@ -175,7 +184,7 @@ func _build_3d_visuals(cfg: Dictionary, cols: int, rows: int) -> void:
 	_sprite.position = Vector3(0.0, _sprite_base_y, 0.0)
 	add_child(_sprite)
 
-	# Executable lock-on ring + overhead floating neon diamond (tells player: press [U] to Flash-Execute!)
+	# Executable [U] Lock-on Ring + Overhead Spinning Diamond
 	_exec_ring = MeshInstance3D.new()
 	var erm := TorusMesh.new()
 	erm.inner_radius = radius * S * 1.25
@@ -211,7 +220,7 @@ func _build_3d_visuals(cfg: Dictionary, cols: int, rows: int) -> void:
 	_exec_diamond.visible = false
 	add_child(_exec_diamond)
 
-	# Overhead HP + Stagger unified shader billboard bar (left-aligned HP + white damage trail + gold stagger!)
+	# Unified Shader Billboard HP + White Damage Trail + Gold Stagger Bar
 	if not is_boss:
 		var bw: float = clampf(radius * S * 3.3, 0.56, 1.18)
 		_bar_mesh = MeshInstance3D.new()
@@ -275,7 +284,7 @@ func is_executable() -> bool:
 		return false
 	if ai_type == "elite_reaper":
 		return hp <= max_hp * 0.28
-	return hp <= max_hp * 0.38
+	return hp <= max_hp * 0.36
 
 
 func is_attacking_parryable() -> bool:
@@ -288,7 +297,7 @@ func add_stagger(amount: float) -> bool:
 	stagger = minf(stagger + amount, max_stagger)
 	_refresh_bars()
 	if stagger >= max_stagger:
-		force_stagger(3.6 if not is_boss else 3.0)
+		force_stagger(3.5 if not is_boss else 3.2)
 		return true
 	return false
 
@@ -327,7 +336,6 @@ func take_damage(
 	_hp_trail_delay = 0.14
 	last_hit_interrupted = false
 
-	# Two-phase visceral hit flash + high-frequency shudder + squash/tilt physical reaction!
 	_hit_flash_max = 0.20 if is_heavy_melee else 0.15
 	_hit_flash = _hit_flash_max
 	_hit_shake_timer = maxf(_hit_shake_timer, 0.19 if is_heavy_melee else 0.12)
@@ -345,11 +353,9 @@ func take_damage(
 		var kb_scale: float = 0.55 if ai_type == "elite_reaper" else 1.0
 		_knockback = (_knockback * 0.35 + dir_n * (kb_force * kb_scale)).limit_length(640.0)
 
-	# True Action-Game Hitstun & Attack Telegraph Interrupt!
 	if hitstun_dur > 0.0 and hp > 0.0 and not is_boss and not is_launched_bomb:
 		var stun_mult: float = 0.45 if ai_type == "elite_reaper" else 1.0
 		_hitstun_timer = maxf(_hitstun_timer, hitstun_dur * stun_mult)
-		# Heavy katana / Iai strikes interrupt regular enemies mid-telegraph or mid-lunge!
 		if is_heavy_melee and ai_type != "elite_reaper" and (telegraph_timer > 0.0 or lunge_timer > 0.0):
 			telegraph_timer = 0.0
 			telegraph_kind = ""
@@ -396,7 +402,6 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 	_hit_squash = _hit_squash.lerp(Vector2.ONE, minf(delta * 16.0, 1.0))
 	_hit_tilt_z = lerpf(_hit_tilt_z, 0.0, minf(delta * 13.0, 1.0))
 
-	# Smoothly drain white delayed damage trail chunk on overhead HP bar
 	if not is_boss and _bar_mesh != null and _bar_mesh.visible:
 		var cur_hp_r: float = clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
 		if _hp_trail_delay > 0.0:
@@ -405,7 +410,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 			_hp_trail_ratio = maxf(cur_hp_r, _hp_trail_ratio - delta * 1.35)
 		_refresh_bars()
 
-	# Launched Bomber Bowling! Rockets into enemy packs and triggers chain stagger explosion!
+	# Launched Bomber Bowling!
 	if is_launched_bomb:
 		launch_timer -= delta
 		pos2d += launch_vel * delta
@@ -437,11 +442,10 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 		_clamp_and_sync_visuals(delta, (player_pos - pos2d).normalized(), arena)
 		return true
 	elif stagger > 0.0:
-		# Slow stagger recovery if left completely alone
 		stagger = maxf(0.0, stagger - delta * (14.0 if is_boss else 5.5))
 		_refresh_bars()
 
-	# Crisp Action Hitstun: enemy reels backward, freezes walk cycle & pauses aggression!
+	# Action Hitstun: reels backward, freezes animation & pauses aggression!
 	if _hitstun_timer > 0.0:
 		_hitstun_timer = maxf(0.0, _hitstun_timer - delta)
 		if _knockback.length() > 1.0:
@@ -455,7 +459,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 	var dir: Vector2 = to_player / dist
 	var aggro_mult: float = 1.0 + madness_ratio * 0.16
 
-	# Active lunge strike (Gold = Parryable, Crimson = Unblockable -> MUST Dodge!)
+	# Active lunge strike (Gold = Parryable, Crimson = Unblockable)
 	if lunge_timer > 0.0:
 		lunge_timer -= delta
 		pos2d += lunge_dir * (speed * (3.55 if not lunge_parryable else 3.20)) * delta
@@ -531,20 +535,11 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 	return true
 
 
-func _begin_telegraph(dur: float, kind: String, dir: Vector2, arena: Node = null) -> void:
+func _begin_telegraph(dur: float, kind: String, dir: Vector2, _arena: Node = null) -> void:
 	telegraph_duration = dur
 	telegraph_timer = dur
 	telegraph_kind = kind
 	lunge_dir = dir.normalized()
-	if arena != null and arena.get("vfx") != null:
-		var is_red: bool = (kind == "unblockable")
-		var warn_col: Color = GameData.COLOR_ABYSS_CRIMSON if is_red else GameData.COLOR_GOLD
-		arena.get("vfx").spawn_ring(pos2d, radius * 0.6, radius * 2.5, warn_col, 0.24, 3.2)
-		if is_red and (ai_type == "chaser" or ai_type == "elite_reaper"):
-			arena.get("vfx").spawn_text(pos2d + Vector2(0, -30), "危! 闪避", GameData.COLOR_ABYSS_CRIMSON, true)
-			AudioSfx.play("warn_unblock", 0.08, -2.0)
-		elif not is_red and (ai_type == "chaser" or ai_type == "elite_reaper"):
-			AudioSfx.play("warn_parry", 0.10, -4.0)
 
 
 func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node) -> void:
@@ -559,7 +554,6 @@ func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node)
 		"shooter":
 			AudioSfx.play("enemy_shoot", 0.12, 0.0)
 			if _attack_cycle % 2 == 0:
-				# High-velocity twin sniper bolts (great parry targets!)
 				for i in [-1, 1]:
 					var shot_d: Vector2 = dir.rotated(float(i) * 0.09)
 					arena.call("spawn_projectile", pos2d, shot_d, 345.0, 15.0, Color(1.0, 0.22, 0.36, 1.0), false, 7.2, 0, 3.6, false, 0.0)
@@ -619,10 +613,8 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 		if _hit_flash > 0.0:
 			var flash_ratio: float = _hit_flash / maxf(_hit_flash_max, 0.01)
 			if flash_ratio > 0.48:
-				# Phase 1: Crisp blinding white impact flash
 				_sprite.modulate = Color(4.2, 4.2, 4.2, 1.0)
 			else:
-				# Phase 2: Visceral neon crimson/magenta trauma flash
 				_sprite.modulate = Color(3.2, 0.42, 0.85, 1.0)
 		elif staggered_timer > 0.0:
 			var p_blink: float = 1.45 + 0.45 * sin(_time * 18.0)
@@ -635,7 +627,6 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 		else:
 			_sprite.modulate = Color(1.04, 1.05, 1.08, 1.0)
 
-	# Executable [U] highlight visual (unmistakable red-gold lock-on ring + spinning diamond!)
 	var can_exec: bool = is_executable()
 	if _exec_ring != null:
 		_exec_ring.visible = can_exec
@@ -676,15 +667,15 @@ func _step_boss(delta: float, player_pos: Vector2, dir: Vector2, dist: float, ar
 					for i in range(12):
 						var ang: float = _boss_spiral_angle + float(i) * (TAU / 12.0)
 						var c: Color = GameData.COLOR_ABYSS_CRIMSON if i % 2 == 0 else GameData.COLOR_ABYSS_GREEN
-						arena.call("spawn_projectile", pos2d, Vector2.from_angle(ang), 245.0, 15.0, c, false, 8.2, 0, 5.2, false, 0.0)
+						arena.call("spawn_projectile", pos2d, Vector2.from_angle(ang), 255.0, 16.0, c, false, 8.2, 0, 5.2, false, 0.0)
 				1:
 					AudioSfx.play("enemy_shoot", 0.08, 3.5)
 					for i in range(-2, 3):
-						arena.call("spawn_projectile", pos2d, dir.rotated(float(i) * 0.16), 340.0, 15.0, GameData.COLOR_ABYSS_CRIMSON, false, 7.8, 0, 4.5, false, 0.0)
+						arena.call("spawn_projectile", pos2d, dir.rotated(float(i) * 0.16), 350.0, 16.0, GameData.COLOR_ABYSS_CRIMSON, false, 7.8, 0, 4.5, false, 0.0)
 				2:
 					for i in range(3):
 						var offset := Vector2.from_angle(randf() * TAU) * randf_range(0.0, 130.0)
-						arena.call("spawn_hazard_zone", player_pos + offset, 78.0, 20.0, 1.0, GameData.COLOR_ABYSS_PURPLE)
+						arena.call("spawn_hazard_zone", player_pos + offset, 80.0, 22.0, 0.96, GameData.COLOR_ABYSS_PURPLE)
 		else:
 			_shoot_timer = 1.05
 			match _boss_pattern_idx:
@@ -692,14 +683,14 @@ func _step_boss(delta: float, player_pos: Vector2, dir: Vector2, dist: float, ar
 					AudioSfx.play("enemy_shoot", 0.08, 3.5)
 					for i in range(18):
 						var ang: float = _boss_spiral_angle + float(i) * (TAU / 18.0)
-						var spd: float = 285.0 if i % 2 == 0 else 210.0
+						var spd: float = 295.0 if i % 2 == 0 else 220.0
 						var c: Color = GameData.COLOR_ABYSS_CRIMSON if i % 2 == 0 else GameData.COLOR_ABYSS_PURPLE
-						arena.call("spawn_projectile", pos2d, Vector2.from_angle(ang), spd, 16.0, c, false, 8.2, 0, 5.5, false, 0.0)
+						arena.call("spawn_projectile", pos2d, Vector2.from_angle(ang), spd, 18.0, c, false, 8.2, 0, 5.5, false, 0.0)
 				1:
 					AudioSfx.play("enemy_shoot", 0.08, 4.0)
 					for i in range(-3, 4):
-						arena.call("spawn_projectile", pos2d, dir.rotated(float(i) * 0.13), 375.0, 16.0, GameData.COLOR_ABYSS_GREEN, false, 7.8, 0, 4.5, false, 0.0)
+						arena.call("spawn_projectile", pos2d, dir.rotated(float(i) * 0.13), 385.0, 18.0, GameData.COLOR_ABYSS_GREEN, false, 7.8, 0, 4.5, false, 0.0)
 				2:
 					for i in range(4):
 						var offset := Vector2.from_angle(float(i) * (TAU * 0.25) + _time) * 95.0
-						arena.call("spawn_hazard_zone", player_pos + offset, 82.0, 22.0, 0.88, GameData.COLOR_ABYSS_CRIMSON)
+						arena.call("spawn_hazard_zone", player_pos + offset, 84.0, 24.0, 0.84, GameData.COLOR_ABYSS_CRIMSON)

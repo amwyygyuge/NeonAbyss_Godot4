@@ -18,12 +18,13 @@ var _sun_light: DirectionalLight3D = null
 var _neon_lights: Array[OmniLight3D] = []
 var _rain_mesh: MultiMeshInstance3D = null
 var _rain_drops: Array[Vector3] = []
+var _props_root: Node3D = null
 var _sigil_outer: MeshInstance3D = null
 var _sigil_inner: MeshInstance3D = null
 var _time: float = 0.0
 
-# Camera diorama rig parameters (matches ~54 deg tactical isometric reference framing)
-var _cam_base_offset := Vector3(0.0, 9.6, 6.8)
+# Camera diorama rig parameters (narrow 31 deg lens + Tilt-Shift DOF -> unified miniature perspective!)
+var _cam_base_offset := Vector3(0.0, 12.2, 8.6)
 var _cam_current_target := Vector3.ZERO
 var _cam_zoom_offset: float = 0.0
 
@@ -50,48 +51,68 @@ func _ready() -> void:
 func _setup_environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.015, 0.022, 0.036, 1.0)
+	env.background_color = Color(0.010, 0.016, 0.028, 1.0)
 
-	# Dark cyber night ambient — cool slate-blue lift so dark ink outlines & cast shadows stay razor sharp
+	# Cyber rain-night reflection sky (used for glossy wet puddle & Clearcoat metallic reflections!)
+	var sky := Sky.new()
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.06, 0.12, 0.24, 1.0)
+	sky_mat.sky_horizon_color = Color(0.18, 0.36, 0.54, 1.0)
+	sky_mat.sky_curve = 0.22
+	sky_mat.sky_energy_multiplier = 1.45
+	sky_mat.ground_bottom_color = Color(0.04, 0.06, 0.12, 1.0)
+	sky_mat.ground_horizon_color = Color(0.24, 0.14, 0.34, 1.0)
+	sky.sky_material = sky_mat
+	env.sky = sky
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+
+	# Sweet-spot dark cyber-night ambient (legible tiles & cast shadows, never bleached or pitch-black!)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.24, 0.36, 0.50, 1.0)
-	env.ambient_light_energy = 0.58
+	env.ambient_light_color = Color(0.15, 0.22, 0.34, 1.0)
+	env.ambient_light_energy = 0.56
 
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.08
-	env.tonemap_white = 6.0
+	env.tonemap_exposure = 1.04
+	env.tonemap_white = 5.4
 
-	# Diorama physical grounding: SSAO + SSIL + SSR (wet tile neon reflections!)
+	# Deep crevice physical grounding under walls, 3D props and floor seams
 	env.ssao_enabled = true
-	env.ssao_radius = 1.15
-	env.ssao_intensity = 2.15
-	env.ssao_power = 1.6
+	env.ssao_radius = 0.95
+	env.ssao_intensity = 2.45
+	env.ssao_power = 1.60
 
 	env.ssil_enabled = true
-	env.ssil_radius = 3.5
-	env.ssil_intensity = 0.95
+	env.ssil_radius = 3.2
+	env.ssil_intensity = 0.85
 
+	# High-precision SSR wet mirror reflections of neon tubes, weapons & explosions!
 	env.ssr_enabled = true
-	env.ssr_max_steps = 48
-	env.ssr_fade_in = 0.15
-	env.ssr_fade_out = 1.8
+	env.ssr_max_steps = 64
+	env.ssr_fade_in = 0.08
+	env.ssr_fade_out = 2.0
+	env.ssr_depth_tolerance = 0.25
 
-	# Crisp restrained neon bloom (never muddy)
+	# Rich selective cyber neon bloom on hot strips, blades & fiery explosions
 	env.glow_enabled = true
-	env.glow_normalized = false
-	env.glow_intensity = 0.48
-	env.glow_strength = 0.92
-	env.glow_bloom = 0.12
-	env.glow_hdr_threshold = 1.12
+	env.glow_normalized = true
+	env.glow_intensity = 0.54
+	env.glow_strength = 0.96
+	env.glow_bloom = 0.09
+	env.glow_hdr_threshold = 1.10
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 
-	# Subtle rain-night volumetric haze catching explosions & neon lights
+	# Subtle dark rain-night mist catching neon pools without washing out the floor
 	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.010
-	env.volumetric_fog_albedo = Color(0.26, 0.40, 0.56, 1.0)
-	env.volumetric_fog_emission = Color(0.008, 0.014, 0.024, 1.0)
-	env.volumetric_fog_anisotropy = 0.55
-	env.volumetric_fog_length = 28.0
+	env.volumetric_fog_density = 0.0030
+	env.volumetric_fog_albedo = Color(0.16, 0.26, 0.42, 1.0)
+	env.volumetric_fog_emission = Color(0.003, 0.006, 0.012, 1.0)
+	env.volumetric_fog_anisotropy = 0.52
+	env.volumetric_fog_length = 26.0
+
+	env.adjustment_enabled = true
+	env.adjustment_brightness = 1.00
+	env.adjustment_contrast = 1.10
+	env.adjustment_saturation = 1.12
 
 	_world_env = WorldEnvironment.new()
 	_world_env.environment = env
@@ -99,27 +120,51 @@ func _setup_environment() -> void:
 
 
 func _setup_lighting() -> void:
-	# Primary angled directional overhead light casting unified soft shadows across the entire diorama
+	# Sweet-spot cool-night overhead key light -> dramatic mood + crystal-clear shadows & glossy wet sheen!
 	_sun_light = DirectionalLight3D.new()
 	_sun_light.name = "KeyOverheadLight"
-	_sun_light.light_color = Color(0.72, 0.86, 1.0, 1.0)
-	_sun_light.light_energy = 1.18
+	_sun_light.light_color = Color(0.68, 0.82, 1.0, 1.0)
+	_sun_light.light_energy = 1.05
 	_sun_light.shadow_enabled = true
-	_sun_light.shadow_blur = 1.45
-	_sun_light.shadow_bias = 0.03
+	_sun_light.shadow_blur = 1.40
+	_sun_light.shadow_bias = 0.025
 	_sun_light.shadow_normal_bias = 0.65
+	_sun_light.shadow_opacity = 0.86
 	_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	_sun_light.directional_shadow_max_distance = 36.0
-	_sun_light.rotation_degrees = Vector3(-52.0, 26.0, 0.0)
+	_sun_light.directional_shadow_max_distance = 38.0
+	_sun_light.rotation_degrees = Vector3(-52.0, 28.0, 0.0)
 	add_child(_sun_light)
 
-	# Soft cool rim fill from opposite angle (no shadow) to reveal metallic bevels on walls/props
+	# Cool violet-blue night rim fill (no shadow) revealing wet metallic bevels on 3D furniture & walls
 	var rim := DirectionalLight3D.new()
-	rim.light_color = Color(0.32, 0.18, 0.54, 1.0)
+	rim.light_color = Color(0.32, 0.22, 0.62, 1.0)
 	rim.light_energy = 0.28
 	rim.shadow_enabled = false
-	rim.rotation_degrees = Vector3(-35.0, -145.0, 0.0)
+	rim.rotation_degrees = Vector3(-34.0, -144.0, 0.0)
 	add_child(rim)
+
+	# Broad area-light neon bounce strips casting natural elongated rain-wet cyan & magenta reflections across puddles!
+	var wet_cyan := OmniLight3D.new()
+	wet_cyan.position = Vector3(4.5, 4.8, -5.2)
+	wet_cyan.light_color = Color(0.08, 0.90, 1.0, 1.0)
+	wet_cyan.light_energy = 2.6
+	wet_cyan.light_size = 2.4
+	wet_cyan.omni_range = 17.0
+	wet_cyan.omni_attenuation = 1.15
+	wet_cyan.light_volumetric_fog_energy = 0.35
+	wet_cyan.shadow_enabled = false
+	add_child(wet_cyan)
+
+	var wet_mag := OmniLight3D.new()
+	wet_mag.position = Vector3(-5.2, 4.6, -4.6)
+	wet_mag.light_color = Color(1.0, 0.18, 0.62, 1.0)
+	wet_mag.light_energy = 2.4
+	wet_mag.light_size = 2.4
+	wet_mag.omni_range = 17.0
+	wet_mag.omni_attenuation = 1.15
+	wet_mag.light_volumetric_fog_energy = 0.35
+	wet_mag.shadow_enabled = false
+	add_child(wet_mag)
 
 
 func _load_tex(path: String) -> Texture2D:
@@ -158,15 +203,19 @@ func _build_floor_and_decals() -> void:
 	var floor_w: float = half.x * 2.0 + 4.0
 	var floor_d: float = half.y * 2.0 + 4.0
 
-	# Wet dark cyberpunk laboratory square tiles — clean, matte-damp slate so ink outlines & shadows pop!
+	# Rain-drenched midnight wet tiles: seamless wrap + low puddle roughness + Clearcoat rain film!
 	var floor_mat := _make_pbr_mat(
 		"res://assets/textures/floor_pbr",
 		Vector3(floor_w * 0.45, floor_d * 0.45, 1.0),
-		Color(0.58, 0.68, 0.78, 1.0),
+		Color(0.46, 0.55, 0.66, 1.0),
 		0.78,
-		0.42,
-		0.14
+		0.34,
+		0.28
 	)
+	floor_mat.metallic_specular = 0.85
+	floor_mat.clearcoat_enabled = true
+	floor_mat.clearcoat = 0.88
+	floor_mat.clearcoat_roughness = 0.10
 
 	var floor_mi := MeshInstance3D.new()
 	floor_mi.name = "ArenaFloor"
@@ -179,7 +228,7 @@ func _build_floor_and_decals() -> void:
 
 	# Outer dark abyss apron outside walls
 	var void_mat := StandardMaterial3D.new()
-	void_mat.albedo_color = Color(0.014, 0.019, 0.032, 1.0)
+	void_mat.albedo_color = Color(0.010, 0.014, 0.025, 1.0)
 	void_mat.roughness = 0.95
 	var void_mi := MeshInstance3D.new()
 	var vp := PlaneMesh.new()
@@ -189,16 +238,16 @@ func _build_floor_and_decals() -> void:
 	void_mi.material_override = void_mat
 	add_child(void_mi)
 
-	# Organic damp puddles & facility grime decals breaking up tile repetition (reference signature detail)
+	# Deep rain-soaked standing water puddles darkening patches & enriching wet floor variation
 	var puddle_tex := _load_tex("res://assets/textures/vfx/decal_puddle.png")
 	if puddle_tex != null:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 207709
-		for i in range(28):
+		for i in range(26):
 			var dec := Decal.new()
 			dec.texture_albedo = puddle_tex
-			var sx: float = rng.randf_range(1.6, 3.6)
-			var sz: float = rng.randf_range(1.4, 3.2)
+			var sx: float = rng.randf_range(1.8, 4.2)
+			var sz: float = rng.randf_range(1.6, 3.6)
 			dec.size = Vector3(sx, 0.5, sz)
 			var px: float = rng.randf_range(-half.x + 1.2, half.x - 1.2)
 			var pz: float = rng.randf_range(-half.y + 1.2, half.y - 1.2)
@@ -206,12 +255,12 @@ func _build_floor_and_decals() -> void:
 			dec.rotation_degrees.y = rng.randf_range(0.0, 360.0)
 			var tint_pick: int = i % 3
 			if tint_pick == 0:
-				dec.modulate = Color(0.55, 0.78, 0.85, 0.52)
+				dec.modulate = Color(0.16, 0.28, 0.36, 0.56)
 			elif tint_pick == 1:
-				dec.modulate = Color(0.42, 0.52, 0.62, 0.58)
+				dec.modulate = Color(0.14, 0.20, 0.28, 0.62)
 			else:
-				dec.modulate = Color(0.58, 0.45, 0.72, 0.44)
-			dec.albedo_mix = 0.72
+				dec.modulate = Color(0.26, 0.16, 0.38, 0.48)
+			dec.albedo_mix = 0.78
 			add_child(dec)
 
 
@@ -238,7 +287,7 @@ func _make_emissive_mat(col: Color, energy: float = 3.2) -> StandardMaterial3D:
 
 
 func _add_neon_fixture(pos: Vector3, bar_size: Vector3, light_col: Color, light_energy: float, light_range: float, light_offset: Vector3) -> void:
-	var bar_mat := _make_emissive_mat(light_col, 3.6)
+	var bar_mat := _make_emissive_mat(light_col, 5.4)
 	_make_box(bar_size, pos, bar_mat, false)
 
 	var l := OmniLight3D.new()
@@ -246,8 +295,8 @@ func _add_neon_fixture(pos: Vector3, bar_size: Vector3, light_col: Color, light_
 	l.light_color = light_col
 	l.light_energy = light_energy
 	l.omni_range = light_range
-	l.omni_attenuation = 1.45
-	l.light_volumetric_fog_energy = 1.6
+	l.omni_attenuation = 1.32
+	l.light_volumetric_fog_energy = 1.4
 	l.shadow_enabled = false
 	add_child(l)
 	_neon_lights.append(l)
@@ -261,18 +310,18 @@ func _build_containment_walls() -> void:
 	var wall_mat_h := _make_pbr_mat(
 		"res://assets/textures/wall_pbr",
 		Vector3(6.0, 1.0, 1.0),
-		Color(0.56, 0.64, 0.74, 1.0),
-		0.76,
+		Color(0.38, 0.46, 0.56, 1.0),
+		0.56,
 		0.55,
-		0.32
+		0.40
 	)
 	var wall_mat_v := _make_pbr_mat(
 		"res://assets/textures/wall_pbr",
 		Vector3(4.5, 1.0, 1.0),
-		Color(0.54, 0.62, 0.72, 1.0),
-		0.76,
+		Color(0.36, 0.44, 0.54, 1.0),
+		0.56,
 		0.55,
-		0.32
+		0.40
 	)
 	var trim_mat := StandardMaterial3D.new()
 	trim_mat.albedo_color = Color(0.10, 0.13, 0.18, 1.0)
@@ -344,44 +393,52 @@ func _build_containment_walls() -> void:
 
 
 func _build_center_sigil() -> void:
-	# Restrained subtle cyber-eldritch floor ring in arena center (never competes with combat VFX)
-	var outer_t := TorusMesh.new()
-	outer_t.inner_radius = 1.46
-	outer_t.outer_radius = 1.50
-	outer_t.rings = 48
-	outer_t.ring_segments = 8
-	_sigil_outer = MeshInstance3D.new()
-	_sigil_outer.mesh = outer_t
-	_sigil_outer.position = Vector3(0.0, 0.012, 0.0)
-	_sigil_outer.scale = Vector3(1.0, 0.15, 1.0)
-	var om := StandardMaterial3D.new()
-	om.albedo_color = Color(0.58, 0.22, 0.96, 0.14)
-	om.emission_enabled = true
-	om.emission = Color(0.58, 0.22, 0.96)
-	om.emission_energy_multiplier = 0.35
-	om.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_sigil_outer.material_override = om
-	_sigil_outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_sigil_outer)
+	# 1. Subtle weathered industrial bay floor marking Decal soaked into dark wet floor
+	var mark_tex := _load_tex("res://assets/textures/vfx/decal_sector_mark.png")
+	if mark_tex != null:
+		var dec := Decal.new()
+		dec.texture_albedo = mark_tex
+		dec.size = Vector3(5.8, 0.5, 5.8)
+		dec.position = Vector3(0.0, 0.0, 0.0)
+		dec.modulate = Color(0.68, 0.78, 0.88, 0.34)
+		dec.albedo_mix = 0.52
+		add_child(dec)
 
-	var inner_t := TorusMesh.new()
-	inner_t.inner_radius = 0.96
-	inner_t.outer_radius = 0.99
-	inner_t.rings = 40
-	inner_t.ring_segments = 8
-	_sigil_inner = MeshInstance3D.new()
-	_sigil_inner.mesh = inner_t
-	_sigil_inner.position = Vector3(0.0, 0.014, 0.0)
-	_sigil_inner.scale = Vector3(1.0, 0.15, 1.0)
-	var im := StandardMaterial3D.new()
-	im.albedo_color = Color(0.0, 0.94, 1.0, 0.12)
-	im.emission_enabled = true
-	im.emission = Color(0.0, 0.94, 1.0)
-	im.emission_energy_multiplier = 0.32
-	im.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_sigil_inner.material_override = im
-	_sigil_inner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_sigil_inner)
+	# 2. Snaking floor power cables & north wall holographic hazard plaques (narrative diorama dressing!)
+	var cable_mat := StandardMaterial3D.new()
+	cable_mat.albedo_color = Color(0.055, 0.070, 0.092, 1.0)
+	cable_mat.roughness = 0.44
+	cable_mat.metallic = 0.25
+
+	var half := GameData.ARENA_HALF_SIZE * WORLD_SCALE
+	var cable_runs: Array[Array] = [
+		[Vector3(-8.8, 0.03, -6.2), Vector3(-2.6, 0.03, -7.6)],
+		[Vector3(-8.5, 0.03, -5.8), Vector3(-2.9, 0.03, -7.3)],
+		[Vector3(2.8, 0.03, -7.5), Vector3(8.6, 0.03, -5.6)],
+		[Vector3(-9.6, 0.03, 1.4), Vector3(-6.2, 0.03, 5.8)],
+		[Vector3(9.4, 0.03, -1.2), Vector3(6.2, 0.03, 5.4)],
+	]
+	for seg in cable_runs:
+		var a: Vector3 = seg[0]
+		var b: Vector3 = seg[1]
+		var diff: Vector3 = b - a
+		var mi := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.038
+		cyl.bottom_radius = 0.038
+		cyl.height = diff.length()
+		cyl.radial_segments = 8
+		mi.mesh = cyl
+		mi.material_override = cable_mat
+		mi.position = (a + b) * 0.5
+		mi.rotation.z = PI * 0.5
+		mi.rotation.y = -atan2(diff.z, diff.x)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		add_child(mi)
+
+	# Wall-mounted holographic sector plaques flanking the north blast door
+	_make_box(Vector3(0.62, 0.36, 0.05), Vector3(-2.85, 1.72, -half.y + 0.08), _make_emissive_mat(Color(0.0, 0.90, 1.0), 2.2), false)
+	_make_box(Vector3(0.62, 0.36, 0.05), Vector3(2.85, 1.72, -half.y + 0.08), _make_emissive_mat(Color(1.0, 0.16, 0.56), 2.2), false)
 
 
 func _compute_hierarchy_aabb(node: Node3D, parent_xform: Transform3D = Transform3D.IDENTITY) -> AABB:
@@ -415,13 +472,15 @@ func _enable_prop_shadows(node: Node) -> void:
 		_enable_prop_shadows(c)
 
 
-func _spawn_glb_prop(scene_res: PackedScene, pos_2d: Vector2, rot_deg: float, target_height: float, col_radius_2d: float) -> void:
+func _spawn_glb_prop(scene_res: PackedScene, pos_2d: Vector2, rot_deg: float, target_height: float, col_radius_2d: float, prop_hp: float = 85.0) -> void:
 	if scene_res == null:
 		return
+	var parent_node: Node3D = _props_root if _props_root != null else self
 	var holder := Node3D.new()
-	holder.position = to_world(pos_2d, 0.0)
+	var base_p := to_world(pos_2d, 0.0)
+	holder.position = base_p
 	holder.rotation_degrees.y = rot_deg
-	add_child(holder)
+	parent_node.add_child(holder)
 
 	var inst := scene_res.instantiate() as Node3D
 	if inst == null:
@@ -438,33 +497,23 @@ func _spawn_glb_prop(scene_res: PackedScene, pos_2d: Vector2, rot_deg: float, ta
 		inst.position = Vector3(-center_xz.x, -center_xz.y, -center_xz.z)
 
 	if col_radius_2d > 1.0:
-		obstacles.append({"pos": pos_2d, "radius": col_radius_2d})
+		obstacles.append({
+			"pos": pos_2d,
+			"radius": col_radius_2d,
+			"hp": prop_hp,
+			"max_hp": prop_hp,
+			"alive": true,
+			"node": holder,
+			"base_pos": base_p,
+			"shake": 0.0,
+		})
 
 
 func _spawn_3d_props() -> void:
-	obstacles.clear()
-	var gurney_res: PackedScene = load("res://assets/models/prop_gurney.glb") as PackedScene if ResourceLoader.exists("res://assets/models/prop_gurney.glb") else null
-	var term_res: PackedScene = load("res://assets/models/prop_terminal.glb") as PackedScene if ResourceLoader.exists("res://assets/models/prop_terminal.glb") else null
-	var crate_res: PackedScene = load("res://assets/models/prop_crate.glb") as PackedScene if ResourceLoader.exists("res://assets/models/prop_crate.glb") else null
-
-	# Tactical diorama layout: outer perimeter & flanking cover (keeps central combat arena wide open!)
-	var placements: Array[Dictionary] = [
-		# Upper-left & upper-right medical ward / lab equipment flanking the north blast door
-		{"res": gurney_res, "pos": Vector2(-560.0, -560.0), "rot": 14.0, "h": 1.15, "r": 58.0},
-		{"res": term_res,   "pos": Vector2(-330.0, -685.0), "rot": 6.0,  "h": 1.72, "r": 46.0},
-		{"res": term_res,   "pos": Vector2(360.0,  -685.0), "rot": -10.0,"h": 1.72, "r": 46.0},
-		{"res": gurney_res, "pos": Vector2(680.0,  -520.0), "rot": -22.0,"h": 1.15, "r": 58.0},
-		# Mid-field tactical crates & terminals creating real 3D shadows in the battle space
-		{"res": crate_res,  "pos": Vector2(-780.0, -140.0), "rot": 28.0, "h": 0.92, "r": 48.0},
-		{"res": crate_res,  "pos": Vector2(790.0,  110.0),  "rot": -34.0,"h": 0.92, "r": 48.0},
-		{"res": gurney_res, "pos": Vector2(-840.0, 460.0),  "rot": 78.0, "h": 1.15, "r": 56.0},
-		{"res": term_res,   "pos": Vector2(840.0,  -280.0), "rot": -82.0,"h": 1.65, "r": 46.0},
-		# Lower flanks (near south curb, like reference bottom-right smashed furniture)
-		{"res": crate_res,  "pos": Vector2(-420.0, 620.0),  "rot": 12.0, "h": 0.95, "r": 48.0},
-		{"res": crate_res,  "pos": Vector2(540.0,  590.0),  "rot": -18.0,"h": 0.95, "r": 48.0},
-	]
-	for p in placements:
-		_spawn_glb_prop(p["res"], p["pos"], float(p["rot"]), float(p["h"]), float(p["r"]))
+	_props_root = Node3D.new()
+	_props_root.name = "DestructibleProps3D"
+	add_child(_props_root)
+	reset_props()
 
 	# Add subtle scattered cables & canisters on floor (pure visual detail, no collision)
 	var cable_mat := StandardMaterial3D.new()
@@ -493,6 +542,75 @@ func _spawn_3d_props() -> void:
 			cyl.rotation_degrees = Vector3(90.0, rng.randf_range(0.0, 360.0), 0.0)
 		cyl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		add_child(cyl)
+
+
+func reset_props() -> void:
+	obstacles.clear()
+	if _props_root != null:
+		for c in _props_root.get_children():
+			c.queue_free()
+	var gurney_res: PackedScene = load("res://assets/models/prop_gurney.glb") as PackedScene if ResourceLoader.exists("res://assets/models/prop_gurney.glb") else null
+	var term_res: PackedScene = load("res://assets/models/prop_terminal.glb") as PackedScene if ResourceLoader.exists("res://assets/models/prop_terminal.glb") else null
+	var crate_res: PackedScene = load("res://assets/models/prop_crate.glb") as PackedScene if ResourceLoader.exists("res://assets/models/prop_crate.glb") else null
+
+	# Tactical destructible diorama layout (outer perimeter & flanking cover — shatters into inked debris!)
+	var placements: Array[Dictionary] = [
+		{"res": gurney_res, "pos": Vector2(-560.0, -560.0), "rot": 14.0,  "h": 1.15, "r": 58.0, "hp": 72.0},
+		{"res": term_res,   "pos": Vector2(-330.0, -685.0), "rot": 6.0,   "h": 1.72, "r": 46.0, "hp": 115.0},
+		{"res": term_res,   "pos": Vector2(360.0,  -685.0), "rot": -10.0, "h": 1.72, "r": 46.0, "hp": 115.0},
+		{"res": gurney_res, "pos": Vector2(680.0,  -520.0), "rot": -22.0, "h": 1.15, "r": 58.0, "hp": 72.0},
+		{"res": crate_res,  "pos": Vector2(-780.0, -140.0), "rot": 28.0,  "h": 0.92, "r": 48.0, "hp": 92.0},
+		{"res": crate_res,  "pos": Vector2(790.0,  110.0),  "rot": -34.0, "h": 0.92, "r": 48.0, "hp": 92.0},
+		{"res": gurney_res, "pos": Vector2(-840.0, 460.0),  "rot": 78.0,  "h": 1.15, "r": 56.0, "hp": 72.0},
+		{"res": term_res,   "pos": Vector2(840.0,  -280.0), "rot": -82.0, "h": 1.65, "r": 46.0, "hp": 115.0},
+		{"res": crate_res,  "pos": Vector2(-420.0, 620.0),  "rot": 12.0,  "h": 0.95, "r": 48.0, "hp": 92.0},
+		{"res": crate_res,  "pos": Vector2(540.0,  590.0),  "rot": -18.0, "h": 0.95, "r": 48.0, "hp": 92.0},
+	]
+	for p in placements:
+		_spawn_glb_prop(p["res"], p["pos"], float(p["rot"]), float(p["h"]), float(p["r"]), float(p["hp"]))
+
+
+func damage_prop_at(pos_2d: Vector2, hit_r: float, dmg: float, vfx: Node) -> bool:
+	for ob in obstacles:
+		if not bool(ob.get("alive", true)):
+			continue
+		var c: Vector2 = ob["pos"]
+		var r: float = float(ob["radius"])
+		if pos_2d.distance_to(c) <= r + hit_r:
+			ob["hp"] = float(ob["hp"]) - dmg
+			ob["shake"] = 0.16
+			if vfx != null:
+				vfx.spawn_burst(pos_2d, Color(1.0, 0.78, 0.32), 6, 80.0, 220.0, 3.0)
+			if float(ob["hp"]) <= 0.0:
+				_shatter_prop(ob, vfx)
+			return true
+	return false
+
+
+func shatter_props_in_radius(center_2d: Vector2, radius_2d: float, dmg: float, vfx: Node) -> void:
+	for ob in obstacles:
+		if not bool(ob.get("alive", true)):
+			continue
+		var c: Vector2 = ob["pos"]
+		if center_2d.distance_to(c) <= radius_2d + float(ob["radius"]):
+			ob["hp"] = float(ob["hp"]) - dmg
+			ob["shake"] = 0.20
+			if float(ob["hp"]) <= 0.0:
+				_shatter_prop(ob, vfx)
+
+
+func _shatter_prop(ob: Dictionary, vfx: Node) -> void:
+	ob["alive"] = false
+	var holder: Node3D = ob.get("node", null)
+	var c: Vector2 = ob["pos"]
+	if is_instance_valid(holder):
+		# Collapse prop into low tilted wreckage lying on floor (no longer blocks movement!)
+		holder.scale = Vector3(1.0, 0.24, 1.0)
+		holder.rotation_degrees.z = randf_range(28.0, 52.0) * (1.0 if randf() > 0.5 else -1.0)
+		holder.position.y = -0.02
+	if vfx != null:
+		vfx.spawn_explosion(c, 74.0, Color(1.0, 0.50, 0.12), true, 12)
+	AudioSfx.play("explosion", 0.12, -2.5)
 
 
 func _build_cyber_rain() -> void:
@@ -526,12 +644,24 @@ func _build_cyber_rain() -> void:
 func _setup_camera() -> void:
 	camera = Camera3D.new()
 	camera.name = "DioramaCamera3D"
-	camera.fov = 38.0
+	camera.fov = 31.0
 	camera.near = 0.2
 	camera.far = 90.0
 	camera.position = _cam_base_offset
 	add_child(camera)
 	camera.look_at(Vector3.ZERO, Vector3.UP)
+
+	# Restrained Miniature Tilt-Shift Depth of Field (razor sharp battle plane, silky soft edges!)
+	var attr := CameraAttributesPractical.new()
+	var focus_d: float = _cam_base_offset.length()
+	attr.dof_blur_far_enabled = true
+	attr.dof_blur_far_distance = focus_d + 4.5
+	attr.dof_blur_far_transition = 6.5
+	attr.dof_blur_near_enabled = true
+	attr.dof_blur_near_distance = maxf(focus_d - 4.2, 2.0)
+	attr.dof_blur_near_transition = 4.2
+	attr.dof_blur_amount = 0.052
+	camera.attributes = attr
 	camera.make_current()
 
 
@@ -555,23 +685,28 @@ func step_stage(delta: float, target_2d: Vector2, kick_2d: Vector2, shake_2d: Ve
 		camera.position = _cam_current_target + _cam_base_offset * zoom_scale + shake_3d
 		camera.look_at(_cam_current_target + shake_3d * 0.45, Vector3.UP)
 
-	# Subtle center sigil rotation
-	if _sigil_outer != null:
-		_sigil_outer.rotation.y = _time * 0.25
-	if _sigil_inner != null:
-		_sigil_inner.rotation.y = -_time * 0.42
+	# Destructible 3D prop hit-shake decay
+	for ob in obstacles:
+		var sh: float = float(ob.get("shake", 0.0))
+		if sh > 0.0:
+			sh = maxf(0.0, sh - delta)
+			ob["shake"] = sh
+			var holder: Node3D = ob.get("node", null)
+			if is_instance_valid(holder) and bool(ob.get("alive", true)):
+				var bp: Vector3 = ob["base_pos"]
+				holder.position = bp + Vector3(randf_range(-0.08, 0.08), 0.0, randf_range(-0.08, 0.08)) * (sh / 0.16)
 
 	# Subtle neon flicker & SAN madness atmospheric tint
 	for i in range(_neon_lights.size()):
 		var l := _neon_lights[i]
 		if is_instance_valid(l):
-			var pulse: float = 1.0 + 0.08 * sin(_time * (2.6 + float(i) * 0.5) + float(i))
-			l.light_energy = (2.1 if i < 3 else 1.75) * pulse
+			var pulse: float = 1.0 + 0.10 * sin(_time * (2.6 + float(i) * 0.5) + float(i))
+			l.light_energy = (3.1 if i < 3 else 2.55) * pulse
 
 	if _world_env != null and _world_env.environment != null:
 		var env := _world_env.environment
-		var base_amb := Color(0.24, 0.36, 0.50)
-		var mad_amb := Color(0.38, 0.16, 0.42)
+		var base_amb := Color(0.15, 0.22, 0.34)
+		var mad_amb := Color(0.32, 0.12, 0.38)
 		env.ambient_light_color = base_amb.lerp(mad_amb, madness * 0.65)
 
 	# Animate rain drops falling around camera focus
@@ -604,6 +739,8 @@ func screen_to_arena_2d(screen_pos: Vector2) -> Vector2:
 func resolve_obstacle_push(pos_2d: Vector2, entity_radius: float) -> Vector2:
 	var p := pos_2d
 	for ob in obstacles:
+		if not bool(ob.get("alive", true)):
+			continue
 		var c: Vector2 = ob["pos"]
 		var min_d: float = float(ob["radius"]) + entity_radius
 		var diff := p - c

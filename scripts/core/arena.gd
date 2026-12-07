@@ -73,6 +73,8 @@ func start_new_run() -> void:
 	_clear_entities()
 	vfx.clear_all()
 	player.reset_for_run()
+	if stage.has_method("reset_props"):
+		stage.reset_props()
 	stage.reset_camera(Vector2.ZERO)
 	elapsed = 0.0
 	kills = 0
@@ -226,6 +228,15 @@ func _process(delta: float) -> void:
 			_projectiles.remove_at(i)
 			pr.queue_free()
 			continue
+
+		# Check collision against destructible 3D furniture props!
+		if stage != null and stage.has_method("damage_prop_at") and stage.damage_prop_at(pr.pos2d, pr.radius, pr.damage * (0.9 if pr.is_player else 0.55), vfx):
+			if pr.pierce_left > 0:
+				pr.pierce_left -= 1
+			else:
+				_projectiles.remove_at(i)
+				pr.queue_free()
+				continue
 
 		if pr.is_player:
 			var consumed: bool = false

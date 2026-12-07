@@ -147,6 +147,31 @@ func _style_label(lbl: Label, size: int, color: Color, outline_px: int = 3) -> v
 	lbl.add_theme_constant_override("shadow_offset_x", 1)
 	lbl.add_theme_constant_override("shadow_offset_y", 2)
 
+func _make_tactical_glass_btn(text: String, accent: Color, min_sz: Vector2, font_sz: int = 11) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	btn.custom_minimum_size = min_sz
+	btn.focus_mode = Control.FOCUS_NONE
+	if _ui_font != null:
+		btn.add_theme_font_override("font", _ui_font)
+	btn.add_theme_font_size_override("font_size", font_sz)
+	btn.add_theme_color_override("font_color", accent.lerp(Color.WHITE, 0.35))
+	btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	var sb_n := StyleBoxFlat.new()
+	sb_n.bg_color = Color(0.025, 0.055, 0.085, 0.72)
+	sb_n.border_color = Color(accent.r, accent.g, accent.b, 0.52)
+	sb_n.set_border_width_all(1)
+	sb_n.set_corner_radius_all(3)
+	sb_n.content_margin_left = 6
+	sb_n.content_margin_right = 6
+	var sb_h := sb_n.duplicate() as StyleBoxFlat
+	sb_h.bg_color = Color(0.05, 0.12, 0.18, 0.86)
+	sb_h.border_color = accent
+	btn.add_theme_stylebox_override("normal", sb_n)
+	btn.add_theme_stylebox_override("hover", sb_h)
+	btn.add_theme_stylebox_override("pressed", sb_h)
+	return btn
+
 func _make_metal_panel_style(pad_h: float = 28.0, pad_v: float = 22.0, tint: Color = Color.WHITE) -> StyleBox:
 	if _tex_panel != null:
 		var st := StyleBoxTexture.new()
@@ -438,10 +463,22 @@ func _build_ui() -> void:
 	_style_label(_stats_label, 10, Color(0.68, 0.86, 0.96, 0.88), 2)
 	wave_vb.add_child(_stats_label)
 
-	# Epic Boss Health Bar Panel
+	# Sleek Translucent Boss Health Strip (matches unified tactical glass HUD!)
 	_boss_box = PanelContainer.new()
 	_boss_box.visible = false
-	_boss_box.add_theme_stylebox_override("panel", _make_metal_panel_style(28.0, 18.0, Color(1.05, 0.72, 0.88, 0.96)))
+	var boss_sb := StyleBoxFlat.new()
+	boss_sb.bg_color = Color(0.08, 0.015, 0.045, 0.82)
+	boss_sb.border_color = Color(1.0, 0.18, 0.42, 0.85)
+	boss_sb.border_width_left = 3
+	boss_sb.border_width_right = 3
+	boss_sb.border_width_top = 1
+	boss_sb.border_width_bottom = 2
+	boss_sb.set_corner_radius_all(3)
+	boss_sb.content_margin_left = 14
+	boss_sb.content_margin_right = 14
+	boss_sb.content_margin_top = 6
+	boss_sb.content_margin_bottom = 6
+	_boss_box.add_theme_stylebox_override("panel", boss_sb)
 	tc_wrap.add_child(_boss_box)
 
 	var boss_vb := VBoxContainer.new()
@@ -453,26 +490,26 @@ func _build_ui() -> void:
 	_style_label(_boss_name_label, 14, GameData.COLOR_ABYSS_CRIMSON, 3)
 	boss_vb.add_child(_boss_name_label)
 
-	var boss_pack := _make_gradient_bar(Color(0.55, 0.04, 0.25), Color(1.0, 0.16, 0.36), 16.0, 380.0)
+	var boss_pack := _make_gradient_bar(Color(0.55, 0.04, 0.25), Color(1.0, 0.16, 0.36), 14.0, 380.0)
 	_boss_bar = boss_pack["bar"]
 	boss_vb.add_child(_boss_bar)
 
-	# Top-Right: Tilted Translucent Tactical Minimap (reference diorama style) + compact toggle buttons
+	# Top-Right: Tilted Translucent Tactical Minimap (reference diorama style) + ultra-sleek glass toggles
 	var tr_box := VBoxContainer.new()
 	tr_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	tr_box.offset_left = -212
 	tr_box.offset_right = -16
 	tr_box.offset_top = 14
-	tr_box.offset_bottom = 290
-	tr_box.add_theme_constant_override("separation", 6)
+	tr_box.offset_bottom = 270
+	tr_box.add_theme_constant_override("separation", 5)
 	_hud_root.add_child(tr_box)
 
 	var map_panel := PanelContainer.new()
 	var map_sb := StyleBoxFlat.new()
-	map_sb.bg_color = Color(0.03, 0.08, 0.11, 0.78)
-	map_sb.border_color = Color(0.26, 0.56, 0.66, 0.75)
-	map_sb.set_border_width_all(2)
-	map_sb.set_corner_radius_all(4)
+	map_sb.bg_color = Color(0.025, 0.065, 0.095, 0.72)
+	map_sb.border_color = Color(0.18, 0.68, 0.80, 0.62)
+	map_sb.set_border_width_all(1)
+	map_sb.set_corner_radius_all(3)
 	map_panel.add_theme_stylebox_override("panel", map_sb)
 	map_panel.custom_minimum_size = Vector2(196, 152)
 	tr_box.add_child(map_panel)
@@ -481,13 +518,17 @@ func _build_ui() -> void:
 	_minimap.set_anchors_preset(Control.PRESET_FULL_RECT)
 	map_panel.add_child(_minimap)
 
-	_aim_button = _make_button("瞄准: AUTO [Tab]", GameData.COLOR_CYBER_CYAN, Vector2(196, 36), 12)
-	_aim_button.pressed.connect(func() -> void: toggle_aim_pressed.emit())
-	tr_box.add_child(_aim_button)
+	var toggle_row := HBoxContainer.new()
+	toggle_row.add_theme_constant_override("separation", 5)
+	tr_box.add_child(toggle_row)
 
-	_mute_button = _make_button("音频: ON [M]", Color(0.42, 0.72, 0.95), Vector2(196, 32), 11)
+	_aim_button = _make_tactical_glass_btn("AUTO [Tab]", GameData.COLOR_CYBER_CYAN, Vector2(106, 26), 10)
+	_aim_button.pressed.connect(func() -> void: toggle_aim_pressed.emit())
+	toggle_row.add_child(_aim_button)
+
+	_mute_button = _make_tactical_glass_btn("SFX ON [M]", Color(0.42, 0.76, 0.96), Vector2(85, 26), 10)
 	_mute_button.pressed.connect(func() -> void: toggle_mute_pressed.emit())
-	tr_box.add_child(_mute_button)
+	toggle_row.add_child(_mute_button)
 
 	# Mid-Left: Minimalist Diorama Chain Counter (×N CHAIN + glowing decay line)
 	_chain_box = VBoxContainer.new()
@@ -572,14 +613,26 @@ func _build_ui() -> void:
 	_style_label(_style_sub_label, 10, Color(1.0, 0.82, 0.34), 2)
 	st_vb.add_child(_style_sub_label)
 
-	# Center Alert Banner (Armored Strip)
+	# Center Alert Banner (Sleek Translucent Tactical Glass Strip — unobstructed diorama read!)
 	_banner_panel = PanelContainer.new()
 	_banner_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_banner_panel.offset_left = -310
-	_banner_panel.offset_right = 310
-	_banner_panel.offset_top = 136
-	_banner_panel.offset_bottom = 194
-	_banner_panel.add_theme_stylebox_override("panel", _make_metal_panel_style(24.0, 10.0, Color(0.95, 0.95, 1.0, 0.94)))
+	_banner_panel.offset_left = -260
+	_banner_panel.offset_right = 260
+	_banner_panel.offset_top = 86
+	_banner_panel.offset_bottom = 128
+	var ban_sb := StyleBoxFlat.new()
+	ban_sb.bg_color = Color(0.02, 0.045, 0.075, 0.78)
+	ban_sb.border_color = Color(0.0, 0.88, 1.0, 0.72)
+	ban_sb.border_width_left = 3
+	ban_sb.border_width_right = 3
+	ban_sb.border_width_top = 1
+	ban_sb.border_width_bottom = 1
+	ban_sb.set_corner_radius_all(3)
+	ban_sb.content_margin_left = 18
+	ban_sb.content_margin_right = 18
+	ban_sb.content_margin_top = 6
+	ban_sb.content_margin_bottom = 6
+	_banner_panel.add_theme_stylebox_override("panel", ban_sb)
 	_banner_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_banner_panel.visible = false
 	_hud_root.add_child(_banner_panel)
@@ -587,7 +640,7 @@ func _build_ui() -> void:
 	_banner_label = Label.new()
 	_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_style_label(_banner_label, 22, GameData.COLOR_CYBER_CYAN, 3)
+	_style_label(_banner_label, 19, GameData.COLOR_CYBER_CYAN, 3)
 	_banner_panel.add_child(_banner_label)
 
 	# Bottom-Center: [U] Flash-Execute Alert Badge + Sidearm Dock (1-3 / Q·E) + Pure Keyboard Controls Strip
@@ -1116,17 +1169,25 @@ func update_weapons(weapon_levels: Dictionary) -> void:
 		hb.add_child(lbl)
 
 func update_aim_mode(is_auto: bool) -> void:
-	if is_auto:
-		_aim_button.text = "软锁: 朝向优先 [Tab]"
-		_aim_button.add_theme_stylebox_override("normal", _make_button_style(false, Color(0.96, 0.98, 1.0, 0.98)))
-		_aim_button.add_theme_stylebox_override("hover", _make_button_style(false, Color(1.20, 1.22, 1.26, 1.0)))
-	else:
-		_aim_button.text = "软锁: 最近目标 [Tab]"
-		_aim_button.add_theme_stylebox_override("normal", _make_button_style(true, Color(0.96, 0.98, 1.0, 0.98)))
-		_aim_button.add_theme_stylebox_override("hover", _make_button_style(true, Color(1.20, 1.22, 1.26, 1.0)))
+	var accent: Color = GameData.COLOR_CYBER_CYAN if is_auto else GameData.COLOR_CYBER_MAGENTA
+	_aim_button.text = "软锁·朝向 [Tab]" if is_auto else "软锁·最近 [Tab]"
+	_aim_button.add_theme_color_override("font_color", accent.lerp(Color.WHITE, 0.32))
+	var sb_n := StyleBoxFlat.new()
+	sb_n.bg_color = Color(0.025, 0.055, 0.085, 0.72)
+	sb_n.border_color = Color(accent.r, accent.g, accent.b, 0.56)
+	sb_n.set_border_width_all(1)
+	sb_n.set_corner_radius_all(3)
+	sb_n.content_margin_left = 6
+	sb_n.content_margin_right = 6
+	var sb_h := sb_n.duplicate() as StyleBoxFlat
+	sb_h.bg_color = Color(0.05, 0.12, 0.18, 0.86)
+	sb_h.border_color = accent
+	_aim_button.add_theme_stylebox_override("normal", sb_n)
+	_aim_button.add_theme_stylebox_override("hover", sb_h)
+	_aim_button.add_theme_stylebox_override("pressed", sb_h)
 
 func update_mute(is_muted: bool) -> void:
-	_mute_button.text = "音频: OFF [M]" if is_muted else "音频: ON [M]"
+	_mute_button.text = "静音 [M]" if is_muted else "音效 [M]"
 
 func update_primary_weapon(active_id: String, weapon_order: Array[String]) -> void:
 	if _weapon_dock_box == null:

@@ -10,6 +10,7 @@ var hud: GameHUD = null
 var _shader_mat: ShaderMaterial = null
 var _hit_flash: float = 0.0
 var _impact_flash: float = 0.0
+var _injury_smooth: float = 0.0
 var _shader_time: float = 0.0
 var _pending_levelups: int = 0
 var _current_choices: Array[Dictionary] = []
@@ -100,11 +101,19 @@ func _connect_signals() -> void:
 
 func _process(delta: float) -> void:
 	_shader_time += delta
-	_hit_flash = maxf(0.0, _hit_flash - delta * 3.8)
+	_hit_flash = maxf(0.0, _hit_flash - delta * 2.6)
 	_impact_flash = maxf(0.0, _impact_flash - delta * 15.0)
+	var target_injury: float = 0.0
+	if state != GameState.TITLE and arena != null and arena.player != null:
+		var hp_ratio: float = clampf(arena.player.hp / maxf(arena.player.max_hp, 1.0), 0.0, 1.0)
+		# Starts subtly below 75% HP, ramps aggressively toward 1.0 below 15% HP
+		target_injury = clampf((0.75 - hp_ratio) / 0.60, 0.0, 1.0)
+	_injury_smooth = lerpf(_injury_smooth, target_injury, minf(delta * 5.2, 1.0))
+
 	if _shader_mat != null:
 		var madness: float = arena.player.get_madness_ratio() if state != GameState.TITLE else 0.15
 		_shader_mat.set_shader_parameter("madness", madness)
+		_shader_mat.set_shader_parameter("injury", _injury_smooth)
 		_shader_mat.set_shader_parameter("hit_flash", _hit_flash)
 		_shader_mat.set_shader_parameter("impact_flash", _impact_flash)
 		_shader_mat.set_shader_parameter("time_sec", _shader_time)
@@ -156,6 +165,8 @@ func _start_run() -> void:
 	AudioSfx.play("ui_click", 0.04)
 	_pending_levelups = 0
 	_current_choices.clear()
+	_injury_smooth = 0.0
+	_hit_flash = 0.0
 	get_tree().paused = false
 	state = GameState.PLAYING
 	hud.show_gameplay()
