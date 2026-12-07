@@ -9,5 +9,6 @@
 *.tmp
 *~
 
-# Web export output
-build/
+# Web export output (Godot must not import the exported files)
+build/*
+!build/.gdignore
