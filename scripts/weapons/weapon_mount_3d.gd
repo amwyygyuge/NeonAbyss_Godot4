@@ -328,7 +328,7 @@ func trigger_katana_combo(
 			"iai" if is_iai else ("dash_counter" if is_dash_counter else ("heavy" if combo_step >= 3 else "slash"))
 		)
 
-	# Bullet-Harvest Wave (at 3 sliced bullets) or Overdrive 3rd-hit Finisher Wave!
+	# Bullet-Harvest Wave (at 3 sliced bullets), Overdrive Finisher Wave, or Iai Afterimage Protocol side-waves!
 	var fire_overdrive_wave: bool = is_overdrive and (combo_step >= 3 or is_iai)
 	if player.consume_wave_slash() or fire_overdrive_wave:
 		var wave_dmg: float = final_dmg * (0.85 if fire_overdrive_wave else 1.10)
@@ -352,6 +352,28 @@ func trigger_katana_combo(
 		if arena.get("vfx") != null:
 			arena.get("vfx").spawn_vertical_ring(player.pos2d + _aim_dir * 22.0, _aim_dir, 14.0, 52.0, wave_col, 0.22)
 
+	if is_iai and player.iai_extra_waves > 0:
+		var w_cnt: int = player.iai_extra_waves
+		for wi in range(w_cnt):
+			var spread_ang: float = (float(wi) - float(w_cnt - 1) * 0.5) * 0.28
+			var w_dir: Vector2 = _aim_dir.rotated(spread_ang)
+			arena.call(
+				"spawn_projectile",
+				player.pos2d + w_dir * 24.0,
+				w_dir,
+				840.0,
+				final_dmg * 0.58,
+				GameData.COLOR_GOLD,
+				true,
+				10.0,
+				2,
+				0.55,
+				false,
+				0.0,
+				stagger_val * 0.45,
+				true
+			)
+
 	AudioSfx.play("iai_slash" if is_iai else "katana_slash", 0.12, 0.5 if (is_iai or combo_step >= 3) else 0.0)
 	return true
 
@@ -360,13 +382,14 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 	if sidearm_cooldown > 0.0:
 		return false
 	var scfg: Dictionary = GameData.PRIMARY_WEAPONS.get(sidearm_id, GameData.PRIMARY_WEAPONS["pulse_rifle"])
-	var cost: float = float(scfg.get("ammo_cost", 10.0))
+	var cost: float = float(scfg.get("ammo_cost", 10.0)) * player.ammo_cost_mult
 	if not player.consume_sidearm_ammo(cost):
 		return false
 
 	_aim_dir = dir.normalized()
 	_sidearm_display_timer = 0.44
 	_apply_visual_weapon(sidearm_id)
+	player.trigger_quickdraw_buff()
 
 	var rate_scale: float = maxf(player.get_effective_attack_speed(), 0.35)
 	sidearm_cooldown = float(scfg.get("base_cooldown", 0.22)) / rate_scale
@@ -379,12 +402,13 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 	var stagger_val: float = float(scfg.get("stagger_damage", 16.0)) * player.get_effective_stagger_mult()
 
 	if cat == "charge_rail":
-		var range_len: float = float(scfg.get("range", 780.0))
-		var beam_w: float = float(scfg.get("beam_width", 28.0)) + float(player.pulse_pierce) * 5.0
-		var dmg_bonus: float = 1.0 + float(player.pulse_extra_proj) * 0.22
-		var base_dmg: float = float(scfg.get("base_damage", 124.0)) * dmg_bonus * player.get_effective_damage_mult()
+		var range_len: float = float(scfg.get("range", 800.0))
+		var beam_w: float = float(scfg.get("beam_width", 30.0)) + float(player.pulse_pierce) * 5.0
+		var dmg_bonus: float = player.sidearm_dmg_mult * (1.0 + float(player.pulse_extra_proj) * 0.20)
+		var base_dmg: float = float(scfg.get("base_damage", 165.0)) * dmg_bonus * player.get_effective_damage_mult()
 		var roll: Dictionary = player.roll_damage(base_dmg)
-		arena.call("fire_rail_laser", muzzle_pos, _aim_dir, range_len, beam_w, float(roll["damage"]), bool(roll["crit"]), stagger_val, launches_bomber)
+		var boss_stagger_bonus: float = float(scfg.get("staggered_boss_mult", 1.40))
+		arena.call("fire_rail_laser", muzzle_pos, _aim_dir, range_len, beam_w, float(roll["damage"]), bool(roll["crit"]), stagger_val, launches_bomber, boss_stagger_bonus)
 		_recoil_dist = float(scfg.get("recoil_kick", 15.0))
 		_recoil_rot = float(scfg.get("recoil_rot", 0.26))
 		player.on_weapon_action("fire_rail", 2.0, _aim_dir, col)
@@ -393,7 +417,7 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 		var base_count: int = int(scfg.get("base_projectiles", 1))
 		var extra: int = player.pulse_extra_proj if sidearm_id == "pulse_rifle" else (player.pulse_extra_proj * 2)
 		var count: int = base_count + extra
-		var base_dmg: float = float(scfg.get("base_damage", 24.0)) * player.get_effective_damage_mult()
+		var base_dmg: float = float(scfg.get("base_damage", 18.0)) * player.sidearm_dmg_mult * player.get_effective_damage_mult()
 		var speed: float = float(scfg.get("base_speed", 880.0)) * player.proj_speed_mult
 		var spread: float = float(scfg.get("spread_rad", 0.09))
 		var pierce: int = int(scfg.get("base_pierce", 0)) + player.pulse_pierce

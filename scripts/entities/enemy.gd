@@ -35,6 +35,8 @@ var telegraph_kind: String = "" # "parryable" or "unblockable"
 var lunge_timer: float = 0.0
 var lunge_dir: Vector2 = Vector2.ZERO
 var lunge_hit_done: bool = false
+var lunge_parryable: bool = true
+var _attack_cycle: int = 0
 var _melee_cd: float = 0.0
 
 # Bomber bowling state (when launched into enemy pack!)
@@ -277,7 +279,7 @@ func is_executable() -> bool:
 
 
 func is_attacking_parryable() -> bool:
-	return (lunge_timer > 0.0 and not lunge_hit_done) or (telegraph_timer > 0.0 and telegraph_kind == "parryable" and telegraph_timer <= 0.14)
+	return (lunge_timer > 0.0 and not lunge_hit_done and lunge_parryable) or (telegraph_timer > 0.0 and telegraph_kind == "parryable" and telegraph_timer <= 0.15)
 
 
 func add_stagger(amount: float) -> bool:
@@ -453,13 +455,14 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 	var dir: Vector2 = to_player / dist
 	var aggro_mult: float = 1.0 + madness_ratio * 0.16
 
-	# Active lunge strike (Parryable!)
+	# Active lunge strike (Gold = Parryable, Crimson = Unblockable -> MUST Dodge!)
 	if lunge_timer > 0.0:
 		lunge_timer -= delta
-		pos2d += lunge_dir * (speed * 3.15) * delta
-		if not lunge_hit_done and dist <= radius + 24.0:
+		pos2d += lunge_dir * (speed * (3.55 if not lunge_parryable else 3.20)) * delta
+		if not lunge_hit_done and dist <= radius + 26.0:
 			lunge_hit_done = true
-			arena.call("resolve_enemy_melee_attack", self, contact_damage * 1.25, lunge_dir, true)
+			var lunge_dmg: float = contact_damage * (1.55 if not lunge_parryable else 1.25)
+			arena.call("resolve_enemy_melee_attack", self, lunge_dmg, lunge_dir, lunge_parryable)
 		_clamp_and_sync_visuals(delta, lunge_dir, arena)
 		return true
 
@@ -473,61 +476,75 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 
 	match ai_type:
 		"chaser":
-			if dist <= 135.0 and _melee_cd <= 0.0:
-				_begin_telegraph(0.42, "parryable", dir)
-				_melee_cd = 1.65
+			if dist <= 145.0 and _melee_cd <= 0.0:
+				_attack_cycle += 1
+				var is_red_unblock: bool = (_attack_cycle % 3 == 0)
+				_begin_telegraph(0.50 if is_red_unblock else 0.42, "unblockable" if is_red_unblock else "parryable", dir, arena)
+				_melee_cd = 1.45
 			else:
 				pos2d += dir * speed * aggro_mult * delta
 		"bomber":
 			pos2d += dir * speed * aggro_mult * delta
-			if dist <= _explosion_radius * 0.54:
-				arena.call("spawn_hazard_zone", pos2d, _explosion_radius, contact_damage * 1.35, 0.58, Color(1.0, 0.45, 0.08, 1.0))
+			if dist <= _explosion_radius * 0.56:
+				arena.call("spawn_hazard_zone", pos2d, _explosion_radius, contact_damage * 1.45, 0.52, Color(1.0, 0.45, 0.08, 1.0))
 				return false
 		"shooter":
 			if dist > _preferred_dist + 40.0:
 				pos2d += dir * speed * delta
 			elif dist < _preferred_dist - 60.0:
-				pos2d -= dir * speed * 0.7 * delta
+				pos2d -= dir * speed * 0.72 * delta
 			else:
-				var strafe := Vector2(-dir.y, dir.x) * sin(_time * 1.5)
-				pos2d += strafe * speed * 0.65 * delta
+				var strafe := Vector2(-dir.y, dir.x) * sin(_time * 1.7)
+				pos2d += strafe * speed * 0.75 * delta
 			_shoot_timer -= delta * aggro_mult
 			if _shoot_timer <= 0.0:
 				_shoot_timer = _shoot_cd
-				_begin_telegraph(0.36, "parryable", dir)
+				_attack_cycle += 1
+				_begin_telegraph(0.36, "parryable", dir, arena)
 		"hazard_caster":
 			if dist > _preferred_dist:
 				pos2d += dir * speed * delta
 			_shoot_timer -= delta * aggro_mult
 			if _shoot_timer <= 0.0:
 				_shoot_timer = _shoot_cd
-				_begin_telegraph(0.44, "unblockable", dir)
+				_begin_telegraph(0.42, "unblockable", dir, arena)
 		"elite_reaper":
-			if dist <= 155.0 and _melee_cd <= 0.0:
-				_begin_telegraph(0.46, "parryable", dir)
-				_melee_cd = 1.9
+			if dist <= 168.0 and _melee_cd <= 0.0:
+				_attack_cycle += 1
+				var red_cleave: bool = (_attack_cycle % 2 == 0)
+				_begin_telegraph(0.50 if red_cleave else 0.42, "unblockable" if red_cleave else "parryable", dir, arena)
+				_melee_cd = 1.55
 			else:
 				pos2d += dir * speed * aggro_mult * delta
 				_shoot_timer -= delta * aggro_mult
 				if _shoot_timer <= 0.0:
 					_shoot_timer = _shoot_cd
-					_begin_telegraph(0.48, "unblockable", dir)
+					_begin_telegraph(0.46, "unblockable", dir, arena)
 		"boss":
 			_step_boss(delta, player_pos, dir, dist, arena)
 
 	if _knockback.length() > 1.0:
 		pos2d += _knockback * delta
-		_knockback = _knockback.lerp(Vector2.ZERO, minf(delta * 10.0, 1.0))
+		_knockback = _knockback.lerp(Vector2.ZERO, minf(delta * 7.8, 1.0))
 
 	_clamp_and_sync_visuals(delta, dir, arena)
 	return true
 
 
-func _begin_telegraph(dur: float, kind: String, dir: Vector2) -> void:
+func _begin_telegraph(dur: float, kind: String, dir: Vector2, arena: Node = null) -> void:
 	telegraph_duration = dur
 	telegraph_timer = dur
 	telegraph_kind = kind
 	lunge_dir = dir.normalized()
+	if arena != null and arena.get("vfx") != null:
+		var is_red: bool = (kind == "unblockable")
+		var warn_col: Color = GameData.COLOR_ABYSS_CRIMSON if is_red else GameData.COLOR_GOLD
+		arena.get("vfx").spawn_ring(pos2d, radius * 0.6, radius * 2.5, warn_col, 0.24, 3.2)
+		if is_red and (ai_type == "chaser" or ai_type == "elite_reaper"):
+			arena.get("vfx").spawn_text(pos2d + Vector2(0, -30), "危! 闪避", GameData.COLOR_ABYSS_CRIMSON, true)
+			AudioSfx.play("warn_unblock", 0.08, -2.0)
+		elif not is_red and (ai_type == "chaser" or ai_type == "elite_reaper"):
+			AudioSfx.play("warn_parry", 0.10, -4.0)
 
 
 func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node) -> void:
@@ -535,28 +552,37 @@ func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node)
 	telegraph_kind = ""
 	match ai_type:
 		"chaser":
-			lunge_timer = 0.22
+			lunge_timer = 0.24
 			lunge_hit_done = false
+			lunge_parryable = (kind != "unblockable")
 			lunge_dir = dir.normalized()
 		"shooter":
 			AudioSfx.play("enemy_shoot", 0.12, 0.0)
-			for i in range(-1, 2):
-				var shot_d: Vector2 = dir.rotated(float(i) * 0.22)
-				arena.call("spawn_projectile", pos2d, shot_d, 275.0, 12.0, Color(1.0, 0.36, 0.12, 1.0), false, 7.2, 0, 3.8, false, 0.0)
+			if _attack_cycle % 2 == 0:
+				# High-velocity twin sniper bolts (great parry targets!)
+				for i in [-1, 1]:
+					var shot_d: Vector2 = dir.rotated(float(i) * 0.09)
+					arena.call("spawn_projectile", pos2d, shot_d, 345.0, 15.0, Color(1.0, 0.22, 0.36, 1.0), false, 7.2, 0, 3.6, false, 0.0)
+			else:
+				for i in range(-1, 2):
+					var shot_d: Vector2 = dir.rotated(float(i) * 0.21)
+					arena.call("spawn_projectile", pos2d, shot_d, 305.0, 14.0, Color(1.0, 0.42, 0.12, 1.0), false, 7.2, 0, 3.8, false, 0.0)
 		"hazard_caster":
-			var lead_pos: Vector2 = player_pos + Vector2(randf_range(-34.0, 34.0), randf_range(-34.0, 34.0))
-			arena.call("spawn_hazard_zone", lead_pos, 78.0, 18.0, 0.95, GameData.COLOR_ABYSS_PURPLE)
+			var lead_pos: Vector2 = player_pos + Vector2(randf_range(-28.0, 28.0), randf_range(-28.0, 28.0))
+			arena.call("spawn_hazard_zone", lead_pos, 84.0, 22.0, 0.86, GameData.COLOR_ABYSS_PURPLE)
 		"elite_reaper":
-			if kind == "parryable":
-				lunge_timer = 0.26
+			if kind == "parryable" or pos2d.distance_to(player_pos) <= 195.0:
+				lunge_timer = 0.28
 				lunge_hit_done = false
+				lunge_parryable = (kind == "parryable")
 				lunge_dir = dir.normalized()
 			else:
 				AudioSfx.play("enemy_shoot", 0.10, 2.0)
 				var ring_count: int = 10
 				for i in range(ring_count):
 					var ang: float = _time + float(i) * (TAU / float(ring_count))
-					arena.call("spawn_projectile", pos2d, Vector2.from_angle(ang), 265.0, 14.0, GameData.COLOR_ABYSS_CRIMSON, false, 7.6, 0, 4.0, false, 0.0)
+					arena.call("spawn_projectile", pos2d, Vector2.from_angle(ang), 285.0, 16.0, GameData.COLOR_ABYSS_CRIMSON, false, 7.6, 0, 4.0, false, 0.0)
+				arena.call("spawn_hazard_zone", player_pos, 78.0, 20.0, 0.90, GameData.COLOR_ABYSS_CRIMSON)
 
 
 func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:

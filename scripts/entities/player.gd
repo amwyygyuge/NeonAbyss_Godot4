@@ -66,6 +66,26 @@ var invuln_bonus: float = 0.0
 var pulse_extra_proj: int = 0
 var pulse_pierce: int = 0
 
+# Action Archetype Upgrade Stats (Parry / Iai / Gun-Blade / Dodge / Execution / Overdrive)
+var parry_window_bonus: float = 0.0
+var parry_lightning_level: int = 0
+var parry_split_count: int = 0
+var sidearm_dmg_mult: float = 1.0
+var quickdraw_crit_bonus: float = 0.0
+var _quickdraw_timer: float = 0.0
+var iai_speed_mult: float = 1.0
+var iai_extra_waves: int = 0
+var stagger_bonus_mult: float = 1.0
+var slowmo_bonus: float = 0.0
+var ammo_cost_mult: float = 1.0
+var melee_ammo_bonus: float = 0.0
+var staggered_dmg_bonus: float = 0.0
+var exec_heal_bonus: float = 0.0
+var exec_heal_cd_reduction: float = 0.0
+var _exec_heal_cd_timer: float = 0.0
+var overdrive_gain_mult: float = 1.0
+var overdrive_ext_bonus: float = 0.0
+
 var weapon_levels: Dictionary = {
 	"pulse_rifle": 1,
 	"arc_drone": 0,
@@ -454,6 +474,24 @@ func reset_for_run() -> void:
 	invuln_bonus = 0.0
 	pulse_extra_proj = 0
 	pulse_pierce = 0
+	parry_window_bonus = 0.0
+	parry_lightning_level = 0
+	parry_split_count = 0
+	sidearm_dmg_mult = 1.0
+	quickdraw_crit_bonus = 0.0
+	_quickdraw_timer = 0.0
+	iai_speed_mult = 1.0
+	iai_extra_waves = 0
+	stagger_bonus_mult = 1.0
+	slowmo_bonus = 0.0
+	ammo_cost_mult = 1.0
+	melee_ammo_bonus = 0.0
+	staggered_dmg_bonus = 0.0
+	exec_heal_bonus = 0.0
+	exec_heal_cd_reduction = 0.0
+	_exec_heal_cd_timer = 0.0
+	overdrive_gain_mult = 1.0
+	overdrive_ext_bonus = 0.0
 	dash_cooldown = 0.95
 	_dash_cd_timer = 0.0
 	_dash_timer = 0.0
@@ -540,6 +578,7 @@ func equip_primary_by_index(idx: int, arena: Node = null) -> void:
 		return
 	_primary_index = idx
 	active_primary_id = order[idx]
+	trigger_quickdraw_buff()
 	if weapon_mount != null:
 		weapon_mount.equip_sidearm(active_primary_id)
 	var cfg: Dictionary = GameData.PRIMARY_WEAPONS[active_primary_id]
@@ -603,57 +642,64 @@ func get_san_state_label() -> String:
 	if san >= 60.0:
 		return "清醒 STABLE"
 	elif san >= 30.0:
-		return "异化 FRACTURED (+20%伤/暴)"
+		return "异化 FRACTURED (+12%伤/暴)"
 	else:
-		return "狂暴 FRENZY (+50%伤/+45%暴)"
+		return "狂暴 FRENZY (+28%伤/+22%暴)"
 
 
 func get_effective_damage_mult() -> float:
 	var bonus: float = style_dmg_bonus
 	if san < 30.0:
-		bonus += 0.50 + madness_power
+		bonus += 0.28 + madness_power
 	elif san < 60.0:
-		bonus += 0.20 + madness_power * 0.45
+		bonus += 0.12 + madness_power * 0.45
 	if is_overdrive():
-		bonus += 0.45
+		bonus += 0.28
 	return damage_mult * (1.0 + bonus)
 
 
 func get_effective_attack_speed() -> float:
 	var m: float = fire_rate_mult * (1.0 + style_speed_bonus * 0.6)
 	if is_overdrive():
-		m *= 1.35
+		m *= 1.28
 	return m
 
 
 func get_effective_stagger_mult() -> float:
-	var m: float = 1.0 + style_stagger_bonus
+	var m: float = stagger_bonus_mult * (1.0 + style_stagger_bonus)
 	if is_overdrive():
-		m *= 1.35
+		m *= 1.28
 	return m
 
 
 func get_effective_crit_chance() -> float:
 	var bonus: float = style_crit_bonus
 	if san < 30.0:
-		bonus += 0.45
+		bonus += 0.22
 	elif san < 60.0:
-		bonus += 0.20
+		bonus += 0.10
 	if is_overdrive():
-		bonus += 0.25
-	return clampf(crit_chance + bonus, 0.0, 0.96)
+		bonus += 0.16
+	if _quickdraw_timer > 0.0:
+		bonus += quickdraw_crit_bonus
+	return clampf(crit_chance + bonus, 0.0, 0.92)
+
+
+func trigger_quickdraw_buff() -> void:
+	if quickdraw_crit_bonus > 0.0:
+		_quickdraw_timer = 1.50
 
 
 func get_effective_speed() -> float:
 	var mult: float = 1.0 + style_speed_bonus
 	if san < 30.0:
-		mult *= 1.12
+		mult *= 1.10
 	if is_overdrive():
-		mult *= 1.22
+		mult *= 1.18
 	if _is_guarding:
-		mult *= 0.48
+		mult *= 0.45
 	elif _iai_charging:
-		mult *= 0.36
+		mult *= 0.34
 	return move_speed * mult
 
 
@@ -675,13 +721,13 @@ func add_guard_energy(val: float) -> void:
 func add_overdrive(val: float) -> void:
 	if is_overdrive():
 		return
-	var mult: float = 1.45 if style_dmg_bonus >= 0.35 else 1.0
+	var mult: float = (1.35 if style_dmg_bonus >= 0.20 else 1.0) * overdrive_gain_mult
 	overdrive_meter = clampf(overdrive_meter + val * mult, 0.0, 100.0)
 
 
 func extend_overdrive(sec: float) -> void:
 	if is_overdrive():
-		overdrive_timer = minf(overdrive_timer + sec, 10.0)
+		overdrive_timer = minf(overdrive_timer + sec + overdrive_ext_bonus, 9.5)
 
 
 func add_wave_charge(cnt: int = 1) -> void:
@@ -773,7 +819,7 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 
 	# 3. Direct Hit!
 	hp = maxf(hp - amount, 0.0)
-	invuln_timer = 0.65 + invuln_bonus
+	invuln_timer = 0.50 + invuln_bonus
 	_hit_flash = 0.22
 	_hit_anim_timer = 0.24
 	_brace_timer = 0.0
@@ -855,6 +901,38 @@ func apply_upgrade(upg: Dictionary) -> void:
 		graze_retaliate_level += int(eff["graze_retaliate"])
 	if eff.has("invuln_add"):
 		invuln_bonus += float(eff["invuln_add"])
+	if eff.has("parry_window_add"):
+		parry_window_bonus += float(eff["parry_window_add"])
+	if eff.has("parry_lightning"):
+		parry_lightning_level += int(eff["parry_lightning"])
+	if eff.has("parry_split"):
+		parry_split_count += int(eff["parry_split"])
+	if eff.has("sidearm_dmg_mult"):
+		sidearm_dmg_mult += float(eff["sidearm_dmg_mult"])
+	if eff.has("quickdraw_crit"):
+		quickdraw_crit_bonus += float(eff["quickdraw_crit"])
+	if eff.has("iai_speed_mult"):
+		iai_speed_mult += float(eff["iai_speed_mult"])
+	if eff.has("iai_extra_waves"):
+		iai_extra_waves += int(eff["iai_extra_waves"])
+	if eff.has("stagger_mult"):
+		stagger_bonus_mult += float(eff["stagger_mult"])
+	if eff.has("slowmo_add"):
+		slowmo_bonus += float(eff["slowmo_add"])
+	if eff.has("ammo_cost_reduction"):
+		ammo_cost_mult = maxf(0.42, ammo_cost_mult * (1.0 - float(eff["ammo_cost_reduction"])))
+	if eff.has("melee_ammo_bonus"):
+		melee_ammo_bonus += float(eff["melee_ammo_bonus"])
+	if eff.has("staggered_dmg_mult"):
+		staggered_dmg_bonus += float(eff["staggered_dmg_mult"])
+	if eff.has("exec_heal_add"):
+		exec_heal_bonus += float(eff["exec_heal_add"])
+	if eff.has("exec_heal_cd_sub"):
+		exec_heal_cd_reduction += float(eff["exec_heal_cd_sub"])
+	if eff.has("overdrive_gain_mult"):
+		overdrive_gain_mult += float(eff["overdrive_gain_mult"])
+	if eff.has("overdrive_ext_add"):
+		overdrive_ext_bonus += float(eff["overdrive_ext_add"])
 	if eff.has("weapon_upgrade"):
 		var wid: String = str(eff["weapon_upgrade"])
 		weapon_levels[wid] = int(weapon_levels.get(wid, 0)) + 1
@@ -939,6 +1017,8 @@ func step_player(delta: float, arena: Node) -> void:
 	if _parry_cooldown_timer > 0.0: _parry_cooldown_timer -= delta
 	if _guard_break_timer > 0.0: _guard_break_timer -= delta
 	if _exec_anim_timer > 0.0: _exec_anim_timer -= delta
+	if _quickdraw_timer > 0.0: _quickdraw_timer -= delta
+	if _exec_heal_cd_timer > 0.0: _exec_heal_cd_timer -= delta
 	if _chain_exec_timer > 0.0:
 		_chain_exec_timer -= delta
 		if _chain_exec_timer <= 0.0:
@@ -950,10 +1030,10 @@ func step_player(delta: float, arena: Node) -> void:
 		if overdrive_timer <= 0.0:
 			san_changed.emit(san, max_san, get_san_state_label())
 
-	# Passive sidearm ammo & guard energy recovery
-	add_sidearm_ammo(delta * (14.0 if is_overdrive() else 7.5))
+	# Passive sidearm ammo & guard energy recovery (lean passive regen -> earn resources in combat!)
+	add_sidearm_ammo(delta * (11.0 if is_overdrive() else 4.5))
 	if not _is_guarding and _parry_window_timer <= 0.0:
-		add_guard_energy(delta * (28.0 if _guard_break_timer <= 0.0 else 16.0))
+		add_guard_energy(delta * (20.0 if _guard_break_timer <= 0.0 else 12.0))
 	elif _is_guarding:
 		guard_energy = maxf(0.0, guard_energy - delta * 18.0)
 		if guard_energy <= 0.0:
@@ -1032,10 +1112,12 @@ func step_player(delta: float, arena: Node) -> void:
 		if arena.has_method("check_perfect_dodge_threat"):
 			perfect_dodge = bool(arena.call("check_perfect_dodge_threat", pos2d))
 		if perfect_dodge:
-			_dash_cd_timer = 0.12 # Instant dash refresh!
+			_dash_cd_timer = 0.14 # Crisp dash refresh!
 			_dash_counter_timer = 1.65 # Arms guaranteed crit Dash-Counter!
-			add_sidearm_ammo(24.0)
-			add_overdrive(18.0)
+			add_sidearm_ammo(22.0 + float(graze_retaliate_level) * 8.0)
+			add_overdrive(16.0 + float(graze_retaliate_level) * 4.0)
+			if graze_retaliate_level > 0 and arena.has_method("fire_graze_retaliation"):
+				arena.call("fire_graze_retaliation", pos2d, graze_retaliate_level)
 			if arena.has_method("on_player_perfect_dodge"):
 				arena.call("on_player_perfect_dodge", pos2d, _dash_dir)
 		else:
@@ -1044,24 +1126,27 @@ func step_player(delta: float, arena: Node) -> void:
 		if dash_nova_level > 0 and arena.has_method("fire_dash_nova"):
 			arena.call("fire_dash_nova", pos2d, dash_nova_level)
 
-	# 6. [L] NEURAL GUARD & SEKIIRO-STYLE PERFECT PARRY
+	# 6. [L] NEURAL GUARD & HARDCORE SEKIIRO-STYLE PERFECT PARRY
 	var guard_held: bool = Input.is_action_pressed("guard")
 	if Input.is_action_just_pressed("guard") and _dash_timer <= 0.0 and _exec_anim_timer <= 0.0:
-		if _parry_cooldown_timer <= 0.0 and _guard_break_timer <= 0.0 and guard_energy >= 10.0:
-			_parry_window_timer = 0.22
-			_parry_cooldown_timer = 0.34
+		if _parry_cooldown_timer <= 0.0 and _guard_break_timer <= 0.0 and guard_energy >= 12.0:
+			# Hardcore Risk-Reward: 0.18s tight window, costs 12 guard energy & 0.62s whiff cooldown;
+			# Successful parry instantly refunds energy & resets cooldown!
+			guard_energy = maxf(0.0, guard_energy - 12.0)
+			_parry_window_timer = 0.18 + parry_window_bonus
+			_parry_cooldown_timer = 0.62
 			_iai_charging = false
 			_j_hold_time = 0.0
 			if weapon_mount != null:
 				weapon_mount.cancel_charge()
-			_brace_timer = maxf(_brace_timer, 0.24)
+			_brace_timer = maxf(_brace_timer, 0.22)
 			AudioSfx.play("guard_block", 0.12, -5.0)
 			if arena.get("vfx") != null:
-				arena.get("vfx").spawn_ring(pos2d, 12.0, 74.0, GameData.COLOR_GOLD, 0.18, 3.0)
+				arena.get("vfx").spawn_ring(pos2d, 12.0, 66.0, GameData.COLOR_GOLD, 0.16, 2.8)
 
-	# Active parry sweep during the 0.22s window (actively deflects incoming bullets, lunges & bombers!)
+	# Active parry sweep during the tight window (actively deflects incoming bullets, lunges & bombers!)
 	if _parry_window_timer > 0.0 and arena.has_method("sweep_active_parry"):
-		var parried_cnt: int = int(arena.call("sweep_active_parry", pos2d, aim_dir, 96.0))
+		var parried_cnt: int = int(arena.call("sweep_active_parry", pos2d, aim_dir, 90.0))
 		if parried_cnt > 0:
 			on_parry_success()
 
@@ -1088,18 +1173,19 @@ func step_player(delta: float, arena: Node) -> void:
 				_dash_counter_timer = 0.0
 			weapon_mount.trigger_katana_combo(_combo_step, false, use_counter, is_overdrive(), aim_dir, self, arena)
 
-		# Hold J charges Iai Breaker (activates after holding >= 0.22s, releases on let-go or full charge!)
+		# Hold J charges Iai Breaker (scales with iai_speed_mult from Iai Afterimage Protocol!)
+		var iai_charge_need: float = 0.48 / maxf(iai_speed_mult, 0.5)
 		if j_held:
 			_j_hold_time += delta
 			if _j_hold_time >= 0.22:
 				_iai_charging = true
-				var ratio: float = clampf((_j_hold_time - 0.24) / 0.48, 0.0, 1.0)
+				var ratio: float = clampf((_j_hold_time - 0.24) / iai_charge_need, 0.0, 1.0)
 				if weapon_mount != null:
 					weapon_mount.set_iai_charge_ratio(ratio)
 				if ratio >= 1.0:
 					_release_iai_breaker(arena)
 		elif j_just_released and _iai_charging:
-			if _j_hold_time >= 0.48:
+			if _j_hold_time >= 0.24 + iai_charge_need * 0.72:
 				_release_iai_breaker(arena)
 			else:
 				_iai_charging = false
@@ -1298,24 +1384,31 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 	pos2d = dest
 	position = Arena3DStage.to_world(pos2d, 0.0)
 
-	invuln_timer = maxf(invuln_timer, 0.42)
+	invuln_timer = maxf(invuln_timer, 0.34)
 	_exec_anim_timer = 0.14
 	_slash_anim_timer = 0.24
 	_iai_charging = false
 	_j_hold_time = 0.0
 	_is_guarding = false
 	_exec_chain_count += 1
-	_chain_exec_timer = 0.95
+	_chain_exec_timer = 0.90
 	_apply_anim_state(AnimState.SLASH, true)
 
-	# Huge resource fountain reward!
+	# Balanced Resource Fountain: Ammo/Guard/Overdrive always refresh, HP heal obeys 6.5s cooldown!
 	var is_boss_target: bool = bool(target.get("is_boss"))
-	heal(14.0 if is_boss_target else 8.0)
-	add_sidearm_ammo(48.0)
-	add_guard_energy(40.0)
-	add_overdrive(24.0)
-	extend_overdrive(1.0)
-	modify_san(6.0)
+	if is_boss_target:
+		heal(10.0 + exec_heal_bonus)
+	elif _exec_heal_cd_timer <= 0.0:
+		var heal_amt: float = 5.0 + exec_heal_bonus
+		heal(heal_amt)
+		_exec_heal_cd_timer = maxf(1.8, 6.5 - exec_heal_cd_reduction)
+		if arena.get("vfx") != null:
+			arena.get("vfx").spawn_text(pos2d + Vector2(0, -18), "+%d HP" % int(round(heal_amt)), Color(0.28, 1.0, 0.56, 1.0), false)
+	add_sidearm_ammo(42.0)
+	add_guard_energy(34.0)
+	add_overdrive(20.0)
+	extend_overdrive(0.85)
+	modify_san(4.0)
 	_dash_cd_timer = 0.0
 
 	if arena.has_method("resolve_flash_execution"):

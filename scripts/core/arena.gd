@@ -322,16 +322,19 @@ func _step_director(delta: float) -> void:
 		_current_wave_idx = w_idx
 		if w_idx > 1:
 			AudioSfx.play_ui("wave_banner", 0.03, 0.0)
+			# Spawn an immediate signature vanguard enemy so each sector shift feels tense!
+			var vanguard_id: String = "tentacle_host" if w_idx == 2 else "abyss_reaper"
+			_spawn_enemy(vanguard_id, _pick_spawn_position(), 1.0 + elapsed * 0.0032)
 		banner_requested.emit(str(wave["title"]), GameData.COLOR_CYBER_CYAN)
 
 	_spawn_timer -= delta
-	var max_allowed: int = 12 if _boss_triggered else int(wave["max_enemies"])
-	var interval: float = 2.4 if _boss_triggered else float(wave["spawn_interval"])
+	var max_allowed: int = 7 if _boss_triggered else int(wave["max_enemies"])
+	var interval: float = 3.2 if _boss_triggered else float(wave["spawn_interval"])
 	if _spawn_timer <= 0.0 and _enemies.size() < max_allowed:
 		_spawn_timer = interval
 		var eid: String = GameData.pick_weighted_enemy(wave["weights"])
 		var spawn_pos: Vector2 = _pick_spawn_position()
-		var diff_scale: float = 1.0 + elapsed * 0.0042
+		var diff_scale: float = 1.0 + elapsed * 0.0032
 		_spawn_enemy(eid, spawn_pos, diff_scale)
 
 
@@ -505,7 +508,7 @@ func check_perfect_dodge_threat(p_pos: Vector2) -> bool:
 
 
 func on_player_perfect_dodge(pos: Vector2, dir: Vector2) -> void:
-	_slowmo_timer = maxf(_slowmo_timer, 0.40)
+	_slowmo_timer = maxf(_slowmo_timer, 0.40 + player.slowmo_bonus)
 	add_shake(4.5)
 	add_zoom_punch(0.036)
 	impact_flash_requested.emit(0.55)
@@ -567,7 +570,31 @@ func _reflect_projectile_by_parry(pr: Projectile, p_pos: Vector2) -> void:
 	var reflect_dir: Vector2 = -pr.velocity.normalized()
 	if target != null and is_instance_valid(target):
 		reflect_dir = (target.get("pos2d") - pr.pos2d).normalized()
-	pr.reflect_by_parry(reflect_dir, 95.0 * player.get_effective_damage_mult())
+	var reflect_dmg: float = 95.0 * player.get_effective_damage_mult()
+	pr.reflect_by_parry(reflect_dir, reflect_dmg)
+	# Phase Prism Upgrade: split reflected projectile into bonus homing crit bolts!
+	if player.parry_split_count > 0:
+		for si in range(player.parry_split_count):
+			var spread_ang: float = (float(si) - float(player.parry_split_count - 1) * 0.5) * 0.34
+			if absf(spread_ang) < 0.05:
+				spread_ang = 0.22 if (si % 2 == 0) else -0.22
+			spawn_projectile(
+				pr.pos2d,
+				reflect_dir.rotated(spread_ang),
+				780.0,
+				reflect_dmg * 0.62,
+				GameData.COLOR_GOLD,
+				true,
+				8.0,
+				1,
+				2.0,
+				true,
+				9.5,
+				44.0,
+				true
+			)
+	if player.parry_lightning_level > 0:
+		_trigger_parry_lightning(p_pos, player.parry_lightning_level)
 
 	vfx.spawn_vertical_ring(pr.pos2d, reflect_dir, 10.0, 62.0, GameData.COLOR_GOLD, 0.20)
 	vfx.spawn_cross_cut(pr.pos2d, reflect_dir.angle() + 0.65, GameData.COLOR_GOLD, 96.0, 0.14)
@@ -603,6 +630,8 @@ func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> 
 	vfx.spawn_directional_sparks(clash_pos, dir_out, GameData.COLOR_GOLD, 22, 0.9, 240.0, 580.0)
 	vfx.spawn_text(p_pos + Vector2(0, -38), "PERFECT PARRY!!", GameData.COLOR_GOLD, true)
 	add_style_points("parry_melee", 30.0)
+	if player.parry_lightning_level > 0:
+		_trigger_parry_lightning(p_pos, player.parry_lightning_level)
 
 	if attacker != null and is_instance_valid(attacker) and attacker is EnemyActor:
 		var e := attacker as EnemyActor
@@ -610,12 +639,33 @@ func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> 
 			_launch_bomber_into_pack(e, (e.pos2d - p_pos).normalized())
 		else:
 			if e.is_boss:
-				_apply_damage_to_enemy(e, 140.0 * player.get_effective_damage_mult(), dir_out, true, GameData.COLOR_GOLD, 160.0)
+				_apply_damage_to_enemy(e, 140.0 * player.get_effective_damage_mult(), dir_out, true, GameData.COLOR_GOLD, 120.0)
 			else:
-				e.force_stagger(4.0)
+				e.force_stagger(3.6)
 				AudioSfx.play("stagger_break", 0.05, 0.0)
-				_apply_damage_to_enemy(e, 45.0 * player.get_effective_damage_mult(), dir_out * 2.2, true, GameData.COLOR_GOLD, 0.0)
+				_apply_damage_to_enemy(e, 42.0 * player.get_effective_damage_mult(), dir_out * 2.2, true, GameData.COLOR_GOLD, 0.0)
 				vfx.spawn_text(e.pos2d + Vector2(0, -32), "破防! [U]斩杀", GameData.COLOR_GOLD, true)
+
+
+func _trigger_parry_lightning(origin: Vector2, lv: int) -> void:
+	var max_targets: int = 2 + lv
+	var arc_dmg: float = (36.0 + float(lv - 1) * 18.0) * player.get_effective_damage_mult()
+	var arc_stagger: float = 28.0 + float(lv - 1) * 10.0
+	var struck: int = 0
+	var prev_pt: Vector2 = origin
+	for i in range(_enemies.size() - 1, -1, -1):
+		if struck >= max_targets:
+			break
+		var e: EnemyActor = _enemies[i]
+		if not is_instance_valid(e) or e.is_launched_bomb:
+			continue
+		if e.pos2d.distance_to(origin) <= 340.0:
+			var target_pos: Vector2 = e.pos2d
+			vfx.spawn_arc_lightning(prev_pt, target_pos, GameData.COLOR_CYBER_CYAN, 6, 16.0, 0.22)
+			vfx.spawn_impact_star(target_pos, GameData.COLOR_CYBER_CYAN, 1.15, 0.08)
+			_apply_damage_to_enemy(e, arc_dmg, (target_pos - prev_pt).normalized(), false, GameData.COLOR_CYBER_CYAN, arc_stagger)
+			prev_pt = target_pos
+			struck += 1
 
 
 func resolve_enemy_melee_attack(attacker: EnemyActor, dmg: float, hit_dir: Vector2, parryable: bool) -> void:
@@ -647,18 +697,20 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 	vfx.spawn_text(target_pos + Vector2(0, -42), label_txt, GameData.COLOR_GOLD if chain_idx >= 2 else exec_col, true)
 	add_style_points("execute_" + str(chain_idx), 32.0 + float(chain_idx) * 8.0)
 
-	# Execute target (instant kill for regular/elite, massive chunk for Boss!)
+	# Execute target (instant kill for regular/elite, heavy chunk for Boss!)
 	if target != null and is_instance_valid(target) and target is EnemyActor:
 		var e := target as EnemyActor
 		if e.is_boss:
 			e.stagger = 0.0
 			e.staggered_timer = 0.0
-			_apply_damage_to_enemy(e, e.max_hp * 0.14, slash_dir, true, GameData.COLOR_GOLD, 0.0)
+			var boss_exec_dmg: float = e.max_hp * 0.11 * (1.0 + player.staggered_dmg_bonus)
+			_apply_damage_to_enemy(e, boss_exec_dmg, slash_dir, true, GameData.COLOR_GOLD, 0.0)
 		else:
 			_on_enemy_killed(e, slash_dir, true)
 
-	# Execution Shockwave: damages & heavily staggers surrounding enemies so player can CHAIN EXECUTE [U]!
-	var wave_r: float = 165.0
+	# Balanced Execution Shockwave (30 stagger): primes weakened enemies for Chain Execute
+	# without auto-staggering full-health packs into an infinite invuln loop!
+	var wave_r: float = 155.0
 	for i in range(_enemies.size() - 1, -1, -1):
 		var other: EnemyActor = _enemies[i]
 		if not is_instance_valid(other) or other == target:
@@ -666,7 +718,7 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 		var d: float = other.pos2d.distance_to(target_pos)
 		if d <= wave_r + other.radius:
 			var push_d: Vector2 = (other.pos2d - target_pos).normalized() if d > 1.0 else slash_dir
-			_apply_damage_to_enemy(other, 26.0 * player.get_effective_damage_mult(), push_d * 1.8, false, exec_col, 62.0)
+			_apply_damage_to_enemy(other, 20.0 * player.get_effective_damage_mult(), push_d * 1.8, false, exec_col, 30.0)
 
 
 func _launch_bomber_into_pack(bomber: EnemyActor, dir: Vector2) -> void:
@@ -747,9 +799,12 @@ func _apply_damage_to_enemy(
 	if not is_instance_valid(e):
 		return
 	var was_staggered: bool = e.is_staggered()
+	var final_amount: float = amount
+	if (was_staggered or e.is_boss) and player.staggered_dmg_bonus > 0.0:
+		final_amount *= (1.0 + player.staggered_dmg_bonus)
 	var shot_dir: Vector2 = kb_dir.normalized() if kb_dir.length_squared() > 0.01 else Vector2.RIGHT
 	var kb_val: float = kb_override if kb_override >= 0.0 else (190.0 if is_crit else 108.0)
-	var died_now: bool = e.take_damage(amount, shot_dir, kb_val, stagger_dmg, hitstun_dur, is_heavy_melee)
+	var died_now: bool = e.take_damage(final_amount, shot_dir, kb_val, stagger_dmg, hitstun_dur, is_heavy_melee)
 
 	vfx.spawn_directional_sparks(e.pos2d, shot_dir, hit_color, 13 if (is_crit or is_heavy_melee) else 7, 0.72, 190.0, 500.0 if (is_crit or is_heavy_melee) else 360.0)
 	vfx.spawn_glow(e.pos2d, GameData.COLOR_GOLD if is_crit else hit_color, 76.0 if is_crit else 48.0, 0.14, 0.68 if is_crit else 0.38)
@@ -775,7 +830,7 @@ func _apply_damage_to_enemy(
 		add_shake(1.4)
 		AudioSfx.play("hit", 0.15, -5.0)
 
-	var dmg_txt: String = str(int(round(amount))) + ("!" if is_crit else "")
+	var dmg_txt: String = str(int(round(final_amount))) + ("!" if is_crit else "")
 	vfx.spawn_text(e.pos2d, dmg_txt, GameData.COLOR_GOLD if is_crit else Color.WHITE, is_crit)
 
 	if e.is_boss:
@@ -988,7 +1043,8 @@ func perform_melee_slash(
 
 	if hits_count > 0:
 		# Melee hits fuel sidearm ammo, overdrive & style rank!
-		player.add_sidearm_ammo(minf(float(hits_count) * 14.0, 32.0))
+		var ammo_per_hit: float = 14.0 + player.melee_ammo_bonus
+		player.add_sidearm_ammo(minf(float(hits_count) * ammo_per_hit, 34.0 + player.melee_ammo_bonus * 2.0))
 		player.add_overdrive(minf(float(hits_count) * 4.5, 12.0))
 		add_style_points("melee_" + slash_kind, (18.0 if slash_kind == "iai" else (14.0 if slash_kind == "heavy" else 8.5)) + float(hits_count - 1) * 3.0)
 		trigger_hitstop(0.048 if slash_kind == "iai" else (0.036 if is_crit else 0.022))
@@ -1083,7 +1139,17 @@ func find_nearest_enemy(from_pos: Vector2, max_range: float) -> Node3D:
 	return best
 
 
-func fire_rail_laser(from_pos: Vector2, dir: Vector2, length: float, width: float, dmg: float, is_crit: bool, stagger_dmg: float = 65.0, launches_bomber: bool = false) -> void:
+func fire_rail_laser(
+	from_pos: Vector2,
+	dir: Vector2,
+	length: float,
+	width: float,
+	dmg: float,
+	is_crit: bool,
+	stagger_dmg: float = 65.0,
+	launches_bomber: bool = false,
+	staggered_boss_mult: float = 1.40
+) -> void:
 	var norm_dir: Vector2 = dir.normalized()
 	var end_pos: Vector2 = from_pos + norm_dir * length
 	var beam_col: Color = GameData.COLOR_GOLD if is_crit else GameData.COLOR_CYBER_CYAN
@@ -1105,11 +1171,14 @@ func fire_rail_laser(from_pos: Vector2, dir: Vector2, length: float, width: floa
 			var perp_d: float = absf(rel.x * norm_dir.y - rel.y * norm_dir.x)
 			if perp_d <= half_w + e.radius:
 				rail_hit_any = true
-				vfx.spawn_impact_star(e.pos2d, beam_col, 1.35, 0.082)
+				var bonus_hit: bool = e.is_staggered() or e.is_boss
+				var shot_dmg: float = dmg * (staggered_boss_mult if bonus_hit else 1.0)
+				var hit_col: Color = GameData.COLOR_GOLD if (is_crit or bonus_hit) else beam_col
+				vfx.spawn_impact_star(e.pos2d, hit_col, 1.55 if bonus_hit else 1.35, 0.088)
 				if launches_bomber and e.ai_type == "bomber":
 					_launch_bomber_into_pack(e, norm_dir)
 				else:
-					_apply_damage_to_enemy(e, dmg, norm_dir, is_crit, beam_col, stagger_dmg)
+					_apply_damage_to_enemy(e, shot_dmg, norm_dir, is_crit or bonus_hit, hit_col, stagger_dmg)
 	if rail_hit_any:
 		trigger_hitstop(0.042 if is_crit else 0.028)
 
