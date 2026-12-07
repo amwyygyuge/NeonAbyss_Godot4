@@ -13,8 +13,16 @@ const BUS_BGM := "BGM"
 const BUS_AMBIENCE := "Ambience"
 const BUS_SFX := "SFX"
 const BUS_UI := "UI"
+const SETTINGS_PATH := "user://audio_settings.cfg"
+
+signal settings_changed()
 
 var muted: bool = false
+var master_volume: float = 1.0
+var bgm_volume: float = 0.90
+var sfx_volume: float = 0.80
+var ambience_volume: float = 0.72
+var _bgm_duck_db: float = 0.0
 
 var _sfx_players: Array[AudioStreamPlayer] = []
 var _sfx_cursor: int = 0
@@ -27,7 +35,7 @@ var _bgm_active_is_a: bool = true
 var _bgm_streams: Dictionary = {}
 var _current_bgm_key: String = ""
 var _bgm_tween: Tween = null
-var _bgm_base_db: float = -10.5
+var _bgm_base_db: float = -3.6
 
 var _amb_rain_player: AudioStreamPlayer = null
 var _amb_madness_player: AudioStreamPlayer = null
@@ -145,9 +153,101 @@ func _ready() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	_setup_audio_buses()
+	_load_audio_settings()
+	_apply_bus_volumes()
 	_setup_players()
 	_build_fallback_sfx_bank()
 	_load_canvas_audio_assets()
+
+
+func _load_audio_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) == OK:
+		master_volume = clampf(float(cfg.get_value("audio", "master", 1.0)), 0.0, 1.0)
+		bgm_volume = clampf(float(cfg.get_value("audio", "bgm", 0.90)), 0.0, 1.0)
+		sfx_volume = clampf(float(cfg.get_value("audio", "sfx", 0.80)), 0.0, 1.0)
+		ambience_volume = clampf(float(cfg.get_value("audio", "ambience", 0.72)), 0.0, 1.0)
+		muted = bool(cfg.get_value("audio", "muted", false))
+
+
+func _save_audio_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("audio", "master", master_volume)
+	cfg.set_value("audio", "bgm", bgm_volume)
+	cfg.set_value("audio", "sfx", sfx_volume)
+	cfg.set_value("audio", "ambience", ambience_volume)
+	cfg.set_value("audio", "muted", muted)
+	cfg.save(SETTINGS_PATH)
+
+
+func _lin_to_bus_db(v: float) -> float:
+	if v <= 0.001:
+		return -80.0
+	return linear_to_db(clampf(v, 0.001, 1.25))
+
+
+func _apply_bus_volumes() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var m_idx: int = AudioServer.get_bus_index("Master")
+	if m_idx >= 0:
+		AudioServer.set_bus_volume_db(m_idx, _lin_to_bus_db(master_volume))
+		AudioServer.set_bus_mute(m_idx, muted)
+	var b_idx: int = AudioServer.get_bus_index(BUS_BGM)
+	if b_idx >= 0:
+		AudioServer.set_bus_volume_db(b_idx, _lin_to_bus_db(bgm_volume) + _bgm_duck_db)
+		AudioServer.set_bus_mute(b_idx, bgm_volume <= 0.001)
+	var s_idx: int = AudioServer.get_bus_index(BUS_SFX)
+	if s_idx >= 0:
+		AudioServer.set_bus_volume_db(s_idx, _lin_to_bus_db(sfx_volume))
+		AudioServer.set_bus_mute(s_idx, sfx_volume <= 0.001)
+	var u_idx: int = AudioServer.get_bus_index(BUS_UI)
+	if u_idx >= 0:
+		AudioServer.set_bus_volume_db(u_idx, _lin_to_bus_db(sfx_volume))
+		AudioServer.set_bus_mute(u_idx, sfx_volume <= 0.001)
+	var a_idx: int = AudioServer.get_bus_index(BUS_AMBIENCE)
+	if a_idx >= 0:
+		AudioServer.set_bus_volume_db(a_idx, _lin_to_bus_db(ambience_volume))
+		AudioServer.set_bus_mute(a_idx, ambience_volume <= 0.001)
+
+
+func set_master_volume(v: float) -> void:
+	master_volume = clampf(v, 0.0, 1.0)
+	_apply_bus_volumes()
+	_save_audio_settings()
+	settings_changed.emit()
+
+
+func set_bgm_volume(v: float) -> void:
+	bgm_volume = clampf(v, 0.0, 1.0)
+	_apply_bus_volumes()
+	_save_audio_settings()
+	settings_changed.emit()
+
+
+func set_sfx_volume(v: float) -> void:
+	sfx_volume = clampf(v, 0.0, 1.0)
+	_apply_bus_volumes()
+	_save_audio_settings()
+	settings_changed.emit()
+
+
+func set_ambience_volume(v: float) -> void:
+	ambience_volume = clampf(v, 0.0, 1.0)
+	_apply_bus_volumes()
+	_save_audio_settings()
+	settings_changed.emit()
+
+
+func reset_audio_defaults() -> void:
+	master_volume = 1.0
+	bgm_volume = 0.90
+	sfx_volume = 0.80
+	ambience_volume = 0.72
+	muted = false
+	_apply_bus_volumes()
+	_save_audio_settings()
+	settings_changed.emit()
 
 
 func _setup_audio_buses() -> void:
@@ -321,14 +421,14 @@ func start_bgm(track: String = "battle", fade_sec: float = 0.85) -> void:
 		return
 
 	_current_bgm_key = track
-	var target_db: float = -11.5
+	var target_db: float = -3.6
 	match track:
 		"title":
-			target_db = -10.0
+			target_db = -3.2
 		"battle":
-			target_db = -11.2
+			target_db = -3.8
 		"boss":
-			target_db = -9.6
+			target_db = -2.4
 	_bgm_base_db = target_db
 
 	var next_player: AudioStreamPlayer = _get_inactive_bgm_player()
@@ -439,16 +539,18 @@ func set_menu_duck(active: bool) -> void:
 		_duck_tween.kill()
 	_duck_tween = create_tween()
 	_duck_tween.set_parallel(true)
-	var target_bus_db: float = -6.5 if active else 0.0
-	var cur_bus_db: float = AudioServer.get_bus_volume_db(bgm_idx)
+	var target_duck_db: float = -4.2 if active else 0.0
+	var start_duck_db: float = _bgm_duck_db
 	_duck_tween.tween_method(
-		func(v: float) -> void: AudioServer.set_bus_volume_db(bgm_idx, v),
-		cur_bus_db,
-		target_bus_db,
+		func(v: float) -> void:
+			_bgm_duck_db = v
+			_apply_bus_volumes(),
+		start_duck_db,
+		target_duck_db,
 		0.28
 	)
 	if _bgm_lpf != null:
-		var target_hz: float = 980.0 if active else 20000.0
+		var target_hz: float = 1400.0 if active else 20000.0
 		_duck_tween.tween_property(_bgm_lpf, "cutoff_hz", target_hz, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
@@ -486,9 +588,9 @@ func stop_charge_loop() -> void:
 
 func toggle_mute() -> bool:
 	muted = not muted
-	var bus_idx: int = AudioServer.get_bus_index("Master")
-	if bus_idx >= 0:
-		AudioServer.set_bus_mute(bus_idx, muted)
+	_apply_bus_volumes()
+	_save_audio_settings()
+	settings_changed.emit()
 	return muted
 
 

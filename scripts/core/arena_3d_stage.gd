@@ -143,29 +143,6 @@ func _setup_lighting() -> void:
 	rim.rotation_degrees = Vector3(-34.0, -144.0, 0.0)
 	add_child(rim)
 
-	# Broad area-light neon bounce strips casting natural elongated rain-wet cyan & magenta reflections across puddles!
-	var wet_cyan := OmniLight3D.new()
-	wet_cyan.position = Vector3(4.5, 4.8, -5.2)
-	wet_cyan.light_color = Color(0.08, 0.90, 1.0, 1.0)
-	wet_cyan.light_energy = 2.6
-	wet_cyan.light_size = 2.4
-	wet_cyan.omni_range = 17.0
-	wet_cyan.omni_attenuation = 1.15
-	wet_cyan.light_volumetric_fog_energy = 0.35
-	wet_cyan.shadow_enabled = false
-	add_child(wet_cyan)
-
-	var wet_mag := OmniLight3D.new()
-	wet_mag.position = Vector3(-5.2, 4.6, -4.6)
-	wet_mag.light_color = Color(1.0, 0.18, 0.62, 1.0)
-	wet_mag.light_energy = 2.4
-	wet_mag.light_size = 2.4
-	wet_mag.omni_range = 17.0
-	wet_mag.omni_attenuation = 1.15
-	wet_mag.light_volumetric_fog_energy = 0.35
-	wet_mag.shadow_enabled = false
-	add_child(wet_mag)
-
 
 func _load_tex(path: String) -> Texture2D:
 	if ResourceLoader.exists(path):
@@ -203,19 +180,19 @@ func _build_floor_and_decals() -> void:
 	var floor_w: float = half.x * 2.0 + 4.0
 	var floor_d: float = half.y * 2.0 + 4.0
 
-	# Rain-drenched midnight wet tiles: seamless wrap + low puddle roughness + Clearcoat rain film!
+	# Rain-drenched midnight wet tiles: seamless wrap + organic puddles + natural Clearcoat rain sheen!
 	var floor_mat := _make_pbr_mat(
 		"res://assets/textures/floor_pbr",
 		Vector3(floor_w * 0.45, floor_d * 0.45, 1.0),
 		Color(0.46, 0.55, 0.66, 1.0),
-		0.78,
+		0.76,
 		0.34,
-		0.28
+		0.22
 	)
-	floor_mat.metallic_specular = 0.85
+	floor_mat.metallic_specular = 0.60
 	floor_mat.clearcoat_enabled = true
-	floor_mat.clearcoat = 0.88
-	floor_mat.clearcoat_roughness = 0.10
+	floor_mat.clearcoat = 0.56
+	floor_mat.clearcoat_roughness = 0.24
 
 	var floor_mi := MeshInstance3D.new()
 	floor_mi.name = "ArenaFloor"

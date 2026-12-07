@@ -14,6 +14,8 @@ var _injury_smooth: float = 0.0
 var _shader_time: float = 0.0
 var _pending_levelups: int = 0
 var _current_choices: Array[Dictionary] = []
+var _levelup_lock_timer: float = 0.0
+var _upgrade_focus_idx: int = 1
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -74,6 +76,7 @@ func _connect_signals() -> void:
 		arena.force_spawn_boss()
 	)
 	hud.upgrade_chosen.connect(_on_upgrade_chosen)
+	hud.upgrade_focus_changed.connect(func(idx: int) -> void: _upgrade_focus_idx = idx)
 	hud.weapon_slot_clicked.connect(func(slot_idx: int) -> void:
 		if state == GameState.PLAYING:
 			arena.player.equip_primary_by_index(slot_idx, arena)
@@ -103,12 +106,16 @@ func _process(delta: float) -> void:
 	_shader_time += delta
 	_hit_flash = maxf(0.0, _hit_flash - delta * 2.6)
 	_impact_flash = maxf(0.0, _impact_flash - delta * 15.0)
+	if state == GameState.LEVEL_UP and _levelup_lock_timer > 0.0:
+		_levelup_lock_timer = maxf(0.0, _levelup_lock_timer - delta)
+		if hud != null and hud.has_method("set_upgrade_lock_progress"):
+			hud.set_upgrade_lock_progress(1.0 - (_levelup_lock_timer / 0.45), _upgrade_focus_idx)
 	var target_injury: float = 0.0
 	if state != GameState.TITLE and arena != null and arena.player != null:
 		var hp_ratio: float = clampf(arena.player.hp / maxf(arena.player.max_hp, 1.0), 0.0, 1.0)
-		# Starts subtly below 75% HP, ramps aggressively toward 1.0 below 15% HP
-		target_injury = clampf((0.75 - hp_ratio) / 0.60, 0.0, 1.0)
-	_injury_smooth = lerpf(_injury_smooth, target_injury, minf(delta * 5.2, 1.0))
+		# Starts subtly below 65% HP, ramps smoothly toward 1.0 below 15% HP
+		target_injury = clampf((0.65 - hp_ratio) / 0.50, 0.0, 1.0)
+	_injury_smooth = lerpf(_injury_smooth, target_injury, minf(delta * 4.2, 1.0))
 
 	if _shader_mat != null:
 		var madness: float = arena.player.get_madness_ratio() if state != GameState.TITLE else 0.15
@@ -150,12 +157,42 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif key_ev.keycode == KEY_E:
 				arena.player.cycle_primary_weapon(1, arena)
 		elif state == GameState.LEVEL_UP:
-			if (key_ev.keycode == KEY_1 or key_ev.keycode == KEY_J) and _current_choices.size() >= 1:
-				_on_upgrade_chosen(_current_choices[0])
-			elif (key_ev.keycode == KEY_2 or key_ev.keycode == KEY_K) and _current_choices.size() >= 2:
-				_on_upgrade_chosen(_current_choices[1])
-			elif (key_ev.keycode == KEY_3 or key_ev.keycode == KEY_L) and _current_choices.size() >= 3:
-				_on_upgrade_chosen(_current_choices[2])
+			# Anti-misclick lockout (0.45s) + NO J/K/L combat key binding!
+			if _levelup_lock_timer > 0.0 or _current_choices.is_empty():
+				return
+			var n_c: int = _current_choices.size()
+			if key_ev.keycode == KEY_A or key_ev.keycode == KEY_LEFT:
+				_upgrade_focus_idx = posmod(_upgrade_focus_idx - 1, n_c)
+				AudioSfx.play_ui("ui_hover", 0.04, -1.0)
+				hud.set_upgrade_focus(_upgrade_focus_idx)
+			elif key_ev.keycode == KEY_D or key_ev.keycode == KEY_RIGHT:
+				_upgrade_focus_idx = posmod(_upgrade_focus_idx + 1, n_c)
+				AudioSfx.play_ui("ui_hover", 0.04, -1.0)
+				hud.set_upgrade_focus(_upgrade_focus_idx)
+			elif key_ev.keycode == KEY_1 and n_c >= 1:
+				if _upgrade_focus_idx == 0:
+					_on_upgrade_chosen(_current_choices[0])
+				else:
+					_upgrade_focus_idx = 0
+					AudioSfx.play_ui("ui_hover", 0.04, -1.0)
+					hud.set_upgrade_focus(0)
+			elif key_ev.keycode == KEY_2 and n_c >= 2:
+				if _upgrade_focus_idx == 1:
+					_on_upgrade_chosen(_current_choices[1])
+				else:
+					_upgrade_focus_idx = 1
+					AudioSfx.play_ui("ui_hover", 0.04, -1.0)
+					hud.set_upgrade_focus(1)
+			elif key_ev.keycode == KEY_3 and n_c >= 3:
+				if _upgrade_focus_idx == 2:
+					_on_upgrade_chosen(_current_choices[2])
+				else:
+					_upgrade_focus_idx = 2
+					AudioSfx.play_ui("ui_hover", 0.04, -1.0)
+					hud.set_upgrade_focus(2)
+			elif key_ev.keycode == KEY_ENTER or key_ev.keycode == KEY_KP_ENTER or key_ev.keycode == KEY_SPACE:
+				var chosen_i: int = clampi(_upgrade_focus_idx, 0, n_c - 1)
+				_on_upgrade_chosen(_current_choices[chosen_i])
 
 	if event.is_action_pressed("pause_game"):
 		if state == GameState.PLAYING or state == GameState.PAUSED:
@@ -226,12 +263,15 @@ func _open_next_upgrade_modal() -> void:
 	_current_choices.shuffle()
 
 	state = GameState.LEVEL_UP
+	_levelup_lock_timer = 0.45
+	_upgrade_focus_idx = 1 if _current_choices.size() >= 2 else 0
 	get_tree().paused = true
 	AudioSfx.set_menu_duck(true)
 	hud.show_upgrade_choices(_current_choices)
+	hud.set_upgrade_lock_progress(0.0, _upgrade_focus_idx)
 
 func _on_upgrade_chosen(upg: Dictionary) -> void:
-	if state != GameState.LEVEL_UP:
+	if state != GameState.LEVEL_UP or _levelup_lock_timer > 0.0:
 		return
 	var is_cyber: bool = str(upg.get("faction", "cyber")) == "cyber"
 	AudioSfx.play_ui("pick_cyber" if is_cyber else "pick_eldritch", 0.04)

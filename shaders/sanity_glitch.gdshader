@@ -11,12 +11,10 @@ float rand1d(float n) {
 	return fract(sin(n * 91.3458) * 47453.5453);
 }
 
-// Realistic double-beat (lub-dub) heartbeat curve for low-HP pressure
-float heartbeat(float t, float bpm_hz) {
-	float ph = fract(t * bpm_hz);
-	float beat1 = exp(-pow((ph - 0.14) * 14.0, 2.0));
-	float beat2 = exp(-pow((ph - 0.32) * 16.0, 2.0)) * 0.72;
-	return clamp(beat1 + beat2, 0.0, 1.0);
+// Slow, smooth low-frequency breath pulse (calm tension, zero rapid strobing)
+float injury_breath(float t, float hz) {
+	float s = 0.5 - 0.5 * cos(t * hz * 6.2831853);
+	return s * s * (3.0 - 2.0 * s);
 }
 
 void fragment() {
@@ -31,8 +29,8 @@ void fragment() {
 	vec2 sample_uv = clamp(vec2(uv.x + shift_x, uv.y), vec2(0.001), vec2(0.999));
 
 	// Very clean edge chromatic aberration (ramps with madness/hit/critical injury + crisp weapon impact punch!)
-	float crit_injury = max(0.0, injury - 0.45) * 1.8;
-	float ca = (0.00045 + madness * 0.0055 + hit_flash * 0.0075 + crit_injury * 0.0032 + impact_flash * 0.0065) * (0.25 + dist * 1.35);
+	float crit_injury = max(0.0, injury - 0.55) * 1.6;
+	float ca = (0.00045 + madness * 0.0055 + hit_flash * 0.0065 + crit_injury * 0.0020 + impact_flash * 0.0065) * (0.25 + dist * 1.35);
 	float r = texture(screen_texture, clamp(sample_uv + vec2(ca, 0.0), vec2(0.001), vec2(0.999))).r;
 	float g = texture(screen_texture, sample_uv).g;
 	float b = texture(screen_texture, clamp(sample_uv - vec2(ca, 0.0), vec2(0.001), vec2(0.999))).b;
@@ -55,36 +53,36 @@ void fragment() {
 	vec3 vig_tint = mix(vec3(0.02, 0.035, 0.065), vec3(0.38, 0.03, 0.22), pulse * madness);
 	col = mix(col, vig_tint, vig * (0.22 + madness * 0.36));
 
-	// Dynamic Injury Crimson Vignette & Heartbeat Pressure (center stays crystal clear for reading combat!)
+	// Restrained Outer-Rim Injury Crimson Vignette (tight to screen borders + slow calm breath!)
 	if (injury > 0.005) {
-		// Rectangular + radial hybrid edge mask so all 4 screen borders & corners glow ominously red
 		vec2 edge_v = abs(centered) * 2.0;
 		float rect_edge = max(edge_v.x, edge_v.y);
-		float border_mask = max(
-			smoothstep(0.54 - injury * 0.17, 0.94, dist),
-			smoothstep(0.68 - injury * 0.18, 1.02, rect_edge) * 0.88
+		// Hugs only the outermost ~8-14% screen perimeter & corners; 85%+ arena stays untouched
+		float raw_mask = max(
+			smoothstep(0.64 - injury * 0.08, 0.98, dist),
+			smoothstep(0.86 - injury * 0.07, 1.01, rect_edge) * 0.92
 		);
-		float hb_rate = mix(0.85, 1.85, injury);
-		float hb = heartbeat(time_sec, hb_rate);
-		float hb_amp = mix(0.10, 0.42, injury);
+		float border_mask = pow(clamp(raw_mask, 0.0, 1.0), 1.45);
 
-		// Organic angular noise along the red rim so it feels visceral rather than flat UI
-		float ang = atan(centered.y, centered.x);
-		float vein = 0.90 + 0.10 * sin(ang * 9.0 + time_sec * 1.4) * cos(ang * 5.0 - time_sec * 0.9);
-		float red_strength = clamp(border_mask * vein * (injury * 0.62 + injury * hb * hb_amp), 0.0, 0.86);
+		// Slow breathing cadence: 0.42 Hz (2.4s cycle) -> 0.82 Hz (1.2s cycle at critical HP)
+		float breath_hz = mix(0.42, 0.82, injury);
+		float br = injury_breath(time_sec, breath_hz);
+		float br_amp = mix(0.05, 0.20, injury);
 
-		// Slight outer-edge desaturation when critical (<30% HP) heightens tunnel-vision tension
+		float red_strength = clamp(border_mask * (injury * 0.44 + injury * br * br_amp), 0.0, 0.56);
+
+		// Subtle outer-border desaturation only near critical HP
 		float lum_i = dot(col, vec3(0.299, 0.587, 0.114));
-		col = mix(col, vec3(lum_i * 0.85), border_mask * crit_injury * 0.28);
+		col = mix(col, vec3(lum_i * 0.90), border_mask * crit_injury * 0.16);
 
-		vec3 blood_col = mix(vec3(0.68, 0.02, 0.08), vec3(1.0, 0.06, 0.16), hb * 0.65 + injury * 0.35);
+		vec3 blood_col = mix(vec3(0.62, 0.02, 0.07), vec3(0.92, 0.06, 0.14), br * 0.40 + injury * 0.30);
 		col = mix(col, blood_col, red_strength);
 	}
 
-	// Instantaneous damage crimson edge flash (blends seamlessly on top of injury vignette)
+	// Instantaneous damage crimson rim flash (tight outer border, no muddy full-screen wash)
 	vec2 hit_edge_v = abs(centered) * 2.0;
-	float hit_rim = max(smoothstep(0.36, 0.88, dist), smoothstep(0.62, 1.0, max(hit_edge_v.x, hit_edge_v.y)));
-	col = mix(col, vec3(1.0, 0.08, 0.18), hit_flash * (0.14 + hit_rim * 0.64));
+	float hit_rim = max(smoothstep(0.56, 0.96, dist), smoothstep(0.80, 1.0, max(hit_edge_v.x, hit_edge_v.y)));
+	col = mix(col, vec3(0.96, 0.08, 0.16), hit_flash * (0.03 + hit_rim * 0.46));
 
 	COLOR = vec4(col, 1.0);
 }

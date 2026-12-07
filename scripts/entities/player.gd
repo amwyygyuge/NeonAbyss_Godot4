@@ -164,6 +164,7 @@ var _guard_hit_ripple: float = 0.0
 var _guard_facing_ang: float = 0.0
 var _overdrive_ring: MeshInstance3D = null
 var _overdrive_ring_mat: StandardMaterial3D = null
+var _overdrive_ready_announced: bool = false
 var _hero_light: OmniLight3D = null
 var _hero_light_boost: float = 0.0
 var _hero_light_color: Color = Color(0.28, 0.88, 1.0, 1.0)
@@ -525,6 +526,7 @@ func reset_for_run() -> void:
 	_guard_deploy_t = 0.0
 	_guard_hit_ripple = 0.0
 	_guard_facing_ang = 0.0
+	_overdrive_ready_announced = false
 	_recoil_offset = Vector2.ZERO
 	_body_tilt_z = 0.0
 	_hero_light_boost = 0.0
@@ -1312,6 +1314,15 @@ func step_player(delta: float, arena: Node) -> void:
 		var base_col: Color = GameData.COLOR_ABYSS_PURPLE if is_overdrive() else Color(0.28, 0.88, 1.0)
 		_hero_light.light_color = _hero_light_color.lerp(base_col, 0.35)
 		_hero_light.light_energy = (1.1 if is_overdrive() else 0.45) + _hero_light_boost * 0.48
+
+	# On-character one-shot pop alert when Abyss Overdrive hits 100%
+	if overdrive_meter >= 100.0 and not is_overdrive() and not _overdrive_ready_announced:
+		_overdrive_ready_announced = true
+		if arena.get("vfx") != null:
+			arena.get("vfx").spawn_ring(pos2d, 10.0, 96.0, GameData.COLOR_ABYSS_PURPLE, 0.30, 3.8)
+			arena.get("vfx").spawn_text(pos2d + Vector2(0, -44), "⚡ OVERDRIVE READY [O]!", GameData.COLOR_ABYSS_PURPLE, true)
+	elif overdrive_meter < 95.0:
+		_overdrive_ready_announced = false
 
 	# Autonomous orbiting support weapons
 	for i in range(_drone_nodes.size()):

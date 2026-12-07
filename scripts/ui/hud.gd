@@ -13,10 +13,13 @@ signal toggle_aim_pressed()
 signal toggle_mute_pressed()
 signal summon_boss_pressed()
 signal upgrade_chosen(upgrade: Dictionary)
+signal upgrade_focus_changed(idx: int)
 signal weapon_slot_clicked(slot_idx: int)
 
 var _hud_root: Control = null
 var _title_panel: Control = null
+var _audio_modal: Control = null
+var _audio_slider_bindings: Array[Dictionary] = []
 var _upgrade_panel: Control = null
 var _pause_panel: Control = null
 var _result_panel: Control = null
@@ -24,6 +27,7 @@ var _logo_rect: TextureRect = null
 var _logo_phase: float = 0.0
 
 var _hp_bar: ProgressBar = null
+var _hp_fill_grad: Gradient = null
 var _hp_label: Label = null
 var _san_bar: ProgressBar = null
 var _san_label: Label = null
@@ -64,6 +68,13 @@ var _exec_pulse_t: float = 0.0
 var _hostiles_count: int = 0
 
 var _upgrade_cards_box: HBoxContainer = null
+var _upgrade_cards: Array[PanelContainer] = []
+var _upgrade_pick_btns: Array[Button] = []
+var _upgrade_card_accents: Array[Color] = []
+var _upgrade_lock_lbl: Label = null
+var _upgrade_lock_bar: ColorRect = null
+var _upgrade_focus_idx: int = 1
+var _upgrade_locked: bool = false
 var _result_title: Label = null
 var _result_body: Label = null
 
@@ -301,33 +312,33 @@ func _build_ui() -> void:
 	_hud_root.visible = false
 	add_child(_hud_root)
 
-	# Top-Left: Sleek Translucent Tactical Status Cluster (leaves 90% viewport open for 2.5D diorama!)
+	# Top-Left: Hero Portrait, Level/XP, Sidearm Weapons Dock [1-3] & Build Icons
 	var tl_panel := PanelContainer.new()
 	tl_panel.position = Vector2(14, 12)
 	var tl_sb := StyleBoxFlat.new()
 	tl_sb.bg_color = Color(0.025, 0.045, 0.075, 0.68)
-	tl_sb.border_color = Color(0.0, 0.86, 0.96, 0.55)
+	tl_sb.border_color = Color(0.0, 0.86, 0.96, 0.48)
 	tl_sb.border_width_left = 3
 	tl_sb.border_width_top = 1
 	tl_sb.border_width_right = 1
 	tl_sb.border_width_bottom = 1
 	tl_sb.set_corner_radius_all(4)
-	tl_sb.content_margin_left = 10
-	tl_sb.content_margin_right = 12
-	tl_sb.content_margin_top = 8
-	tl_sb.content_margin_bottom = 8
+	tl_sb.content_margin_left = 8
+	tl_sb.content_margin_right = 10
+	tl_sb.content_margin_top = 6
+	tl_sb.content_margin_bottom = 6
 	tl_panel.add_theme_stylebox_override("panel", tl_sb)
 	_hud_root.add_child(tl_panel)
 
 	var tl_main := VBoxContainer.new()
-	tl_main.add_theme_constant_override("separation", 5)
+	tl_main.add_theme_constant_override("separation", 6)
 	tl_panel.add_child(tl_main)
 
 	var tl_top_row := HBoxContainer.new()
-	tl_top_row.add_theme_constant_override("separation", 9)
+	tl_top_row.add_theme_constant_override("separation", 8)
+	tl_top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tl_main.add_child(tl_top_row)
 
-	# Hero compact tactical portrait badge
 	var hero_tex := _safe_load_tex("res://assets/sprites/player.png")
 	if hero_tex != null:
 		var portrait_frame := PanelContainer.new()
@@ -346,73 +357,31 @@ func _build_ui() -> void:
 
 		var p_rect := TextureRect.new()
 		p_rect.texture = hero_tex
-		p_rect.custom_minimum_size = Vector2(48, 48)
+		p_rect.custom_minimum_size = Vector2(36, 36)
 		p_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		p_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		portrait_frame.add_child(p_rect)
 
-	var bars_col := VBoxContainer.new()
-	bars_col.add_theme_constant_override("separation", 3)
-	tl_top_row.add_child(bars_col)
-
-	_hp_label = Label.new()
-	_hp_label.text = "HP  100 / 100"
-	_style_label(_hp_label, 12, Color(0.38, 1.0, 0.65), 2)
-	bars_col.add_child(_hp_label)
-
-	var hp_pack := _make_gradient_bar(Color(0.06, 0.62, 0.34), Color(0.24, 1.0, 0.62), 9.0, 178.0)
-	_hp_bar = hp_pack["bar"]
-	bars_col.add_child(_hp_bar)
-
-	_san_label = Label.new()
-	_san_label.text = "SAN 100 // 清醒"
-	_style_label(_san_label, 11, GameData.COLOR_CYBER_CYAN, 2)
-	bars_col.add_child(_san_label)
-
-	var san_pack := _make_gradient_bar(Color(0.28, 0.14, 0.68), GameData.COLOR_ABYSS_PURPLE, 8.0, 178.0)
-	_san_bar = san_pack["bar"]
-	_san_fill_grad = san_pack["grad"]
-	bars_col.add_child(_san_bar)
+	var lvl_col := VBoxContainer.new()
+	lvl_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	lvl_col.add_theme_constant_override("separation", 3)
+	tl_top_row.add_child(lvl_col)
 
 	_lvl_label = Label.new()
 	_lvl_label.text = "LV.1   EXP 0 / 75"
 	_style_label(_lvl_label, 11, GameData.COLOR_CYBER_CYAN, 2)
-	bars_col.add_child(_lvl_label)
+	lvl_col.add_child(_lvl_label)
 
-	var xp_pack := _make_gradient_bar(Color(0.0, 0.52, 0.85), GameData.COLOR_CYBER_CYAN, 6.0, 178.0)
+	var xp_pack := _make_gradient_bar(Color(0.0, 0.52, 0.85), GameData.COLOR_CYBER_CYAN, 6.0, 218.0)
 	_xp_bar = xp_pack["bar"]
-	bars_col.add_child(_xp_bar)
+	lvl_col.add_child(_xp_bar)
 
-	# Action Combat Resource Bars: Sidearm Ammo [I], Neural Guard [L], Abyss Overdrive [O]
-	var action_bars := VBoxContainer.new()
-	action_bars.add_theme_constant_override("separation", 2)
-	tl_main.add_child(action_bars)
+	# Sidearm Weapons Dock [1-3 / Q·E] neatly positioned in Top-Left
+	_weapon_dock_box = HBoxContainer.new()
+	_weapon_dock_box.add_theme_constant_override("separation", 5)
+	tl_main.add_child(_weapon_dock_box)
 
-	_ammo_label = Label.new()
-	_ammo_label.text = "AMMO [I] 100   ⚡剑气 0/3"
-	_style_label(_ammo_label, 10, Color(1.0, 0.72, 0.28), 2)
-	action_bars.add_child(_ammo_label)
-	var ammo_pack := _make_gradient_bar(Color(0.75, 0.32, 0.08), Color(1.0, 0.78, 0.22), 6.0, 232.0)
-	_ammo_bar = ammo_pack["bar"]
-	action_bars.add_child(_ammo_bar)
-
-	_guard_label = Label.new()
-	_guard_label.text = "GUARD [L] 100%  (受击瞬间按L精准弹反)"
-	_style_label(_guard_label, 10, GameData.COLOR_CYBER_CYAN, 2)
-	action_bars.add_child(_guard_label)
-	var guard_pack := _make_gradient_bar(Color(0.06, 0.45, 0.75), GameData.COLOR_CYBER_CYAN, 6.0, 232.0)
-	_guard_bar = guard_pack["bar"]
-	action_bars.add_child(_guard_bar)
-
-	_overdrive_label = Label.new()
-	_overdrive_label.text = "OVERDRIVE [O] 0%"
-	_style_label(_overdrive_label, 10, GameData.COLOR_ABYSS_PURPLE, 2)
-	action_bars.add_child(_overdrive_label)
-	var od_pack := _make_gradient_bar(Color(0.45, 0.10, 0.78), GameData.COLOR_CYBER_MAGENTA, 7.0, 232.0)
-	_overdrive_bar = od_pack["bar"]
-	action_bars.add_child(_overdrive_bar)
-
-	# Bottom weapon icon slots row inside HUD dashboard
+	# Compact support build icons
 	_weapons_box = HBoxContainer.new()
 	_weapons_box.add_theme_constant_override("separation", 5)
 	tl_main.add_child(_weapons_box)
@@ -643,13 +612,13 @@ func _build_ui() -> void:
 	_style_label(_banner_label, 19, GameData.COLOR_CYBER_CYAN, 3)
 	_banner_panel.add_child(_banner_label)
 
-	# Bottom-Center: [U] Flash-Execute Alert Badge + Sidearm Dock (1-3 / Q·E) + Pure Keyboard Controls Strip
+	# Bottom-Center: [U] Flash-Execute Alert + Hero Vitals Dashboard anchored cleanly at very bottom!
 	var dock_wrap := VBoxContainer.new()
 	dock_wrap.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	dock_wrap.offset_left = -380
 	dock_wrap.offset_right = 380
-	dock_wrap.offset_top = -134
-	dock_wrap.offset_bottom = -8
+	dock_wrap.offset_top = -152
+	dock_wrap.offset_bottom = -6
 	dock_wrap.alignment = BoxContainer.ALIGNMENT_END
 	dock_wrap.add_theme_constant_override("separation", 4)
 	dock_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -676,15 +645,108 @@ func _build_ui() -> void:
 	_style_label(_exec_prompt_label, 14, GameData.COLOR_GOLD, 3)
 	_exec_prompt_panel.add_child(_exec_prompt_label)
 
-	_weapon_dock_box = HBoxContainer.new()
-	_weapon_dock_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	_weapon_dock_box.add_theme_constant_override("separation", 10)
-	dock_wrap.add_child(_weapon_dock_box)
+	# Golden-Sightline Bottom-Center Hero Vitals Dashboard (HP + SAN + AMMO / GUARD / OVERDRIVE)
+	var vitals_panel := PanelContainer.new()
+	vitals_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var v_sb := StyleBoxFlat.new()
+	v_sb.bg_color = Color(0.022, 0.04, 0.072, 0.78)
+	v_sb.border_color = Color(0.0, 0.86, 0.96, 0.56)
+	v_sb.border_width_top = 2
+	v_sb.border_width_bottom = 1
+	v_sb.border_width_left = 1
+	v_sb.border_width_right = 1
+	v_sb.set_corner_radius_all(6)
+	v_sb.content_margin_left = 14
+	v_sb.content_margin_right = 14
+	v_sb.content_margin_top = 7
+	v_sb.content_margin_bottom = 7
+	vitals_panel.add_theme_stylebox_override("panel", v_sb)
+	vitals_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dock_wrap.add_child(vitals_panel)
+
+	var vitals_vb := VBoxContainer.new()
+	vitals_vb.add_theme_constant_override("separation", 5)
+	vitals_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vitals_panel.add_child(vitals_vb)
+
+	# Row 1: Bold HP Bar (310px) + Compact SAN Gauge (165px)
+	var row_hp_san := HBoxContainer.new()
+	row_hp_san.add_theme_constant_override("separation", 14)
+	row_hp_san.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vitals_vb.add_child(row_hp_san)
+
+	var hp_col := VBoxContainer.new()
+	hp_col.add_theme_constant_override("separation", 2)
+	hp_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row_hp_san.add_child(hp_col)
+	_hp_label = Label.new()
+	_hp_label.text = "HP  100 / 100"
+	_style_label(_hp_label, 12, Color(0.32, 1.0, 0.62), 2)
+	hp_col.add_child(_hp_label)
+	var hp_pack := _make_gradient_bar(Color(0.06, 0.65, 0.34), Color(0.24, 1.0, 0.62), 12.0, 306.0)
+	_hp_bar = hp_pack["bar"]
+	_hp_fill_grad = hp_pack["grad"]
+	hp_col.add_child(_hp_bar)
+
+	var san_col := VBoxContainer.new()
+	san_col.add_theme_constant_override("separation", 2)
+	san_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row_hp_san.add_child(san_col)
+	_san_label = Label.new()
+	_san_label.text = "SAN 100 // 清醒"
+	_style_label(_san_label, 11, GameData.COLOR_CYBER_CYAN, 2)
+	san_col.add_child(_san_label)
+	var san_pack := _make_gradient_bar(Color(0.28, 0.14, 0.68), GameData.COLOR_ABYSS_PURPLE, 12.0, 174.0)
+	_san_bar = san_pack["bar"]
+	_san_fill_grad = san_pack["grad"]
+	san_col.add_child(_san_bar)
+
+	# Row 2: Side-by-side Combat Meters (AMMO [I] | GUARD [L] | OVERDRIVE [O])
+	var row_meters := HBoxContainer.new()
+	row_meters.add_theme_constant_override("separation", 12)
+	row_meters.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vitals_vb.add_child(row_meters)
+
+	var ammo_col := VBoxContainer.new()
+	ammo_col.add_theme_constant_override("separation", 2)
+	ammo_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row_meters.add_child(ammo_col)
+	_ammo_label = Label.new()
+	_ammo_label.text = "AMMO [I] 100  ⚡0/3"
+	_style_label(_ammo_label, 10, Color(1.0, 0.76, 0.26), 2)
+	ammo_col.add_child(_ammo_label)
+	var ammo_pack := _make_gradient_bar(Color(0.75, 0.32, 0.08), Color(1.0, 0.78, 0.22), 7.0, 158.0)
+	_ammo_bar = ammo_pack["bar"]
+	ammo_col.add_child(_ammo_bar)
+
+	var guard_col := VBoxContainer.new()
+	guard_col.add_theme_constant_override("separation", 2)
+	guard_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row_meters.add_child(guard_col)
+	_guard_label = Label.new()
+	_guard_label.text = "GUARD [L] 100%"
+	_style_label(_guard_label, 10, GameData.COLOR_CYBER_CYAN, 2)
+	guard_col.add_child(_guard_label)
+	var guard_pack := _make_gradient_bar(Color(0.06, 0.45, 0.75), GameData.COLOR_CYBER_CYAN, 7.0, 154.0)
+	_guard_bar = guard_pack["bar"]
+	guard_col.add_child(_guard_bar)
+
+	var od_col := VBoxContainer.new()
+	od_col.add_theme_constant_override("separation", 2)
+	od_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row_meters.add_child(od_col)
+	_overdrive_label = Label.new()
+	_overdrive_label.text = "OVERDRIVE [O] 0%"
+	_style_label(_overdrive_label, 10, GameData.COLOR_ABYSS_PURPLE, 2)
+	od_col.add_child(_overdrive_label)
+	var od_pack := _make_gradient_bar(Color(0.45, 0.10, 0.78), GameData.COLOR_CYBER_MAGENTA, 7.0, 158.0)
+	_overdrive_bar = od_pack["bar"]
+	od_col.add_child(_overdrive_bar)
 
 	var dock_hint := Label.new()
 	dock_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	dock_hint.text = "[WASD]移动  [J]三段斩/长按居合  [K]闪避(极限子弹时间)  [L]格挡/精准弹反  [U]瞬闪斩杀  [I]副手插枪([1-3/Q·E]切枪)  [O]深渊超载"
-	_style_label(dock_hint, 11, Color(0.80, 0.92, 1.0, 0.94), 2)
+	dock_hint.text = "[WASD]移动  [J]三段斩/长按居合  [K]闪避(子弹时间)  [L]格挡/弹反  [U]瞬闪斩杀  [I]副手([1-3/Q·E]切枪)  [O]超载"
+	_style_label(dock_hint, 10, Color(0.76, 0.90, 0.98, 0.88), 2)
 	dock_wrap.add_child(dock_hint)
 
 	update_primary_weapon(GameData.SIDEARM_ORDER[0], GameData.SIDEARM_ORDER)
@@ -791,11 +853,25 @@ func _build_title_screen() -> void:
 	_style_label(controls, 12, Color(1.0, 0.72, 0.36), 2)
 	info_vb.add_child(controls)
 
-	# Heavy Beveled Metallic Start Button
-	var start_btn := _make_button("▶  潜 入 霓 虹 深 渊   [J / Enter]", GameData.COLOR_CYBER_CYAN, Vector2(390, 66), 18)
-	start_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	# Heavy Beveled Metallic Start Button + Audio Settings Toggle
+	var title_btn_row := HBoxContainer.new()
+	title_btn_row.add_theme_constant_override("separation", 12)
+	left_col.add_child(title_btn_row)
+
+	var start_btn := _make_button("▶  潜 入 霓 虹 深 渊   [J / Enter]", GameData.COLOR_CYBER_CYAN, Vector2(360, 64), 18)
 	start_btn.pressed.connect(func() -> void: start_game_pressed.emit())
-	left_col.add_child(start_btn)
+	title_btn_row.add_child(start_btn)
+
+	var audio_btn := _make_button("⚙  音频设置", Color(0.56, 0.84, 1.0), Vector2(168, 64), 15)
+	audio_btn.pressed.connect(func() -> void:
+		AudioSfx.play_ui("ui_click", 0.04)
+		if _audio_modal != null:
+			_sync_audio_sliders()
+			_audio_modal.visible = not _audio_modal.visible
+	)
+	title_btn_row.add_child(audio_btn)
+
+	_build_title_audio_modal()
 
 func _build_upgrade_screen() -> void:
 	_upgrade_panel = ColorRect.new()
@@ -828,15 +904,181 @@ func _build_upgrade_screen() -> void:
 	hdr_vb.add_child(hdr)
 
 	var hint := Label.new()
-	hint.text = "赛博模组 [青] 稳定理智；旧日赐福 [紫] 消耗 SAN，SAN < 30 激活高暴击高伤害【深渊狂暴】！"
+	hint.text = "赛博模组 [青] 稳定理智；旧日赐福 [紫] 消耗 SAN 换取高风险爆发"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_label(hint, 13, Color(0.76, 0.88, 0.98), 2)
 	hdr_vb.add_child(hint)
+
+	_upgrade_lock_lbl = Label.new()
+	_upgrade_lock_lbl.text = "🔒 防误触锁定中... 即将解锁选择"
+	_upgrade_lock_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(_upgrade_lock_lbl, 12, GameData.COLOR_GOLD, 2)
+	hdr_vb.add_child(_upgrade_lock_lbl)
+
+	var lock_track := ColorRect.new()
+	lock_track.custom_minimum_size = Vector2(420, 4)
+	lock_track.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	lock_track.color = Color(0.14, 0.18, 0.26, 0.80)
+	hdr_vb.add_child(lock_track)
+
+	_upgrade_lock_bar = ColorRect.new()
+	_upgrade_lock_bar.size = Vector2(0, 4)
+	_upgrade_lock_bar.color = GameData.COLOR_GOLD
+	lock_track.add_child(_upgrade_lock_bar)
 
 	_upgrade_cards_box = HBoxContainer.new()
 	_upgrade_cards_box.add_theme_constant_override("separation", 24)
 	_upgrade_cards_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_child(_upgrade_cards_box)
+
+func _build_title_audio_modal() -> void:
+	_audio_modal = ColorRect.new()
+	_audio_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_audio_modal.color = Color(0.01, 0.015, 0.03, 0.78)
+	_audio_modal.visible = false
+	_title_panel.add_child(_audio_modal)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_audio_modal.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(490, 340)
+	card.add_theme_stylebox_override("panel", _make_metal_panel_style(36.0, 26.0))
+	center.add_child(card)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 14)
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	card.add_child(vb)
+
+	var hdr := Label.new()
+	hdr.text = "AUDIO MIXER // 音频设置"
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(hdr, 22, GameData.COLOR_CYBER_CYAN, 3)
+	vb.add_child(hdr)
+
+	vb.add_child(_build_audio_mixer_box())
+
+	var close_btn := _make_button("✓  确认并关闭", GameData.COLOR_CYBER_CYAN, Vector2(220, 44), 15)
+	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	close_btn.pressed.connect(func() -> void:
+		AudioSfx.play_ui("ui_click", 0.04)
+		_audio_modal.visible = false
+	)
+	vb.add_child(close_btn)
+
+
+func _build_audio_mixer_box() -> VBoxContainer:
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.02, 0.04, 0.075, 0.78)
+	sb.border_color = Color(0.0, 0.85, 1.0, 0.42)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 10
+	panel.add_theme_stylebox_override("panel", sb)
+
+	var inner := VBoxContainer.new()
+	inner.add_theme_constant_override("separation", 8)
+	panel.add_child(inner)
+
+	var specs: Array[Dictionary] = [
+		{"key": "master",   "label": "总音量  MASTER", "col": GameData.COLOR_CYBER_WHITE},
+		{"key": "bgm",      "label": "背景音乐  BGM",  "col": GameData.COLOR_CYBER_CYAN},
+		{"key": "sfx",      "label": "战斗音效  SFX",  "col": Color(1.0, 0.76, 0.28)},
+		{"key": "ambience", "label": "雨夜环境  AMB",  "col": GameData.COLOR_ABYSS_PURPLE},
+	]
+	for sp in specs:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		inner.add_child(row)
+
+		var lbl := Label.new()
+		lbl.text = str(sp["label"])
+		lbl.custom_minimum_size = Vector2(126, 22)
+		_style_label(lbl, 12, sp["col"], 2)
+		row.add_child(lbl)
+
+		var sl := HSlider.new()
+		sl.min_value = 0.0
+		sl.max_value = 100.0
+		sl.step = 1.0
+		sl.custom_minimum_size = Vector2(180, 22)
+		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sl.focus_mode = Control.FOCUS_NONE
+		row.add_child(sl)
+
+		var pct := Label.new()
+		pct.custom_minimum_size = Vector2(44, 22)
+		pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_style_label(pct, 12, sp["col"], 2)
+		row.add_child(pct)
+
+		var k: String = str(sp["key"])
+		sl.value_changed.connect(func(val: float) -> void:
+			pct.text = "%d%%" % int(round(val))
+			var lin: float = val / 100.0
+			match k:
+				"master":
+					AudioSfx.set_master_volume(lin)
+				"bgm":
+					AudioSfx.set_bgm_volume(lin)
+				"sfx":
+					AudioSfx.set_sfx_volume(lin)
+				"ambience":
+					AudioSfx.set_ambience_volume(lin)
+		)
+		_audio_slider_bindings.append({"key": k, "slider": sl, "pct": pct})
+
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_END
+	actions.add_theme_constant_override("separation", 8)
+	inner.add_child(actions)
+
+	var test_btn := _make_tactical_glass_btn("试听音效", GameData.COLOR_CYBER_CYAN, Vector2(88, 26), 11)
+	test_btn.pressed.connect(func() -> void: AudioSfx.play_ui("pick_cyber", 0.03))
+	actions.add_child(test_btn)
+
+	var reset_btn := _make_tactical_glass_btn("恢复默认", Color(0.75, 0.85, 0.96), Vector2(88, 26), 11)
+	reset_btn.pressed.connect(func() -> void:
+		AudioSfx.reset_audio_defaults()
+		_sync_audio_sliders()
+		update_mute(AudioSfx.muted)
+		AudioSfx.play_ui("ui_click", 0.04)
+	)
+	actions.add_child(reset_btn)
+
+	var wrap := VBoxContainer.new()
+	wrap.add_child(panel)
+	_sync_audio_sliders()
+	return wrap
+
+
+func _sync_audio_sliders() -> void:
+	for item in _audio_slider_bindings:
+		var k: String = str(item["key"])
+		var sl: HSlider = item["slider"]
+		var pct: Label = item["pct"]
+		if not is_instance_valid(sl):
+			continue
+		var v: float = 1.0
+		match k:
+			"master":
+				v = AudioSfx.master_volume
+			"bgm":
+				v = AudioSfx.bgm_volume
+			"sfx":
+				v = AudioSfx.sfx_volume
+			"ambience":
+				v = AudioSfx.ambience_volume
+		sl.set_value_no_signal(round(v * 100.0))
+		if is_instance_valid(pct):
+			pct.text = "%d%%" % int(round(v * 100.0))
+
 
 func _build_pause_screen() -> void:
 	_pause_panel = ColorRect.new()
@@ -850,32 +1092,34 @@ func _build_pause_screen() -> void:
 	_pause_panel.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(460, 356)
-	card.add_theme_stylebox_override("panel", _make_metal_panel_style(38.0, 30.0))
+	card.custom_minimum_size = Vector2(510, 496)
+	card.add_theme_stylebox_override("panel", _make_metal_panel_style(36.0, 26.0))
 	center.add_child(card)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 16)
+	vbox.add_theme_constant_override("separation", 12)
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	card.add_child(vbox)
 
 	var title := Label.new()
 	title.text = "SYSTEM PAUSED // 神经挂起"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(title, 24, GameData.COLOR_CYBER_CYAN, 3)
+	_style_label(title, 22, GameData.COLOR_CYBER_CYAN, 3)
 	vbox.add_child(title)
 
-	var btn_resume := _make_button("▶  继续战斗 (ESC)", GameData.COLOR_CYBER_CYAN, Vector2(310, 52), 16)
+	vbox.add_child(_build_audio_mixer_box())
+
+	var btn_resume := _make_button("▶  继续战斗 (ESC)", GameData.COLOR_CYBER_CYAN, Vector2(330, 48), 15)
 	btn_resume.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn_resume.pressed.connect(func() -> void: resume_pressed.emit())
 	vbox.add_child(btn_resume)
 
-	var btn_boss := _make_button("⚡ 立即召唤关底 Boss (试玩)", GameData.COLOR_ABYSS_PURPLE, Vector2(310, 52), 16)
+	var btn_boss := _make_button("⚡ 立即召唤关底 Boss (试玩)", GameData.COLOR_ABYSS_PURPLE, Vector2(330, 46), 15)
 	btn_boss.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn_boss.pressed.connect(func() -> void: summon_boss_pressed.emit())
 	vbox.add_child(btn_boss)
 
-	var btn_restart := _make_button("↻  重新开始本局", GameData.COLOR_CYBER_MAGENTA, Vector2(310, 52), 16)
+	var btn_restart := _make_button("↻  重新开始本局", GameData.COLOR_CYBER_MAGENTA, Vector2(330, 46), 15)
 	btn_restart.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn_restart.pressed.connect(func() -> void: restart_game_pressed.emit())
 	vbox.add_child(btn_restart)
@@ -927,6 +1171,8 @@ func show_title() -> void:
 
 func show_gameplay() -> void:
 	_title_panel.visible = false
+	if _audio_modal != null:
+		_audio_modal.visible = false
 	_hud_root.visible = true
 	_upgrade_panel.visible = false
 	_pause_panel.visible = false
@@ -935,10 +1181,18 @@ func show_gameplay() -> void:
 
 func set_pause_visible(v: bool) -> void:
 	_pause_panel.visible = v
+	if v:
+		_sync_audio_sliders()
 
 func show_upgrade_choices(choices: Array[Dictionary]) -> void:
 	for c in _upgrade_cards_box.get_children():
 		c.queue_free()
+	_upgrade_cards.clear()
+	_upgrade_pick_btns.clear()
+	_upgrade_card_accents.clear()
+	_upgrade_locked = true
+	_upgrade_focus_idx = 1 if choices.size() >= 2 else 0
+
 	for idx in range(choices.size()):
 		var upg: Dictionary = choices[idx]
 		var is_cyber: bool = str(upg["faction"]) == "cyber"
@@ -950,21 +1204,16 @@ func show_upgrade_choices(choices: Array[Dictionary]) -> void:
 		card.pivot_offset = Vector2(163, 238)
 		card.add_theme_stylebox_override("panel", _make_card_style(is_cyber))
 		_upgrade_cards_box.add_child(card)
+		_upgrade_cards.append(card)
+		_upgrade_card_accents.append(accent)
 
-		# Tactile hover lift & glow feedback
-		var cap_card: PanelContainer = card
+		# Mouse hover syncs keyboard focus seamlessly (after lockout)
+		var cap_idx: int = idx
 		card.mouse_entered.connect(func() -> void:
-			AudioSfx.play_ui("ui_hover", 0.05, -1.0)
-			var tw := create_tween()
-			tw.set_parallel(true)
-			tw.tween_property(cap_card, "scale", Vector2(1.045, 1.045), 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-			tw.tween_property(cap_card, "modulate", Color(1.12, 1.12, 1.16, 1.0), 0.12)
-		)
-		card.mouse_exited.connect(func() -> void:
-			var tw := create_tween()
-			tw.set_parallel(true)
-			tw.tween_property(cap_card, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-			tw.tween_property(cap_card, "modulate", Color.WHITE, 0.14)
+			if not _upgrade_locked and _upgrade_focus_idx != cap_idx:
+				AudioSfx.play_ui("ui_hover", 0.05, -1.0)
+				set_upgrade_focus(cap_idx)
+				upgrade_focus_changed.emit(cap_idx)
 		)
 
 		var vb := VBoxContainer.new()
@@ -974,7 +1223,7 @@ func show_upgrade_choices(choices: Array[Dictionary]) -> void:
 		var tag_lbl := Label.new()
 		var san_d: float = float(upg.get("san_delta", 0.0))
 		var san_txt: String = ("SAN +" + str(int(san_d))) if san_d >= 0.0 else ("SAN " + str(int(san_d)))
-		tag_lbl.text = "[" + str(upg["tag"]) + "]   " + san_txt
+		tag_lbl.text = "[%d]  %s   ·   %s" % [idx + 1, str(upg["tag"]), san_txt]
 		tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_style_label(tag_lbl, 13, accent.lightened(0.15), 3)
 		vb.add_child(tag_lbl)
@@ -1023,15 +1272,51 @@ func show_upgrade_choices(choices: Array[Dictionary]) -> void:
 		_style_label(desc_lbl, 13, Color(0.86, 0.92, 0.98), 2)
 		vb.add_child(desc_lbl)
 
-		var key_hints: Array[String] = ["J", "K", "L"]
-		var k_hint: String = key_hints[idx] if idx < key_hints.size() else str(idx + 1)
-		var pick_btn := _make_button("装载模组 [%d / %s]" % [idx + 1, k_hint], accent, Vector2(240, 48), 15)
+		var pick_btn := _make_button("按 [%d] 聚焦" % (idx + 1), accent, Vector2(252, 48), 14)
 		pick_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		var captured_upg: Dictionary = upg
 		pick_btn.pressed.connect(func() -> void: upgrade_chosen.emit(captured_upg))
 		vb.add_child(pick_btn)
+		_upgrade_pick_btns.append(pick_btn)
 
 	_upgrade_panel.visible = true
+	set_upgrade_focus(_upgrade_focus_idx)
+
+func set_upgrade_lock_progress(progress: float, focus_idx: int) -> void:
+	var p: float = clampf(progress, 0.0, 1.0)
+	_upgrade_locked = p < 0.999
+	if _upgrade_lock_bar != null:
+		_upgrade_lock_bar.size.x = 420.0 * p
+		_upgrade_lock_bar.color = GameData.COLOR_CYBER_CYAN if not _upgrade_locked else GameData.COLOR_GOLD
+	if _upgrade_lock_lbl != null:
+		if _upgrade_locked:
+			_upgrade_lock_lbl.text = "🔒 防误触锁定中... 即将解锁选择（已屏蔽 J/K/L 误触）"
+			_upgrade_lock_lbl.add_theme_color_override("font_color", GameData.COLOR_GOLD)
+		else:
+			_upgrade_lock_lbl.text = "[A / D 或 ← / →] 切换选中   ·   [Enter / Space] 确认装载   ·   [1-3] 首次聚焦 / 再按确认"
+			_upgrade_lock_lbl.add_theme_color_override("font_color", GameData.COLOR_CYBER_CYAN)
+	set_upgrade_focus(focus_idx)
+
+func set_upgrade_focus(focus_idx: int) -> void:
+	_upgrade_focus_idx = focus_idx
+	for i in range(_upgrade_cards.size()):
+		var card: PanelContainer = _upgrade_cards[i]
+		if not is_instance_valid(card):
+			continue
+		var is_sel: bool = (i == focus_idx)
+		var target_scale: Vector2 = Vector2(1.06, 1.06) if is_sel else Vector2(0.95, 0.95)
+		var target_mod: Color = Color(1.16, 1.16, 1.22, 1.0) if is_sel else Color(0.68, 0.72, 0.80, 0.88)
+		var tw := create_tween()
+		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		tw.set_parallel(true)
+		tw.tween_property(card, "scale", target_scale, 0.13).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(card, "modulate", target_mod, 0.13)
+		if i < _upgrade_pick_btns.size() and is_instance_valid(_upgrade_pick_btns[i]):
+			var btn: Button = _upgrade_pick_btns[i]
+			if _upgrade_locked:
+				btn.text = "🔒 锁定中..." if is_sel else "等待解锁 [%d]" % (i + 1)
+			else:
+				btn.text = "▶ 确认装载 [Enter/Space]" if is_sel else "按 [%d] 聚焦预览" % (i + 1)
 
 func hide_upgrade_choices() -> void:
 	_upgrade_panel.visible = false
@@ -1058,12 +1343,19 @@ func show_result(victory: bool, elapsed: float, kills: int, score: int, level: i
 func update_hp(hp: float, max_hp: float) -> void:
 	_hp_bar.max_value = max_hp
 	_hp_bar.value = hp
-	_hp_label.text = "HP  %d / %d" % [int(ceil(hp)), int(round(max_hp))]
+	var r: float = clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
+	var col: Color = Color(0.24, 1.0, 0.62) if r > 0.60 else (Color(1.0, 0.80, 0.22) if r > 0.35 else GameData.COLOR_ABYSS_CRIMSON)
+	_hp_label.text = ("⚠ CRITICAL HP  %d / %d" if r <= 0.35 else "HP  %d / %d") % [int(ceil(hp)), int(round(max_hp))]
+	_hp_label.add_theme_color_override("font_color", col)
+	if _hp_fill_grad != null:
+		_hp_fill_grad.set_color(0, col.darkened(0.45))
+		_hp_fill_grad.set_color(1, col)
+		_hp_fill_grad.set_color(2, col.lightened(0.28))
 
 func update_san(san: float, max_san: float, state_name: String) -> void:
 	_san_bar.max_value = max_san
 	_san_bar.value = san
-	_san_label.text = "SAN %d  %s" % [int(round(san)), state_name]
+	_san_label.text = "SAN %d · %s" % [int(round(san)), state_name.split(" ")[0]]
 	var col: Color = GameData.COLOR_CYBER_CYAN if san >= 60.0 else (GameData.COLOR_ABYSS_PURPLE if san >= 30.0 else GameData.COLOR_ABYSS_CRIMSON)
 	_san_label.add_theme_color_override("font_color", col)
 	if _san_fill_grad != null:
@@ -1086,25 +1378,25 @@ func update_combat_meters(
 		_ammo_bar.max_value = max_ammo
 		_ammo_bar.value = ammo
 	if _ammo_label != null:
-		var wave_tag: String = "⚡剑气满!" if wave_charges >= 3 else ("⚡剑气 %d/3" % wave_charges)
-		_ammo_label.text = "AMMO [I] %d%%   %s" % [int(round(ammo)), wave_tag]
-		_ammo_label.add_theme_color_override("font_color", GameData.COLOR_GOLD if wave_charges >= 3 else Color(1.0, 0.72, 0.28))
+		var wave_tag: String = "⚡剑气满!" if wave_charges >= 3 else ("⚡%d/3" % wave_charges)
+		_ammo_label.text = "AMMO [I] %d%%  %s" % [int(round(ammo)), wave_tag]
+		_ammo_label.add_theme_color_override("font_color", GameData.COLOR_GOLD if wave_charges >= 3 else Color(1.0, 0.76, 0.26))
 
 	if _guard_bar != null:
 		_guard_bar.max_value = max_guard
 		_guard_bar.value = guard_e
 	if _guard_label != null:
-		_guard_label.text = "GUARD [L] %d%%  (看金光瞬按L弹反)" % int(round(guard_e))
+		_guard_label.text = "GUARD [L] %d%%" % int(round(guard_e))
 
 	if _overdrive_bar != null:
 		_overdrive_bar.max_value = 100.0
 		_overdrive_bar.value = overdrive
 	if _overdrive_label != null:
 		if overdrive_active:
-			_overdrive_label.text = "⚡ ABYSS OVERDRIVE 狂暴中! 击杀续时!"
+			_overdrive_label.text = "⚡ 超载狂暴中!"
 			_overdrive_label.add_theme_color_override("font_color", GameData.COLOR_CYBER_MAGENTA)
 		elif overdrive >= 99.5:
-			_overdrive_label.text = "⚡ 按 [O] 激活深渊超载! (100% READY)"
+			_overdrive_label.text = "⚡ 按 [O] 激活超载!"
 			_overdrive_label.add_theme_color_override("font_color", GameData.COLOR_GOLD)
 		else:
 			_overdrive_label.text = "OVERDRIVE [O] %d%%" % int(round(overdrive))
@@ -1205,17 +1497,17 @@ func update_primary_weapon(active_id: String, weapon_order: Array[String]) -> vo
 		var accent: Color = cfg.get("color", GameData.COLOR_CYBER_CYAN)
 
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(138, 60)
+		btn.custom_minimum_size = Vector2(92, 48)
 		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Color(accent.r * 0.16, accent.g * 0.18, accent.b * 0.24, 0.94) if is_active else Color(0.03, 0.04, 0.08, 0.84)
 		sb.border_color = accent if is_active else Color(0.24, 0.32, 0.44, 0.65)
-		sb.set_border_width_all(3 if is_active else 1)
-		sb.set_corner_radius_all(8)
-		sb.content_margin_left = 6
-		sb.content_margin_right = 6
-		sb.content_margin_top = 4
-		sb.content_margin_bottom = 4
+		sb.set_border_width_all(2 if is_active else 1)
+		sb.set_corner_radius_all(6)
+		sb.content_margin_left = 4
+		sb.content_margin_right = 4
+		sb.content_margin_top = 3
+		sb.content_margin_bottom = 3
 		btn.add_theme_stylebox_override("normal", sb)
 		var hover_sb := sb.duplicate() as StyleBoxFlat
 		hover_sb.border_color = accent
@@ -1233,14 +1525,14 @@ func update_primary_weapon(active_id: String, weapon_order: Array[String]) -> vo
 		vb.set_anchors_preset(Control.PRESET_FULL_RECT)
 		vb.alignment = BoxContainer.ALIGNMENT_CENTER
 		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		vb.add_theme_constant_override("separation", 2)
+		vb.add_theme_constant_override("separation", 1)
 		btn.add_child(vb)
 
 		var wtex := _safe_load_tex(str(cfg.get("texture_path", "")))
 		if wtex != null:
 			var icon_r := TextureRect.new()
 			icon_r.texture = wtex
-			icon_r.custom_minimum_size = Vector2(92, 28)
+			icon_r.custom_minimum_size = Vector2(68, 22)
 			icon_r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			icon_r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			icon_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1249,9 +1541,9 @@ func update_primary_weapon(active_id: String, weapon_order: Array[String]) -> vo
 
 		var lbl := Label.new()
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl.text = "[%d] %s (耗%d)" % [i + 1, str(cfg.get("short_name", cfg["name"])), int(cfg.get("ammo_cost", 10))]
+		lbl.text = "[%d]%s" % [i + 1, str(cfg.get("short_name", cfg["name"]))]
 		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_style_label(lbl, 10, Color.WHITE if is_active else Color(0.62, 0.72, 0.84), 2)
+		_style_label(lbl, 9, Color.WHITE if is_active else Color(0.62, 0.72, 0.84), 2)
 		vb.add_child(lbl)
 
 func update_wave(wave_title: String, elapsed: float, kills: int, score: int) -> void:
