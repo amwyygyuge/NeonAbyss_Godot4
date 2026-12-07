@@ -27,10 +27,7 @@ var _ripple_timer: float = 0.0
 
 func _ready() -> void:
 	z_index = 48
-	var sf := SystemFont.new()
-	sf.font_names = PackedStringArray(["PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Arial"])
-	sf.font_weight = 800
-	_font = sf
+	_font = FontLibrary.ui_font(FontLibrary.Weight.BOLD)
 
 	_decal_node = _VfxDecalCanvas.new()
 	_decal_node.owner_layer = self

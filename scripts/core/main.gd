@@ -35,10 +35,8 @@ func _ready() -> void:
 	AudioSfx.start_title_bgm()
 
 func _apply_global_cjk_theme() -> void:
-	var sf := SystemFont.new()
-	sf.font_names = PackedStringArray(["PingFang SC", "Hiragino Sans GB", "STHeiti", "Microsoft YaHei", "Noto Sans CJK SC", "Sans-Serif"])
 	var theme := Theme.new()
-	theme.default_font = sf
+	theme.default_font = FontLibrary.ui_font()
 	theme.default_font_size = 15
 	get_tree().root.theme = theme
 

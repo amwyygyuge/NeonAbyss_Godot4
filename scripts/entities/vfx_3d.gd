@@ -72,10 +72,7 @@ func _ready() -> void:
 	_tex_impact_star = _load_tex("res://assets/textures/vfx/vfx_impact_star.png")
 	_tex_slash_brush = _load_tex("res://assets/textures/vfx/vfx_slash_brush.png")
 
-	var sf := SystemFont.new()
-	sf.font_names = PackedStringArray(["PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Arial"])
-	sf.font_weight = 800
-	_font = sf
+	_font = FontLibrary.ui_font(FontLibrary.Weight.BOLD)
 
 	_debris_mesh_box = BoxMesh.new()
 	_debris_mesh_box.size = Vector3(0.18, 0.08, 0.14)

@@ -85,7 +85,7 @@ var _tex_btn_magenta: Texture2D = null
 var _tex_card_cyber: Texture2D = null
 var _tex_card_eldritch: Texture2D = null
 var _tex_logo: Texture2D = null
-var _ui_font: SystemFont = null
+var _ui_font: Font = null
 
 const WEAPON_ICON_MAP: Dictionary = {
 	"pulse_rifle": "res://assets/ui/icon_cyber_split_barrel.png",
@@ -102,19 +102,7 @@ func _ready() -> void:
 	_build_ui()
 
 func _init_font() -> void:
-	_ui_font = SystemFont.new()
-	_ui_font.font_names = PackedStringArray([
-		"STHeiti",
-		"Heiti SC",
-		"Microsoft YaHei",
-		"PingFang SC",
-		"Noto Sans CJK SC",
-		"Hiragino Sans GB",
-		"sans-serif",
-	])
-	_ui_font.font_weight = 600
-	_ui_font.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
-	_ui_font.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
+	_ui_font = FontLibrary.ui_font(FontLibrary.Weight.BOLD)
 
 func _load_uikit_textures() -> void:
 	_tex_panel = _safe_load_tex("res://assets/ui/ui_panel_frame.png")
@@ -463,41 +451,94 @@ func _build_ui() -> void:
 	_boss_bar = boss_pack["bar"]
 	boss_vb.add_child(_boss_bar)
 
-	# Top-Right: Tilted Translucent Tactical Minimap (reference diorama style) + ultra-sleek glass toggles
+	# Top-Right: Ultra-Clean Compact Toggles + Frameless Minimalist Style Badge (no bulky minimap or heavy box!)
 	var tr_box := VBoxContainer.new()
 	tr_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	tr_box.offset_left = -212
-	tr_box.offset_right = -16
-	tr_box.offset_top = 14
-	tr_box.offset_bottom = 270
-	tr_box.add_theme_constant_override("separation", 5)
+	tr_box.offset_right = -14
+	tr_box.offset_top = 12
+	tr_box.offset_bottom = 148
+	tr_box.add_theme_constant_override("separation", 6)
+	tr_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(tr_box)
 
-	var map_panel := PanelContainer.new()
-	var map_sb := StyleBoxFlat.new()
-	map_sb.bg_color = Color(0.025, 0.065, 0.095, 0.72)
-	map_sb.border_color = Color(0.18, 0.68, 0.80, 0.62)
-	map_sb.set_border_width_all(1)
-	map_sb.set_corner_radius_all(3)
-	map_panel.add_theme_stylebox_override("panel", map_sb)
-	map_panel.custom_minimum_size = Vector2(196, 152)
-	tr_box.add_child(map_panel)
-
-	_minimap = _TacticalMinimap.new()
-	_minimap.set_anchors_preset(Control.PRESET_FULL_RECT)
-	map_panel.add_child(_minimap)
-
 	var toggle_row := HBoxContainer.new()
+	toggle_row.alignment = BoxContainer.ALIGNMENT_END
 	toggle_row.add_theme_constant_override("separation", 5)
 	tr_box.add_child(toggle_row)
 
-	_aim_button = _make_tactical_glass_btn("AUTO [Tab]", GameData.COLOR_CYBER_CYAN, Vector2(106, 26), 10)
+	_aim_button = _make_tactical_glass_btn("软锁·朝向 [Tab]", GameData.COLOR_CYBER_CYAN, Vector2(104, 24), 10)
 	_aim_button.pressed.connect(func() -> void: toggle_aim_pressed.emit())
 	toggle_row.add_child(_aim_button)
 
-	_mute_button = _make_tactical_glass_btn("SFX ON [M]", Color(0.42, 0.76, 0.96), Vector2(85, 26), 10)
+	_mute_button = _make_tactical_glass_btn("音效 [M]", Color(0.42, 0.76, 0.96), Vector2(76, 24), 10)
 	_mute_button.pressed.connect(func() -> void: toggle_mute_pressed.emit())
 	toggle_row.add_child(_mute_button)
+
+	# Compact Frameless Style Strip tucked right under Top-Right toggles (frees entire right viewport!)
+	_style_panel = PanelContainer.new()
+	var st_sb := StyleBoxFlat.new()
+	st_sb.bg_color = Color(0.02, 0.035, 0.065, 0.42)
+	st_sb.border_color = Color(0.75, 0.32, 1.0, 0.45)
+	st_sb.border_width_right = 3
+	st_sb.border_width_top = 0
+	st_sb.border_width_left = 0
+	st_sb.border_width_bottom = 0
+	st_sb.set_corner_radius_all(3)
+	st_sb.content_margin_left = 8
+	st_sb.content_margin_right = 10
+	st_sb.content_margin_top = 4
+	st_sb.content_margin_bottom = 5
+	_style_panel.add_theme_stylebox_override("panel", st_sb)
+	_style_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_style_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
+	tr_box.add_child(_style_panel)
+
+	var st_vb := VBoxContainer.new()
+	st_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	st_vb.add_theme_constant_override("separation", 2)
+	st_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_style_panel.add_child(st_vb)
+
+	var st_top := HBoxContainer.new()
+	st_top.alignment = BoxContainer.ALIGNMENT_END
+	st_top.add_theme_constant_override("separation", 8)
+	st_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	st_vb.add_child(st_top)
+
+	var st_meta := VBoxContainer.new()
+	st_meta.alignment = BoxContainer.ALIGNMENT_CENTER
+	st_meta.add_theme_constant_override("separation", 1)
+	st_meta.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	st_top.add_child(st_meta)
+
+	_style_title_label = Label.new()
+	_style_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_style_title_label.text = "DRIFT"
+	_style_label(_style_title_label, 10, Color(0.78, 0.88, 0.96), 2)
+	st_meta.add_child(_style_title_label)
+
+	_style_sub_label = Label.new()
+	_style_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_style_sub_label.text = "弹反 0 · 斩杀 0"
+	_style_label(_style_sub_label, 10, Color(1.0, 0.82, 0.34), 2)
+	st_meta.add_child(_style_sub_label)
+
+	_style_grade_label = Label.new()
+	_style_grade_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_style_grade_label.text = "D"
+	_style_label(_style_grade_label, 28, Color(0.55, 0.65, 0.78), 3)
+	st_top.add_child(_style_grade_label)
+
+	var st_bar_bg := ColorRect.new()
+	st_bar_bg.custom_minimum_size = Vector2(132, 3)
+	st_bar_bg.color = Color(0.14, 0.16, 0.24, 0.70)
+	st_vb.add_child(st_bar_bg)
+
+	_style_bar = ColorRect.new()
+	_style_bar.size = Vector2(4, 3)
+	_style_bar.color = Color(0.55, 0.65, 0.78, 0.95)
+	st_bar_bg.add_child(_style_bar)
 
 	# Mid-Left: Minimalist Diorama Chain Counter (×N CHAIN + glowing decay line)
 	_chain_box = VBoxContainer.new()
@@ -524,63 +565,6 @@ func _build_ui() -> void:
 	_chain_bar.size = Vector2(146, 3)
 	_chain_bar.color = Color(1.0, 0.78, 0.26, 0.96)
 	chain_bg.add_child(_chain_bar)
-
-	# Mid-Right: Synapse Style Rank Panel (D -> C -> B -> A -> S -> SS -> ABYSS!)
-	_style_panel = PanelContainer.new()
-	_style_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-	_style_panel.offset_left = -196
-	_style_panel.offset_right = -16
-	_style_panel.offset_top = -54
-	_style_panel.offset_bottom = 66
-	var st_sb := StyleBoxFlat.new()
-	st_sb.bg_color = Color(0.025, 0.04, 0.08, 0.72)
-	st_sb.border_color = Color(0.75, 0.32, 1.0, 0.62)
-	st_sb.border_width_right = 4
-	st_sb.border_width_top = 1
-	st_sb.border_width_left = 1
-	st_sb.border_width_bottom = 1
-	st_sb.set_corner_radius_all(4)
-	st_sb.content_margin_left = 12
-	st_sb.content_margin_right = 12
-	st_sb.content_margin_top = 6
-	st_sb.content_margin_bottom = 6
-	_style_panel.add_theme_stylebox_override("panel", st_sb)
-	_style_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_root.add_child(_style_panel)
-
-	var st_vb := VBoxContainer.new()
-	st_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	st_vb.add_theme_constant_override("separation", 2)
-	st_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_style_panel.add_child(st_vb)
-
-	_style_grade_label = Label.new()
-	_style_grade_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_style_grade_label.text = "D"
-	_style_label(_style_grade_label, 40, Color(0.55, 0.65, 0.78), 3)
-	st_vb.add_child(_style_grade_label)
-
-	_style_title_label = Label.new()
-	_style_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_style_title_label.text = "DRIFT // 风格评级"
-	_style_label(_style_title_label, 11, Color(0.78, 0.88, 0.96), 2)
-	st_vb.add_child(_style_title_label)
-
-	var st_bar_bg := ColorRect.new()
-	st_bar_bg.custom_minimum_size = Vector2(152, 4)
-	st_bar_bg.color = Color(0.14, 0.16, 0.24, 0.75)
-	st_vb.add_child(st_bar_bg)
-
-	_style_bar = ColorRect.new()
-	_style_bar.size = Vector2(4, 4)
-	_style_bar.color = Color(0.55, 0.65, 0.78, 0.95)
-	st_bar_bg.add_child(_style_bar)
-
-	_style_sub_label = Label.new()
-	_style_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_style_sub_label.text = "弹反: 0   斩杀: 0"
-	_style_label(_style_sub_label, 10, Color(1.0, 0.82, 0.34), 2)
-	st_vb.add_child(_style_sub_label)
 
 	# Center Alert Banner (Sleek Translucent Tactical Glass Strip — unobstructed diorama read!)
 	_banner_panel = PanelContainer.new()
@@ -1408,16 +1392,16 @@ func update_combat_meters(
 func update_style_rank(rank_id: String, rank_title: String, rank_color: Color, rank_ratio: float, parries: int, executions: int) -> void:
 	if _style_grade_label != null:
 		_style_grade_label.text = rank_id
-		var sz: int = 34 if rank_id == "ABYSS" else (44 if (rank_id == "S" or rank_id == "SS") else 40)
+		var sz: int = 22 if rank_id == "ABYSS" else (30 if (rank_id == "S" or rank_id == "SS") else 26)
 		_style_label(_style_grade_label, sz, rank_color, 3)
 	if _style_title_label != null:
-		_style_title_label.text = "%s // 突触评级" % rank_title
+		_style_title_label.text = rank_title
 		_style_title_label.add_theme_color_override("font_color", rank_color.lightened(0.2))
 	if _style_bar != null:
-		_style_bar.size.x = maxf(4.0, 152.0 * clampf(rank_ratio, 0.0, 1.0))
+		_style_bar.size.x = maxf(4.0, 132.0 * clampf(rank_ratio, 0.0, 1.0))
 		_style_bar.color = rank_color
 	if _style_sub_label != null:
-		_style_sub_label.text = "弹反: %d   斩杀: %d" % [parries, executions]
+		_style_sub_label.text = "弹反 %d · 斩杀 %d" % [parries, executions]
 
 func update_weapons(weapon_levels: Dictionary) -> void:
 	if _weapons_box == null:

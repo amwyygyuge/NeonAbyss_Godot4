@@ -8,3 +8,6 @@
 # Editor / OS temp files
 *.tmp
 *~
+
+# Web export output
+build/
