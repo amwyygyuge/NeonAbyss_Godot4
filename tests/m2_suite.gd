@@ -120,26 +120,6 @@ func _run() -> void:
 	player.weapon_mount.trigger_katana_combo(3, false, false, false, Vector2.RIGHT, player, arena)
 	player.weapon_mount.step_pending_melee(0.1)
 	check(e.stagger > 22.0 and e.hp < e.max_hp, "cthulhu relic water ring rides the heavy finisher")
-	player.active_relic_id = "relic_pale_mask"
-	player.set_style_bonuses(GameData.get_style_rank(120))
-	check(player.is_pale_mask_active(), "pale mask S rank condition")
-	player.set_style_bonuses(GameData.get_style_rank(50))
-	check(not player.is_pale_mask_active(), "pale mask below S inactive")
-	player.active_relic_id = "relic_fertile_gland"
-	player.hp = player.max_hp
-	player.heal(50)
-	check(player.temp_shield == 25, "gland overflow shield cap25")
-	player.invuln_timer = 0
-	player.take_damage(10, arena, false)
-	check(player.hp == player.max_hp and player.temp_shield == 15, "shield absorbs damage first")
-	clean()
-	player.active_relic_id = "relic_chronos_shard"
-	arena.on_player_perfect_dodge(Vector2.ZERO, Vector2.RIGHT)
-	var bullet: Projectile = arena.spawn_projectile(Vector2(20, 0), Vector2.RIGHT, 100, 1, Color.RED, false, 4, 0, 4, false, 0)
-	arena._step_time_bubbles(0.1)
-	check(arena.time_bubbles.size() == 1 and bullet.speed_scale == 0.35, "chronos 3.5s bubble slows enemy bullets65%")
-	arena._step_time_bubbles(3.5)
-	check(arena.time_bubbles.is_empty() and bullet.speed_scale == 1.0, "bubble expires cleanly")
 
 	# Chapter mechanics: wave canisters and collisions
 	clean()
@@ -340,9 +320,9 @@ func _run() -> void:
 	boss = arena._boss_ref
 	arena._apply_damage_to_enemy(boss, 100000, Vector2.RIGHT, false, Color.WHITE, 0)
 	check(game.state == game.GameState.GAME_OVER, "boss defeat actual result screen")
-	check(SaveManager.is_stage_unlocked("stage_ch2_hastur") and SaveManager.is_relic_unlocked("relic_cthulhu_eye") and SaveManager.is_weapon_unlocked("rail_cannon"), "CH1 clear horizontal rewards")
+	check(SaveManager.is_relic_unlocked("relic_cthulhu_eye") and SaveManager.is_weapon_unlocked("rail_cannon"), "CH1 clear horizontal rewards")
 	player.reset_for_run()
-	check(player.sidearm_loadout == GameData.SIDEARM_ORDER and player.temp_shield == 0, "new run keeps originals and resets relic shield")
+	check(player.sidearm_loadout == GameData.SIDEARM_ORDER, "new run keeps originals")
 
 	# Live combat simulation through actual player/enemy/projectile frame loop.
 	game._start_run()

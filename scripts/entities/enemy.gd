@@ -53,25 +53,6 @@ var _melee_cd: float = 0.0
 # 本局的古神协议与攻击节奏：由 `CombatArena._apply_run_modifiers` 在出生时注入。
 var protocols: ProtocolRules = ProtocolRules.new()
 var attack_rate_mult: float = 1.0
-# 章节区域增益（黄印聚光灯等）：由场地机制每帧写入，1.0 = 中立。
-var zone_speed_mult: float = 1.0
-var zone_attack_mult: float = 1.0
-# 黄印不死锁血：被傀儡师连线时血量最低锁在 1，断线才可击杀。
-var linked_immortal: bool = false
-
-const BYAKHEE_DIVE_SEGMENTS: int = 3
-const BYAKHEE_DIVE_GAP: float = 0.38
-const BYAKHEE_BREAK_PARRY_COUNT: int = 2
-const PUPPETEER_LINK_RANGE: float = 340.0
-const PUPPETEER_MAX_LINKS: int = 2
-const PUPPETEER_LINK_CD: float = 3.2
-
-var _byakhee_dive_left: int = 0
-var _byakhee_parried_in_dive: int = 0
-var _puppeteer_link_cd: float = 1.2
-var _linked_targets: Array[WeakRef] = []
-var _link_beam_timer: float = 0.0
-var _spotlight_lit: bool = false
 var _placeholder_rig: PlaceholderRig = null
 
 # Bomber Bowling State
@@ -464,15 +445,6 @@ func is_lethal_beam_threat(_p_pos: Vector2) -> bool:
 func on_player_parried() -> void:
 	if is_boss:
 		_shoot_timer = maxf(_shoot_timer, 2.0)
-	if ai_type != "byakhee":
-		return
-	# 拜亚基：三连俯冲里连续弹反任意 2 段，直接坠地满破防露出 [U]。
-	_byakhee_parried_in_dive += 1
-	if _byakhee_parried_in_dive < BYAKHEE_BREAK_PARRY_COUNT:
-		return
-	_byakhee_dive_left = 0
-	_byakhee_parried_in_dive = 0
-	force_stagger(3.5)
 
 
 func add_stagger(amount: float) -> bool:
@@ -549,8 +521,6 @@ func take_damage(
 			armor_mult = clampf(1.0 - front_armor_ratio, 0.1, 1.0)
 	var final_dmg: float = amount * armor_mult * (1.28 if staggered_timer > 0.0 else 1.0)
 	hp -= final_dmg
-	if linked_immortal and hp < 1.0:
-		hp = 1.0
 	_hp_trail_delay = 0.14
 	last_hit_interrupted = false
 
@@ -811,10 +781,6 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 			if _shoot_timer <= 0.0:
 				_shoot_timer = _shoot_cd
 				_begin_telegraph(0.42, "parryable", dir, arena)
-		"byakhee":
-			_step_byakhee(dist, dir, nav_dir, arena, delta, aggro_mult)
-		"puppeteer":
-			_step_puppeteer(dist, dir, nav_dir, arena, delta)
 		"boss":
 			_step_boss(delta, player_pos, dir, dist, arena)
 
@@ -841,15 +807,6 @@ func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node)
 			lunge_hit_done = false
 			lunge_parryable = true
 			lunge_dir = dir
-		"byakhee":
-			# 俯冲折返斩：每段都是一记金色突进，弹反两段直接摔碎架势。
-			AudioSfx.play("byakhee_dive", 0.07, -1.0)
-			lunge_timer = 0.22
-			lunge_hit_done = false
-			lunge_parryable = true
-			lunge_dir = dir
-			if arena.get("vfx") != null:
-				arena.get("vfx").spawn_slash_arc(pos2d, dir.angle(), 150.0, deg_to_rad(120.0), 0.8, GameData.COLOR_GOLD, GameData.COLOR_GOLD, 0.18)
 		"brood_caster":
 			AudioSfx.play("enemy_shoot", 0.08, -1.0)
 			for bi in range(-1, 2):
@@ -997,7 +954,7 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 		_placeholder_rig.update_visuals(
 			delta, _time, _hit_flash, _hit_flash_max,
 			staggered_timer > 0.0, telegraph_timer > 0.0, telegraph_kind,
-			telegraph_timer, telegraph_duration, _spotlight_lit,
+			telegraph_timer, telegraph_duration,
 			is_boss and _boss_phase == 2
 		)
 
@@ -1115,114 +1072,21 @@ func _step_boss(delta: float, player_pos: Vector2, dir: Vector2, dist: float, ar
 
 
 func get_move_speed() -> float:
-	return speed * (0.65 if cryo_timer > 0.0 else 1.0) * zone_speed_mult
+	return speed * (0.65 if cryo_timer > 0.0 else 1.0)
 
 
 ## 攻击节奏（协议「疾风深渊」）：冷却只按这个速率走，移动速度另由 speed 承担。
 func cadence_delta(delta: float) -> float:
-	return delta * attack_rate_mult * zone_attack_mult
+	return delta * attack_rate_mult
 
 
-## 黄衣拜亚基：高速环绕 → 哒-哒-叮三连俯冲折返斩（间隔 0.38s，卡进 0.28s 弹反恢复）。
-func _step_byakhee(dist: float, dir: Vector2, nav_dir: Vector2, arena: Node, delta: float, aggro_mult: float) -> void:
-	if _byakhee_dive_left > 0 and _melee_cd <= 0.0:
-		_byakhee_dive_left -= 1
-		_begin_telegraph(0.30, "parryable", dir, arena)
-		_melee_cd = BYAKHEE_DIVE_GAP
-	elif dist <= 300.0 and _melee_cd <= 0.0:
-		_byakhee_dive_left = BYAKHEE_DIVE_SEGMENTS - 1
-		_byakhee_parried_in_dive = 0
-		_begin_telegraph(0.34, "parryable", dir, arena)
-		_melee_cd = BYAKHEE_DIVE_GAP
-	else:
-		var orbit: Vector2 = Vector2(-dir.y, dir.x) * sin(_time * 1.6) * 0.85
-		pos2d += (nav_dir * 0.55 + orbit) * get_move_speed() * aggro_mult * delta
-
-
-## 苍白面具傀儡师：后撤保距，周期性用金色丝线锁住最多 2 名友军（1 HP 不死）。
-func _step_puppeteer(dist: float, dir: Vector2, nav_dir: Vector2, arena: Node, delta: float) -> void:
-	if dist < 300.0:
-		pos2d -= dir * get_move_speed() * delta
-	elif dist > 420.0:
-		pos2d += nav_dir * get_move_speed() * delta
-	_puppeteer_link_cd -= cadence_delta(delta)
-	if _puppeteer_link_cd <= 0.0:
-		_puppeteer_link_cd = PUPPETEER_LINK_CD
-		_refresh_immortal_links(arena)
-	_sync_link_visuals(arena, delta)
-
-
-func _refresh_immortal_links(arena: Node) -> void:
-	var targets: Array = []
-	for candidate in arena.get("_enemies"):
-		if not is_instance_valid(candidate) or candidate == self or candidate.is_boss or candidate.is_phantom:
-			continue
-		if candidate.pos2d.distance_to(pos2d) > PUPPETEER_LINK_RANGE:
-			continue
-		targets.append(candidate)
-		if targets.size() >= PUPPETEER_MAX_LINKS:
-			break
-	for ref in _linked_targets:
-		var old: EnemyActor = ref.get_ref() if ref != null else null
-		if is_instance_valid(old) and not old in targets:
-			old.break_immortal_link()
-	_linked_targets.clear()
-	for target in targets:
-		target.linked_immortal = true
-		_linked_targets.append(weakref(target))
-	AudioSfx.play("puppeteer_thread", 0.06, -2.0)
-	if not targets.is_empty() and arena.get("vfx") != null:
-		arena.get("vfx").spawn_ring(pos2d, 12.0, 96.0, GameData.COLOR_GOLD, 0.28, 3.4)
-
-
-func _sync_link_visuals(arena: Node, delta: float) -> void:
-	_link_beam_timer -= delta
-	if _link_beam_timer > 0.0 or arena.get("vfx") == null:
-		return
-	_link_beam_timer = 0.10
-	for ref in _linked_targets:
-		var target: EnemyActor = ref.get_ref() if ref != null else null
-		if is_instance_valid(target):
-			arena.get("vfx").spawn_beam(pos2d, target.pos2d, GameData.COLOR_GOLD, 5.0, 0.12)
-
-
-func break_immortal_link() -> void:
-	linked_immortal = false
-
-
-func set_spotlight_lit(lit: bool) -> void:
-	if _spotlight_lit == lit:
-		return
-	_spotlight_lit = lit
-	if _sprite != null:
-		_sprite.modulate = Color(1.35, 1.16, 0.72, 1.0) if lit else Color.WHITE
-
-
-## 傀儡师谢幕：丝线崩断，被连线的残血小怪连锁暴毙。
-func on_death(arena: Node) -> void:
-	if ai_type != "puppeteer":
-		return
-	for ref in _linked_targets:
-		var target: EnemyActor = ref.get_ref() if ref != null else null
-		if not is_instance_valid(target):
-			continue
-		target.break_immortal_link()
-		if arena.has_method("_apply_damage_to_enemy"):
-			arena.call("_apply_damage_to_enemy", target, 99999.0, Vector2.RIGHT, false, GameData.COLOR_GOLD, 40.0)
-	_linked_targets.clear()
-
-
-## 缺美术资产时的程序化替身：按 `body_color/accent_color` 生成体块，
-## 美术 agent 把 `sheet_path` 落盘后本替身自动失效。
 func _build_placeholder_body(target_h_m: float) -> void:
 	_placeholder_rig = PlaceholderRig.create(_placeholder_archetype(), target_h_m, radius, body_color, accent_color, is_boss)
 	add_child(_placeholder_rig)
 
 
-## 缺美术时按行为选剪影骨架，保证形体可读（人形剑客 / 飞行体 / 壮硕体）。
+## 缺美术时按行为选剪影骨架，保证形体可读（人形剑客 / 壮硕体）。
 func _placeholder_archetype() -> String:
-	if ai_type == "byakhee":
-		return PlaceholderRig.ARCH_FLYER
-	if ai_type in ["chaser", "puppeteer", "elite_reaper"] or is_boss:
+	if ai_type in ["chaser", "elite_reaper"] or is_boss:
 		return PlaceholderRig.ARCH_HUMANOID
 	return PlaceholderRig.ARCH_BRUTE

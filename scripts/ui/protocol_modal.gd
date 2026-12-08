@@ -103,7 +103,7 @@ func _refresh() -> void:
 	content.set_meta("close_btn", close_btn)
 
 	content.add_child(_label(
-		"通关任意章节解锁 · 每 1 级热力：局内深渊币 +15%%、局末得分 +25%% · 当前热力 %d（深渊币 ×%.2f / 得分 ×%.2f）"
+		"通关解锁 · 每 1 级热力：局内深渊币 +15%%、局末得分 +25%% · 当前热力 %d（深渊币 ×%.2f / 得分 ×%.2f）"
 		% [heat, SaveManager.get_credit_multiplier(), SaveManager.get_score_multiplier()],
 		12,
 		GameData.COLOR_GOLD if unlocked else Color(0.66, 0.72, 0.80)

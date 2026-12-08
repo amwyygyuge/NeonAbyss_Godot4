@@ -1,14 +1,14 @@
 extends Node
 
-## M3 chapter-select gating + M5 ancient protocols / endless loop regression.
-## Isolated profile: never touches the real player save.
+## M5 古神协议回归：解锁门槛、热力倍率与局内注入。
+## 隔离存档：绝不触碰真实玩家档。
 
 var checks: int = 0
 var failures: Array[String] = []
 var game: Node
 var arena: CombatArena
 var player: PlayerActor
-const TEST_SAVE := "user://m3_m5_regression.cfg"
+const TEST_SAVE := "user://protocols_regression.cfg"
 
 
 func _ready() -> void:
@@ -24,44 +24,19 @@ func check(condition: bool, description: String) -> void:
 
 func reset_save(is_cleared: bool) -> void:
 	SaveManager.profile_path = TEST_SAVE
-	SaveManager.unlocked_stages = {"stage_ch1_cthulhu": true, "stage_sector09_helipad": true}
 	SaveManager.stage_cleared.clear()
-	SaveManager.stage_best_wave.clear()
 	if is_cleared:
 		SaveManager.stage_cleared["stage_ch1_cthulhu"] = true
 	SaveManager.active_protocols.clear()
-	SaveManager.endless_best_wave = 0
-	SaveManager.last_selected_stage = RoomLibrary.DEFAULT_STAGE_ID
 
 
 func _run() -> void:
 	reset_save(false)
-	_check_chapter_gate()
 	_check_protocol_gate()
 	reset_save(true)
 	_check_protocol_rules()
-	_check_endless_curve()
 	await _check_in_run()
 	_report()
-
-
-func _check_chapter_gate() -> void:
-	var entries: Array[Dictionary] = RoomLibrary.selector_entries()
-	check(entries.size() == RoomLibrary.CHAPTERS.size() + 1, "selector = story chapters + endless slot")
-	check(str(entries[entries.size() - 1]["id"]) == RoomLibrary.ENDLESS_STAGE_ID, "endless is the last selector slot")
-	check(RoomLibrary.selector_index(RoomLibrary.ENDLESS_STAGE_ID) == entries.size() - 1, "endless selector index roundtrip")
-	check(RoomLibrary.is_chapter_launchable("stage_sector09_helipad"), "chapter 1 launchable by default")
-	SaveManager.save_profile()
-	check(not RoomLibrary.is_chapter_launchable("stage_ch3_shub"), "unbuilt chapter 3 never launchable")
-	check(not RoomLibrary.has_stage_content("stage_ch3_shub"), "chapter 3 has no battlefield yet")
-	check(not SaveManager.set_selected_stage("stage_ch3_shub"), "selecting an unbuilt chapter is rejected")
-	check(SaveManager.last_selected_stage == RoomLibrary.DEFAULT_STAGE_ID, "rejected selection keeps the previous stage")
-	check(not RoomLibrary.is_chapter_launchable(RoomLibrary.ENDLESS_STAGE_ID), "endless locked before any clear")
-	SaveManager.last_selected_stage = "stage_ch3_shub"
-	SaveManager.save_profile()
-	check(SaveManager.last_selected_stage == "stage_ch3_shub", "profile can persist a stale selection")
-	SaveManager.load_profile()
-	check(SaveManager.last_selected_stage == RoomLibrary.DEFAULT_STAGE_ID, "profile load sanitises an unlaunchable stage")
 
 
 func _check_protocol_gate() -> void:
@@ -102,24 +77,8 @@ func _check_protocol_rules() -> void:
 	check(SaveManager.get_protocol_heat() == 0, "clear_protocols resets heat")
 
 
-func _check_endless_curve() -> void:
-	check(is_equal_approx(EndlessController.enemy_hp_mult(1), 1.0), "loop 1 keeps base HP")
-	check(is_equal_approx(EndlessController.enemy_hp_mult(2), 1.28), "loop 2 HP x1.28")
-	check(is_equal_approx(EndlessController.enemy_damage_mult(3), 1.2544), "loop 3 damage x1.12^2")
-	check(EndlessController.cumulative_wave(2, 3) == 8, "cumulative wave counts earlier loops")
-	check(EndlessController.blueprint_id_for_loop(1) == RoomLibrary.DEFAULT_STAGE_ID, "loop 1 uses the built battlefield")
-	check(EndlessController.boss_id_for_loop(2) == "boss_hastur", "endless boss rotates over built stages")
-	check(RoomLibrary.is_chapter_launchable(RoomLibrary.ENDLESS_STAGE_ID), "endless unlocks after one clear")
-	check(not RoomLibrary.is_chapter_launchable("stage_ch3_shub"), "clearing ch1 still cannot launch the unbuilt ch3")
-	SaveManager.record_run_end(RoomLibrary.ENDLESS_STAGE_ID, false, 12, 500, 0, 0, 0)
-	check(SaveManager.endless_best_wave == 12, "endless run records its best wave")
-	SaveManager.record_endless_wave(7)
-	check(SaveManager.endless_best_wave == 12, "a lower wave never lowers the record")
-
-
 func _check_in_run() -> void:
 	SaveManager.active_protocols = ["proto_haste", "proto_glass_hero", "proto_tight_parry", "proto_elite_surge"]
-	SaveManager.last_selected_stage = RoomLibrary.DEFAULT_STAGE_ID
 	game = load("res://scenes/main.tscn").instantiate()
 	add_child(game)
 	arena = game.arena
@@ -127,7 +86,6 @@ func _check_in_run() -> void:
 	await get_tree().process_frame
 	var title_min: Vector2 = game.hud._title_panel.get_combined_minimum_size()
 	check(title_min.y <= 720.0, "title screen fits a 720p viewport (min height %d)" % int(title_min.y))
-	check(game.overlay._stage_panel.visible, "chapter selector shows on the title screen")
 
 	await capture("title")
 	game.hud.protocol_modal.open()
@@ -150,44 +108,24 @@ func _check_in_run() -> void:
 	check(is_equal_approx(probe.speed, float(GameData.ENEMIES["cyber_husk"]["speed"]) * 1.18), "spawned enemies move 18% faster")
 	check(probe.protocols.is_active("proto_glass_hero"), "enemies share the run's pact snapshot")
 
-	await _check_endless_run()
-
 	game.queue_free()
 	await get_tree().process_frame
-
-
-func _check_endless_run() -> void:
-	SaveManager.active_protocols.clear()
-	SaveManager.last_selected_stage = RoomLibrary.ENDLESS_STAGE_ID
-	arena.start_new_run(RoomLibrary.ENDLESS_STAGE_ID)
-	check(arena.is_endless_run(), "endless stage starts in endless mode")
-	check(arena.director.endless and arena.director.total_waves == EndlessController.LOOP_LENGTH, "endless loop is 5 waves")
-	check(arena.waves_reached() == 1, "first endless wave counts as 1")
-	arena.director.wave_number = arena.director.total_waves
-	arena._advance_endless_loop()
-	check(arena.director.loop_index == 2, "loop 2 begins after the loop boss")
-	check(arena.director.wave_number == 1, "loop 2 restarts at wave 1")
-	check(arena.waves_reached() == 6, "loop 2 wave 1 is cumulative wave 6")
-	check(SaveManager.endless_best_wave >= 5, "loop boss records the reached wave")
-	var loop_probe: EnemyActor = arena._spawn_enemy("cyber_husk", Vector2(-260, 0), 1.0)
-	check(loop_probe.max_hp > float(GameData.ENEMIES["cyber_husk"]["hp"]), "loop 2 enemies scale their HP")
-	arena.stop_run()
 
 
 func _report() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE + ".tmp"))
-	print("M3 CHAPTERS / M5 PROTOCOLS + ENDLESS: %d checks / %d failures" % [checks, failures.size()])
+	print("M5 PROTOCOLS: %d checks / %d failures" % [checks, failures.size()])
 	get_tree().quit(0 if failures.is_empty() else 1)
 
 
-## Rendered proof only in a real window with `-- --capture-m3m5`; headless skips it.
+## Rendered proof only in a real window with `-- --capture-protocols`; headless skips it.
 func capture(label: String) -> void:
-	if DisplayServer.get_name() == "headless" or "--capture-m3m5" not in OS.get_cmdline_user_args():
+	if DisplayServer.get_name() == "headless" or "--capture-protocols" not in OS.get_cmdline_user_args():
 		return
 	await get_tree().process_frame
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
-	var dir: String = "res://docs/expansion/validation_m3_m5"
+	var dir: String = "res://docs/expansion/validation_protocols"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))
 	get_viewport().get_texture().get_image().save_png(dir + "/" + label + ".png")

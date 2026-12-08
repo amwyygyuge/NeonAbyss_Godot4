@@ -114,8 +114,6 @@ var active_relic_id: String = ""
 var sidearm_loadout: Array[String] = ["pulse_rifle", "neon_shotgun", "rail_cannon"]
 var active_primary_id: String = "pulse_rifle"
 var _primary_index: int = 0
-var temp_shield: float = 0.0
-var temp_shield_max: float = 25.0
 var _melee_swing_counter: int = 0
 var _style_rank_id: String = "D"
 
@@ -204,8 +202,6 @@ var _guard_hit_ripple: float = 0.0
 var _guard_facing_ang: float = 0.0
 var _overdrive_ring: MeshInstance3D = null
 var _overdrive_ring_mat: StandardMaterial3D = null
-var _pale_spot: MeshInstance3D = null
-var _pale_spot_mat: ShaderMaterial = null
 var _overdrive_ready_announced: bool = false
 var _hero_light: OmniLight3D = null
 var _hero_light_boost: float = 0.0
@@ -357,19 +353,6 @@ func _build_3d_visuals() -> void:
 	_overdrive_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_overdrive_ring.visible = false
 	add_child(_overdrive_ring)
-
-	# Pale Mask stage spotlight: the relic lights a moving light pool under the hero.
-	_pale_spot = MeshInstance3D.new()
-	var spot_mesh := PlaneMesh.new()
-	spot_mesh.size = Vector2(2.7, 2.7)
-	_pale_spot.mesh = spot_mesh
-	_pale_spot.position = Vector3(0.0, 0.07, 0.0)
-	_pale_spot_mat = ShaderMaterial.new()
-	_pale_spot_mat.shader = load("res://shaders/pale_mask_spot.gdshader")
-	_pale_spot.material_override = _pale_spot_mat
-	_pale_spot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_pale_spot.visible = false
-	add_child(_pale_spot)
 
 	_riposte_ring = MeshInstance3D.new()
 	var rip_mesh := TorusMesh.new()
@@ -667,7 +650,6 @@ func reset_for_run() -> void:
 	active_melee_id = "cyber_katana"
 	active_relic_id = SaveManager.equipped_relic
 	sidearm_loadout = GameData.SIDEARM_ORDER.duplicate()
-	temp_shield = 0.0
 	_melee_swing_counter = 0
 	_style_rank_id = "D"
 	_primary_index = 0
@@ -724,7 +706,6 @@ func get_build_summary() -> Dictionary:
 		"weapon_levels": weapon_levels.duplicate(),
 		"equipped_melee": active_melee_id,
 		"equipped_relic": active_relic_id,
-		"temp_shield": temp_shield,
 		"chassis_levels": chassis_levels.duplicate(),
 		"actions": unlocked_run_actions.duplicate(),
 	}
@@ -1070,10 +1051,7 @@ func modify_san(delta_san: float) -> void:
 func heal(amount: float) -> void:
 	if _is_dead:
 		return
-	var overflow: float = maxf(0.0, (hp + amount) - max_hp)
 	hp = minf(hp + amount, max_hp)
-	if overflow > 0.0 and has_relic("relic_fertile_gland"):
-		temp_shield = minf(temp_shield_max, temp_shield + overflow)
 	hp_changed.emit(hp, max_hp)
 
 
@@ -1133,10 +1111,6 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 
 	# 3. Direct Hit! (Dual-Route Real Risk: Abyss Frenzy takes +20% damage; Cyber Sync loses extra -8 SAN shock!)
 	var dmg_taken: float = amount * (1.20 if is_abyss_frenzy() else 1.0) * protocols.damage_taken_mult()
-	if temp_shield > 0.0:
-		var absorbed: float = minf(temp_shield, dmg_taken)
-		temp_shield -= absorbed
-		dmg_taken -= absorbed
 	var was_cyber_sync: bool = (san >= 75.0)
 	hp = maxf(hp - dmg_taken, 0.0)
 	invuln_timer = 0.50 + invuln_bonus
@@ -1647,21 +1621,11 @@ func step_player(delta: float, arena: Node) -> void:
 			var s_od: float = 1.05 + 0.10 * sin(_time * 14.0)
 			_overdrive_ring.scale = Vector3(s_od, 0.14, s_od)
 
-	if _pale_spot != null:
-		var pale_on: bool = is_pale_mask_active()
-		_pale_spot.visible = pale_on
-		if pale_on:
-			var pulse: float = 0.86 + 0.10 * sin(_time * 5.4)
-			_pale_spot.scale = Vector3(pulse, 1.0, pulse)
-			_pale_spot.rotation.y = _time * 0.6
-			if _pale_spot_mat != null:
-				_pale_spot_mat.set_shader_parameter("energy", 0.92 + 0.22 * sin(_time * 7.2))
-
 	_update_riposte_visuals(delta, arena)
 	if _hero_light != null:
 		var base_col: Color = GameData.COLOR_CYBER_CYAN if is_cyber_sync() else (GameData.COLOR_ABYSS_PURPLE if is_abyss_frenzy() else Color(0.28, 0.88, 1.0))
 		_hero_light.light_color = GameData.COLOR_GOLD if parry_counter_timer > 0.0 else _hero_light_color.lerp(base_col, 0.35)
-		_hero_light.light_energy = (2.4 if is_pale_mask_active() else (1.15 if is_overdrive() else 0.48)) + _hero_light_boost * 0.48 + (1.4 if parry_counter_timer > 0.0 else 0.0)
+		_hero_light.light_energy = (1.15 if is_overdrive() else 0.48) + _hero_light_boost * 0.48 + (1.4 if parry_counter_timer > 0.0 else 0.0)
 
 	# On-character one-shot pop alert when Overdrive hits 100% (announces route-specific Ultimate!)
 	if overdrive_meter >= 100.0 and not is_overdrive() and not _overdrive_ready_announced:
@@ -1760,8 +1724,7 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 	elif _exec_heal_cd_timer <= 0.0:
 		var heal_amt: float = 5.0 + exec_heal_bonus
 		heal(heal_amt)
-		var gland_sub: float = 2.0 if has_relic("relic_fertile_gland") else 0.0
-		_exec_heal_cd_timer = maxf(1.2, 6.5 - exec_heal_cd_reduction - gland_sub)
+		_exec_heal_cd_timer = maxf(1.2, 6.5 - exec_heal_cd_reduction)
 		if arena.get("vfx") != null:
 			arena.get("vfx").spawn_text(pos2d + Vector2(0, -18), "+%d 生命" % int(round(heal_amt)), Color(0.28, 1.0, 0.56, 1.0), false)
 	add_sidearm_ammo(20.0)
@@ -1904,9 +1867,6 @@ func has_relic(relic_id: String) -> bool:
 
 func get_melee_combo_max() -> int:
 	return 3
-
-func is_pale_mask_active() -> bool:
-	return has_relic("relic_pale_mask") and _style_rank_id in ["S", "SS", "ABYSS"]
 
 func get_chassis_level(chassis_id: String) -> int:
 	return int(chassis_levels.get(chassis_id, 0))

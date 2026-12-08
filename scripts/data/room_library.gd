@@ -7,60 +7,6 @@ extends RefCounted
 ## - Built-in SAN Reactive Floor Shader & reserved SAN Reactive Component Hooks
 
 const DEFAULT_STAGE_ID: String = "stage_sector09_helipad"
-const STAGE_ORDER: Array[String] = [
-	"stage_sector09_helipad",
-	"stage_ch2_hastur",
-]
-
-## 无尽深渊：没有自己的战场，轮回按 `STAGE_ORDER` 轮换已建成的场地与 Boss。
-const ENDLESS_STAGE_ID: String = "stage_endless"
-const ENDLESS_ENTRY: Dictionary = {
-	"id": ENDLESS_STAGE_ID,
-	"blueprint": DEFAULT_STAGE_ID,
-	"chapter": "∞",
-	"name": "无尽深渊 // ENDLESS PROTOCOL",
-	"color": Color(1.0, 0.86, 0.30, 1.0),
-}
-
-## Title-selector catalog. `blueprint` empty = battlefield not built yet: the
-## chapter stays visible as a roadmap slot but can never be launched.
-const CHAPTERS: Array[Dictionary] = [
-	{
-		"id": "stage_ch1_cthulhu",
-		"blueprint": "stage_sector09_helipad",
-		"chapter": "第 1 章",
-		"name": "拉莱耶 · 深渊收容停机坪",
-		"color": Color(0.0, 0.94, 1.0, 1.0),
-	},
-	{
-		"id": "stage_ch2_hastur",
-		"blueprint": "stage_ch2_hastur",
-		"chapter": "第 2 章",
-		"name": "卡尔克萨 · 黄衣剧场",
-		"color": Color(1.0, 0.72, 0.02, 1.0),
-	},
-	{
-		"id": "stage_ch3_shub",
-		"blueprint": "",
-		"chapter": "第 3 章",
-		"name": "生化母巢 · 万千血肉培养库",
-		"color": Color(0.85, 0.12, 0.28, 1.0),
-	},
-	{
-		"id": "stage_ch4_yog",
-		"blueprint": "",
-		"chapter": "第 4 章",
-		"name": "门扉矩阵 · 全知时空",
-		"color": Color(0.55, 0.36, 0.98, 1.0),
-	},
-	{
-		"id": "stage_ch5_nyarlathotep",
-		"blueprint": "",
-		"chapter": "第 5 章",
-		"name": "伏行之混沌 · 宿命终局",
-		"color": Color(1.0, 0.16, 0.42, 1.0),
-	},
-]
 
 ## --- 1. Visual Biome Theme (Desktop Forward+ & WebGL2 Compatibility-safe palette) ---
 const THEMES: Dictionary = {
@@ -78,21 +24,6 @@ const THEMES: Dictionary = {
 		"neon_accent": Color(0.60, 0.20, 0.98, 1.0),
 		"border_color": Color(1.0, 0.74, 0.18, 1.0),
 		"rain_enabled": true,
-	},
-	"carcosa_theater": {
-		"name": "卡尔克萨黄衣剧场",
-		"floor_tint": Color(0.72, 0.62, 0.42, 1.0),
-		"wall_tint": Color(0.34, 0.24, 0.22, 1.0),
-		"ambient_color": Color(0.20, 0.14, 0.10, 1.0),
-		"ambient_energy": 0.58,
-		"key_color": Color(1.0, 0.72, 0.02, 1.0),
-		"key_energy": 1.62,
-		"fog_albedo": Color(0.36, 0.31, 0.26, 1.0),
-		"neon_primary": Color(1.0, 0.72, 0.02, 1.0),
-		"neon_secondary": Color(0.86, 0.86, 0.82, 1.0),
-		"neon_accent": Color(0.61, 0.11, 0.35, 1.0),
-		"border_color": Color(0.98, 0.90, 0.72, 1.0),
-		"rain_enabled": false,
 	},
 }
 
@@ -294,142 +225,6 @@ const STAGE_BLUEPRINTS: Dictionary = {
 			},
 		],
 	},
-	"stage_ch2_hastur": {
-		"id": "stage_ch2_hastur",
-		"stage_index": 2,
-		"display_name": "CARCOSA-02 // 卡尔克萨黄衣剧场",
-		"subtitle": "焦金舞台地砖 · 移动聚光灯 · 破损黄绸全息幕布",
-		"theme_id": "carcosa_theater",
-		"landmark_type": "carcosa_theater_stage",
-		"gimmick_id": "none",
-		"gimmick_name": "黄印舞台聚光灯",
-		"gimmick_desc": "金色聚光灯沿 8 字轨道缓慢巡场（第 4 波起双灯）：灯下敌人更快更凶，但你在灯下的弹反失衡 ×1.8、风格 ×2.0，击杀额外回 12% 超载！",
-		"half_size": Vector2(1500.0, 1060.0),
-		"player_spawn": Vector2(0.0, 520.0),
-		"terminal_anchor": Vector2(0.0, 400.0),
-		"layout_seed": 302026,
-		"difficulty_base": 1.03,
-		"difficulty_per_wave": 0.13,
-		"boss_id": "boss_hastur",
-		"boss_title_override": "黄衣之王 · 哈斯塔",
-		"boss_hp_mult": 1.0,
-		"boss_adds": ["byakhee_dancer", "carcosa_puppeteer"],
-		# 舞台两侧的破损全息剧场柱：给聚光灯下拼刀留出可绕背的立柱
-		"solid_walls": [
-			{"pos": Vector2(-620.0, -260.0), "size": Vector2(132.0, 132.0), "height": 3.6, "kind": "theater_pillar"},
-			{"pos": Vector2(620.0, -260.0), "size": Vector2(132.0, 132.0), "height": 3.6, "kind": "theater_pillar"},
-			{"pos": Vector2(-620.0, 300.0), "size": Vector2(132.0, 132.0), "height": 3.6, "kind": "theater_pillar"},
-			{"pos": Vector2(620.0, 300.0), "size": Vector2(132.0, 132.0), "height": 3.6, "kind": "theater_pillar"},
-		],
-		"props": [
-			{"prop": "crate", "pos": Vector2(-360.0, -760.0), "rot": 8.0, "h": 0.92, "r": 46.0, "hp": 90.0},
-			{"prop": "crate", "pos": Vector2(360.0, -760.0), "rot": -14.0, "h": 0.92, "r": 46.0, "hp": 90.0},
-			{"prop": "gurney", "pos": Vector2(-1080.0, 620.0), "rot": 26.0, "h": 1.12, "r": 54.0, "hp": 74.0},
-			{"prop": "gurney", "pos": Vector2(1080.0, 620.0), "rot": -26.0, "h": 1.12, "r": 54.0, "hp": 74.0},
-			{"prop": "terminal", "pos": Vector2(-1120.0, -120.0), "rot": 16.0, "h": 1.70, "r": 46.0, "hp": 110.0},
-			{"prop": "terminal", "pos": Vector2(1120.0, -120.0), "rot": -16.0, "h": 1.70, "r": 46.0, "hp": 110.0},
-		],
-		"spawn_points": [
-			Vector2(0.0, 0.0),
-			Vector2(0.0, -820.0),
-			Vector2(-1240.0, -780.0),
-			Vector2(1240.0, -780.0),
-			Vector2(-1300.0, 60.0),
-			Vector2(1300.0, 60.0),
-			Vector2(-1100.0, 860.0),
-			Vector2(1100.0, 860.0),
-		],
-		"waves": [
-			{
-				"title": "第 1 波 // 第一幕 · 黄衣登场",
-				"is_elite": false,
-				"batches": [
-					{"delay": 0.45, "trigger_remaining": 0, "spawns": [
-						{"id": "cyber_husk", "count": 3, "sp": 1},
-						{"id": "byakhee_dancer", "count": 2, "sp": 2},
-					]},
-					{"delay": 0.50, "trigger_remaining": 2, "spawns": [
-						{"id": "byakhee_dancer", "count": 2, "sp": 4},
-						{"id": "neon_bomber", "count": 2, "sp": 3},
-					]},
-				],
-			},
-			{
-				"title": "第 2 波 // 丝线提线 · 傀儡入席",
-				"is_elite": false,
-				"batches": [
-					{"delay": 0.40, "trigger_remaining": 0, "spawns": [
-						{"id": "byakhee_dancer", "count": 3, "sp": 2},
-						{"id": "carcosa_puppeteer", "count": 1, "sp": 6},
-					]},
-					{"delay": 0.55, "trigger_remaining": 2, "spawns": [
-						{"id": "cyber_husk", "count": 3, "sp": 1},
-						{"id": "neon_bomber", "count": 3, "sp": 5},
-					]},
-				],
-			},
-			{
-				"title": "第 3 波 // 双傀儡 · 黄印不死锁血",
-				"is_elite": false,
-				"batches": [
-					{"delay": 0.40, "trigger_remaining": 0, "spawns": [
-						{"id": "carcosa_puppeteer", "count": 2, "sp": 2},
-						{"id": "cyber_husk", "count": 3, "sp": 4},
-						{"id": "byakhee_dancer", "count": 2, "sp": 3},
-					]},
-					{"delay": 0.55, "trigger_remaining": 3, "spawns": [
-						{"id": "byakhee_dancer", "count": 3, "sp": 7},
-						{"id": "eyeball_drone", "count": 2, "sp": 1},
-					]},
-				],
-			},
-			{
-				"title": "第 4 波 // 精英登台 · 第二束聚光灯亮起",
-				"is_elite": true,
-				"batches": [
-					{"delay": 0.45, "trigger_remaining": 0, "spawns": [
-						{"id": "abyss_reaper", "count": 1, "sp": 1},
-						{"id": "carcosa_puppeteer", "count": 2, "sp": 5},
-						{"id": "byakhee_dancer", "count": 3, "sp": 2},
-					]},
-					{"delay": 0.60, "trigger_remaining": 2, "spawns": [
-						{"id": "cyber_husk", "count": 3, "sp": 3},
-						{"id": "neon_bomber", "count": 3, "sp": 6},
-					]},
-				],
-			},
-			{
-				"title": "第 5 波 // 空中折返斩 · 三连弹反考核",
-				"is_elite": false,
-				"batches": [
-					{"delay": 0.40, "trigger_remaining": 0, "spawns": [
-						{"id": "byakhee_dancer", "count": 4, "sp": 1},
-						{"id": "carcosa_puppeteer", "count": 1, "sp": 7},
-						{"id": "tentacle_host", "count": 2, "sp": 3},
-					]},
-					{"delay": 0.55, "trigger_remaining": 3, "spawns": [
-						{"id": "byakhee_dancer", "count": 3, "sp": 5},
-						{"id": "neon_bomber", "count": 3, "sp": 2},
-					]},
-				],
-			},
-			{
-				"title": "第 6 波 // 终幕前夜 · 双收割者与首席傀儡师",
-				"is_elite": true,
-				"batches": [
-					{"delay": 0.45, "trigger_remaining": 0, "spawns": [
-						{"id": "abyss_reaper", "count": 2, "sp": 1},
-						{"id": "carcosa_puppeteer", "count": 2, "sp": 4},
-						{"id": "byakhee_dancer", "count": 4, "sp": 2},
-					]},
-					{"delay": 0.60, "trigger_remaining": 3, "spawns": [
-						{"id": "cyber_husk", "count": 4, "sp": 6},
-						{"id": "byakhee_dancer", "count": 3, "sp": 7},
-					]},
-				],
-			},
-		],
-	},
 }
 
 
@@ -441,87 +236,13 @@ static func get_terminal_def(term_id: String) -> Dictionary:
 	return TERMINAL_DEFS.get(term_id, TERMINAL_DEFS["cyber_chip"])
 
 
-static func chapter_ids() -> Array[String]:
-	var ids: Array[String] = []
-	for chapter in CHAPTERS:
-		ids.append(str(chapter["id"]))
-	return ids
-
-## Everything the title selector may page through: story chapters, then the
-## endless mode slot, which has no battlefield of its own.
-static func selector_entries() -> Array[Dictionary]:
-	var entries: Array[Dictionary] = CHAPTERS.duplicate()
-	entries.append(ENDLESS_ENTRY)
-	return entries
+static func get_stage(stage_id: String = "") -> RoomData:
+	return RoomData.from_dict(STAGE_BLUEPRINTS[resolve_blueprint_id(stage_id)])
 
 
-static func selector_index(stage_id: String) -> int:
-	var canonical: String = SaveManager.canonical_stage_id(stage_id)
-	var entries: Array[Dictionary] = selector_entries()
-	for i in range(entries.size()):
-		if str(entries[i]["id"]) == canonical:
-			return i
-	return 0
-
-
-
-## 章节目录（标题选择器数据源）：`CHAPTERS` 为剧情章，`ENDLESS_ENTRY` 为无尽槽位；
-## `selector_entries()` 是 UI 唯一遍历入口，`is_chapter_launchable()` 是唯一放行闸门。
-
-static func get_chapter(stage_id: String) -> Dictionary:
-	var canonical: String = SaveManager.canonical_stage_id(stage_id)
-	if canonical == ENDLESS_STAGE_ID:
-		return ENDLESS_ENTRY
-	for chapter in CHAPTERS:
-		if str(chapter["id"]) == canonical:
-			return chapter
-	return CHAPTERS[0]
-
-
-static func chapter_index(stage_id: String) -> int:
-	var canonical: String = SaveManager.canonical_stage_id(stage_id)
-	if canonical == ENDLESS_STAGE_ID:
-		return CHAPTERS.size()
-	for i in range(CHAPTERS.size()):
-		if str(CHAPTERS[i]["id"]) == canonical:
-			return i
-	return 0
-
-
-## False for roadmap slots whose battlefield has not been built yet.
-static func has_stage_content(stage_id: String) -> bool:
-	var blueprint: String = str(get_chapter(stage_id).get("blueprint", ""))
-	return STAGE_BLUEPRINTS.has(blueprint)
-
-
-## Launch gating for the title selector: the battlefield must exist AND the profile
-## must own the chapter. Roadmap slots and locked chapters are never launchable, so
-## selecting them can never fall back to chapter 1 behind the player's back.
-static func is_chapter_launchable(stage_id: String) -> bool:
-	var canonical: String = SaveManager.canonical_stage_id(stage_id)
-	if canonical == ENDLESS_STAGE_ID:
-		return SaveManager.is_endless_unlocked()
-	return has_stage_content(canonical) and SaveManager.is_stage_unlocked(canonical)
-
-
+## 旧存档仍可能写入旧章节 ID（`stage_ch1_cthulhu`）；单章节版本只有
+## 一块战场，任何未知 ID 都回到停机坪，避免加载到不存在的蓝图。
 static func resolve_blueprint_id(stage_id: String) -> String:
 	if STAGE_BLUEPRINTS.has(stage_id):
 		return stage_id
-	var blueprint: String = str(get_chapter(stage_id).get("blueprint", ""))
-	return blueprint if STAGE_BLUEPRINTS.has(blueprint) else DEFAULT_STAGE_ID
-
-
-static func get_stage(stage_id: String = "") -> RoomData:
-	var wanted: String = stage_id if stage_id != "" else DEFAULT_STAGE_ID
-	if not has_stage_content(wanted):
-		push_warning("RoomLibrary: chapter '%s' has no battlefield yet; loading %s" % [wanted, resolve_blueprint_id(wanted)])
-	return RoomData.from_dict(STAGE_BLUEPRINTS[resolve_blueprint_id(wanted)])
-
-
-static func get_stage_by_index(idx: int) -> RoomData:
-	var safe_i: int = clampi(idx, 0, STAGE_ORDER.size() - 1)
-	return get_stage(STAGE_ORDER[safe_i])
-
-
-static func list_stage_ids() -> Array[String]:
-	return STAGE_ORDER.duplicate()
+	return DEFAULT_STAGE_ID

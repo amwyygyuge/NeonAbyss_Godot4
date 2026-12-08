@@ -9,7 +9,6 @@ extends Node3D
 ## resolvable while scripts are still being imported.
 const MECHANICS_PATHS: Array[String] = [
 	"res://scripts/stages/ch1_cthulhu_mechanics.gd",
-	"res://scripts/stages/ch2_hastur_mechanics.gd",
 ]
 
 var _plugins: Array[StageMechanics] = []
@@ -21,11 +20,10 @@ func _ready() -> void:
 
 
 func activate_stage(stage_id: String) -> void:
-	var canonical: String = SaveManager.canonical_stage_id(stage_id)
 	_active.clear()
 	for plugin in _plugins:
 		plugin.reset()
-		if _is_plugin_for_stage(plugin, canonical, stage_id):
+		if plugin.supported_stages().has(stage_id):
 			_active.append(plugin)
 
 
@@ -96,21 +94,6 @@ func is_wave_clear_blocked() -> bool:
 	return false
 
 
-## Active chapter zones multiply each other (two overlapping buffs stack).
-func player_parry_stagger_mult(p_pos: Vector2) -> float:
-	var mult: float = 1.0
-	for plugin in _active:
-		mult *= plugin.player_parry_stagger_mult(p_pos)
-	return mult
-
-
-func player_style_mult(p_pos: Vector2) -> float:
-	var mult: float = 1.0
-	for plugin in _active:
-		mult *= plugin.player_style_mult(p_pos)
-	return mult
-
-
 func _install_plugins() -> void:
 	for path in MECHANICS_PATHS:
 		var script_res: Script = load(path)
@@ -120,8 +103,3 @@ func _install_plugins() -> void:
 		var plugin: StageMechanics = script_res.new()
 		add_child(plugin)
 		_plugins.append(plugin)
-
-
-func _is_plugin_for_stage(plugin: StageMechanics, canonical_stage_id: String, raw_stage_id: String) -> bool:
-	var stages: PackedStringArray = plugin.supported_stages()
-	return stages.has(canonical_stage_id) or stages.has(raw_stage_id)

@@ -77,7 +77,6 @@
   - Wave 6：双收割者与眷属终末防线，保留黑市与补给整备；
   - Wave 7：Boss **CTHULHU-OS** 从中央深渊井升起决战（共 **6 个普通波次 + Boss**，与总纲、现有 RunDirector 一致）。
 - **首通永久奖励**（写入 `SaveManager`）：
-  - 解锁 **第 2 章（卡尔克萨黄衣剧场）**；
   - 解锁古神遗物 **`relic_cthulhu_eye`（克苏鲁梦核）**。
 
 ---
@@ -89,7 +88,7 @@
 - **修改文件**：
   - `scripts/autoload/game_data.gd`（新增 `deep_one_raider`、`star_spawn_brood`、`spawn_larva` 敌人表项与第 1 章波次权重）
   - `scripts/entities/enemy.gd`（支持 `deep_one_raider` 潜行水花+二连金光扑斩、`star_spawn_brood` 死亡产卵钩子、Boss 触手金光横扫）
-  - `scripts/core/arena.gd`（加载当前章节的 `stage_mechanics` 节点并转发 `step()`、武器击飞罐体、卵囊与沉眠之眼受击判定）
+  - `scripts/core/arena.gd`（加载当前战场的 `stage_mechanics` 节点并转发 `step()`、武器击飞罐体、卵囊与沉眠之眼受击判定）
 - **待补充美术资产（开发初期可用程序化 3D Mesh / 着色变体精灵占位）**：
   - `enemy_deep_one_sheet.png`（深潜者突击兵精灵表）、`enemy_star_spawn_sheet.png`（星之眷属卵囊体）、压载能量罐 3D 道具、克苏鲁沉眠之眼 3D 悬浮球体。
 
@@ -107,5 +106,4 @@
 - 四根能源锚桩移至 `(±440, ±300)`，使 660px 潮汐覆盖范围内确实存在柱后安全区；碰撞与渲染使用同一位置。
 - Boss 新横扫由独立 `scripts/entities/cthulhu_boss.gd` 托管，继承原两阶段弹幕；场地与弱点由 `ch1_cthulhu_mechanics.gd` 托管。
 - 每波 2 罐，卵囊未解决前不会提前结算清波；Boss 眼的 26s 周期从睁眼计时，击破扣血不受暴击/失衡增伤放大。
-- 第 2 章仅写入解锁记录；本里程碑不生成尚未实现的第二章地图。
 - 自动化、真实渲染截图与边界说明见 `validation_weapon_rollback/README.md`。

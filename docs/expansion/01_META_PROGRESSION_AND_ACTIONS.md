@@ -2,7 +2,7 @@
 
 - **所属里程碑**：M1（首个核心成长包）
 - **前置依赖**：无
-- **设计变更说明（方案 A）**：已取消局外「神经义体改造台」与永久数值养成，将 5 项底盘插件与 6 项基础动作特性全部迁入**局内波次间黑市商店**，配合战地补给、随机折扣与货架刷新，形成高纯度肉鸽单局滚雪球体验；`SaveManager` 专注纯横向解锁（章节/武器/遗物/协议）与战绩统计。
+- **设计变更说明（方案 A）**：已取消局外「神经义体改造台」与永久数值养成，将 5 项底盘插件与 6 项基础动作特性全部迁入**局内波次间黑市商店**，配合战地补给、随机折扣与货架刷新，形成高纯度肉鸽单局滚雪球体验；`SaveManager` 专注纯横向解锁（武器/遗物/协议）与战绩统计。
 
 ---
 
@@ -19,7 +19,7 @@
 
 ## 二、 `SaveManager` 统一持久化契约（纯横向解锁与战绩，不持久化数值成长）
 
-在 `scripts/autoload/save_manager.gd` 中规范以下持久化字段与公开 API（供后续包 `02`~`08` 直接调用，不再破坏存档结构）：
+在 `scripts/autoload/save_manager.gd` 中规范以下持久化字段与公开 API（供后续包直接调用，不再破坏存档结构）：
 
 ```gdscript
 # Horizontal unlocks, loadout selection & records (saved to user://save_profile.cfg)
@@ -27,20 +27,17 @@ var unlocked_weapons: Dictionary = {      # default unlocked
     "cyber_katana": true, "pulse_rifle": true, "neon_shotgun": true
 }
 var unlocked_relics: Dictionary = {}      # {"relic_cthulhu_eye": bool, ...}
-var unlocked_stages: Dictionary = {"stage_sector09_helipad": true, "stage_ch1_cthulhu": true}
 var equipped_melee: String = "cyber_katana"
 var equipped_relic: String = ""
-var active_protocols: Array[String] = []  # reserved for M5 endgame heat modifiers
-var endless_best_wave: int = 0            # reserved for M5 endless leaderboard
+var active_protocols: Array[String] = []  # M5 endgame heat modifiers
 ```
 
 公开 API：
 - `unlock_weapon(weapon_id: String) -> void` / `is_weapon_unlocked(weapon_id: String) -> bool`
 - `unlock_relic(relic_id: String) -> void` / `is_relic_unlocked(relic_id: String) -> bool`
-- `unlock_stage(stage_id: String) -> void` / `is_stage_unlocked(stage_id: String) -> bool`
 - `set_equipped_melee(weapon_id: String) -> bool` / `set_equipped_relic(relic_id: String) -> bool`
-- `get_protocol_heat() -> int` / `get_credit_multiplier() -> float` / `get_score_multiplier() -> float`（供 M5 协议直接扩展，M1 默认热力 0、倍率 1.0）
-- `record_run_start(stage_id: String)` / `record_run_end(stage_id: String, victory: bool, wave_reached: int, run_score: int, kills: int, parries: int, executions: int) -> Dictionary`（记录战绩、首通状态与得分倍率，不再发放局外数值货币）
+- `get_protocol_heat() -> int` / `get_credit_multiplier() -> float` / `get_score_multiplier() -> float`（M1 默认热力 0、倍率 1.0）
+- `record_run_start()` / `record_run_end(victory: bool, wave_reached: int, run_score: int, kills: int, parries: int, executions: int) -> Dictionary`（记录战绩、首通状态与得分倍率，不再发放局外数值货币）
 
 ---
 

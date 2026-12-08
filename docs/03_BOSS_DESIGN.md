@@ -1,6 +1,6 @@
-# NEON ABYSS // 霓虹深渊 — Boss 战与多章节首领设计文档
+# NEON ABYSS // 霓虹深渊 — Boss 战设计文档
 
-> **核心定位**：每张精品竞技场章节的终极高潮（**Wave 7 / 7 关底 Boss 战**）。Boss 战不是纯数值血牛，而是将本章节前 6 波构筑好的**弹反、闪避子弹时间、失衡处决、掩体拉扯、地图专属机关与 SAN 路线大招**全部串联起来的巅峰演出。
+> **核心定位**：单章节精品竞技场的终极高潮（**Wave 7 / 7 关底 Boss 战**）。Boss 战不是纯数值血牛，而是将前 6 波构筑好的**弹反、闪避子弹时间、失衡处决、掩体拉扯、地图专属机关与 SAN 路线大招**全部串联起来的巅峰演出。
 
 ---
 
@@ -13,15 +13,12 @@
    - 此时触发 `[U]` 瞬闪斩杀不会直接秒杀，而是造成 **`11% MaxHP × (1 + 失衡增伤)`** 的巨额处决爆发 + 清空失衡条进入下一循环 + 强制回复 `+10 HP` 与大量弹药/超载！
    - 轨道炮（`rail_cannon`）对 Boss 与失衡目标自带 **`+40%` 处决增伤**，强化枪刃切换爆发循环。
 3. **免疫常规硬直与击退**：保证 Boss 招式节奏稳定可读；仅在精准弹反近身招或破防时打断当前动作。
-4. **单图过载演出 + 章节差异化变体**：进入 Wave 7 后，当前精品竞技场自动切换至 **Atmosphere Lv.2（红紫过载灯光）** 并无缝切入 `bgm_boss.mp3`，同时保留该图的专属掩体与地图机关（如 Stage 03 暴雨天台甚至可将 Boss 诱入金色天雷阵吃到高额破防！），并周期刷新 `boss_adds` 杂兵供玩家斩杀回血/回弹：
-   - **Stage 01 隔离病房**：`深渊主机 // CTHULHU-OS`（`1.00×` HP，援军：义体僵尸 + 自爆虫）
-   - **Stage 02 血肉服务器**：`核心主脑 // CTHULHU-OS [OVERCLOCKED]`（`1.25×` HP，援军：眼球无人机 + 触手宿主）
-   - **Stage 03 暴雨天台**：`终末深渊 // CTHULHU-OS [ABYSSAL CORE]`（`1.48×` HP，援军：自爆虫 + 深渊收割者）
-   - 后续开发出新 Boss 后，只需在 `RoomLibrary.STAGE_BLUEPRINTS[stage_id]["boss_id"]` 修改一行 ID 即可为每张章节地图挂载专属关底 Boss！
+4. **单图过载演出**：进入 Wave 7 后，竞技场自动切换至 **Atmosphere Lv.2（红紫过载灯光）** 并无缝切入 `bgm_boss.mp3`，同时保留该图的专属掩体与地图机关，并周期刷新 `boss_adds` 杂兵供玩家斩杀回血/回弹：
+   - **零九区停机坪**：`深渊主机 // CTHULHU-OS`（`1.00×` HP，援军：异化义体兵 + 霓虹自爆虫 + 邪眼无人机）
 
 ---
 
-## 2. Chapter 01 首领：深渊主机 // CTHULHU-OS（现状与强化方向）
+## 2. 首领：深渊主机 // CTHULHU-OS（现状与强化方向）
 
 ### 2.1 当前配置档案（`boss_cthulhu_os`）
 - **体型与资产**：身高 `4.35m`，悬浮 `0.30m`，`radius = 58.0`，`10×6` 60 帧无缝动画序列帧（`boss_cthulhu_os_sheet.png` + 法线 + 自发光），专属紫色底环与动态点光源。
@@ -43,29 +40,8 @@
 
 ---
 
-## 3. 多章节 Boss 架构扩展规范（AI 纯代码扩展）
+## 3. Boss 子类接入规范
 
-当制作第 2 个 Boss 时，建议按以下架构拆分，避免 `enemy.gd` 膨胀：
-1. 在 `scripts/entities/bosses/` 下新建独立行为脚本（例如 `boss_shub_kernel.gd`、`boss_nyarlathotep.gd`），统一继承 `RefCounted` 并暴露 `step_boss(boss: EnemyActor, delta: float, player_pos: Vector2, arena: CombatArena)` 与 `on_phase_changed(boss: EnemyActor, phase: int, arena: CombatArena)`。
-2. 在 `GameData.ENEMIES` 中注册新 Boss 条目（`is_boss: true`, `boss_script: "shub_kernel"`）。
-3. 在 `RoomLibrary.ROOM_BLUEPRINTS` 中新建对应 Boss 殿堂蓝图（填入 `boss_id`、定制房间尺寸与掩体布局），并在 `RoomLibrary.CHAPTERS` 中绑定该 `boss_room_id`。
-
----
-
-## 4. 后续章节首领概念提案
-
-### Chapter 02 首领：母巢主脑 // SHUB-KERNEL（血肉生物机械）
-- **定位**：地形控制 + 召唤协同型 Boss（鼓励玩家利用“自爆虫保龄球”与“穿透轨道炮”反制）。
-- **核心数值建议**：`HP = 8800`，`Stagger Max = 480`。
-- **招牌机制**：
-  - **周期孵化自爆虫群**：吐出 3 只低血自爆虫，高手可直接用霰弹/弹反将自爆虫轰回母巢脸上，造成巨额破防！
-  - **三段触手连拍（黄-黄-红）**：节奏清晰的近身三连，前两拍可连续弹反攒海量失衡，第三拍红光砸地必须 `[K]` 闪避。
-  - **二阶段：腐化地板封区**：永久封锁房间一角形成毒沼，迫使玩家转场作战。
-
-### Chapter 03 首领：无面协议 // NYARLATHOTEP.EXE（人形赛博剑客 × 古神镜像）
-- **定位**：与主角同体型的**高速人形宿敌 Boss**（本作动作手感巅峰对决，类似《只狼》苇名弦一郎 /《哈迪斯》老爹）。
-- **核心数值建议**：`HP = 10500`，`Stagger Max = 520`，高移速高机动。
-- **招牌机制**：
-  - **瞬闪居合对刀（黄光快刀）**：短暂蓄力后瞬移至玩家身前发动居合斩，玩家必须在 `0.38s` 内面对方向精准 `[L]` 弹反拼刀！
-  - **残影分身合击（二阶段）**：召唤 2 个紫色幻影分身按节拍依次突袭（铛-铛-铛三连弹反节奏），全部弹反成功直接打空 Boss 失衡条！
-  - **格挡反制**：正面无脑平砍会被 Boss 格挡弹开，必须通过弹反拼刀、极限闪避子弹时间绕背或长按居合破防打开缺口。
+1. 在 `scripts/entities/` 下新增独立行为脚本（如 `cthulhu_boss.gd`），继承 `EnemyActor` 并覆写 `_step_boss()` / `on_player_parried()` 等钩子。
+2. 在 `GameData.ENEMIES` 中注册新 Boss 条目（`is_boss: true`，`actor_script` 指向该脚本）。
+3. 在 `RoomLibrary.STAGE_BLUEPRINTS[stage_id]` 填入 `boss_id`；`CombatArena` 只按数据生成，不直接命名 Boss 类。

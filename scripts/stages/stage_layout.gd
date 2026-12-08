@@ -4,12 +4,11 @@ extends RefCounted
 ## 场地布局策略契约。
 ##
 ## `Arena3DStage.load_room()` 只负责环境光照、导航与道具，几何形态交给这里按
-## `RoomData.landmark_type` 选出的布局实现搭建。新增章节 = 加一个子类 + 一行注册，
+## `RoomData.landmark_type` 选出的布局实现搭建。新增布局 = 加一个子类 + 一行注册，
 ## 而不是在主舞台代码里堆 if 分支或换个主题色假装是新场景。
 
 const LAYOUT_PATHS: Dictionary = {
 	"sector09_pit_helipad": "res://scripts/stages/helipad_layout.gd",
-	"carcosa_theater_stage": "res://scripts/stages/carcosa_theater_layout.gd",
 }
 
 

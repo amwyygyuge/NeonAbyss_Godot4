@@ -25,15 +25,11 @@ func check(condition: bool, description: String) -> void:
 func reset_save() -> void:
 	SaveManager.profile_path = TEST_SAVE
 	SaveManager.stage_cleared.clear()
-	SaveManager.stage_best_wave.clear()
-	SaveManager.unlocked_stages = {"stage_ch1_cthulhu": true, "stage_sector09_helipad": true}
 	SaveManager.unlocked_weapons = {"cyber_katana": true, "pulse_rifle": true, "neon_shotgun": true}
 	SaveManager.unlocked_relics.clear()
 	SaveManager.equipped_melee = "cyber_katana"
 	SaveManager.equipped_relic = ""
 	SaveManager.active_protocols.clear()
-	SaveManager.endless_best_wave = 0
-	SaveManager.last_selected_stage = "stage_sector09_helipad"
 	SaveManager.runs_started = 0
 	SaveManager.runs_cleared = 0
 	SaveManager.best_score = 0
@@ -81,18 +77,16 @@ func _run() -> void:
 	legacy.save(TEST_SAVE)
 	SaveManager.load_profile()
 	check(SaveManager.best_score == 456, "legacy stats migration")
-	check(SaveManager.is_stage_cleared("stage_ch1_cthulhu"), "CH1 compatibility alias migration")
+	check(SaveManager.is_stage_cleared(), "single-stage clear migrates from the legacy key")
 
 	reset_save()
 	SaveManager.unlock_weapon("cyber_katana")
 	SaveManager.unlock_relic("relic_cthulhu_eye")
-	SaveManager.unlock_stage("stage_ch2_hastur")
 	check(SaveManager.set_equipped_melee("cyber_katana"), "original katana remains fixed")
 	check(not SaveManager.set_equipped_melee("chronos_lance"), "reject locked melee")
 	check(SaveManager.set_equipped_relic("relic_cthulhu_eye"), "equip unlocked relic")
-	check(not SaveManager.set_equipped_relic("relic_pale_mask"), "reject locked relic")
+	check(not SaveManager.set_equipped_relic("relic_unknown"), "reject unknown relic")
 	SaveManager.active_protocols = ["proto_haste", "proto_glass_hero"]
-	SaveManager.endless_best_wave = 14
 	check(SaveManager.get_protocol_heat() == 3, "protocol heat sum = 3")
 	check(is_equal_approx(SaveManager.get_credit_multiplier(), 1.45), "heat 3 grants 1.45x in-run credits")
 	check(is_equal_approx(SaveManager.get_score_multiplier(), 1.75), "heat 3 grants 1.75x score")
@@ -101,16 +95,13 @@ func _run() -> void:
 	SaveManager.unlocked_weapons = {"cyber_katana": true}
 	SaveManager.unlocked_relics.clear()
 	SaveManager.active_protocols.clear()
-	SaveManager.endless_best_wave = 0
 	SaveManager.load_profile()
 	check(
 		SaveManager.is_weapon_unlocked("cyber_katana")
 		and SaveManager.is_relic_unlocked("relic_cthulhu_eye")
-		and SaveManager.is_stage_unlocked("stage_ch2_hastur")
 		and SaveManager.equipped_melee == "cyber_katana"
 		and SaveManager.equipped_relic == "relic_cthulhu_eye"
-		and SaveManager.active_protocols == ["proto_haste", "proto_glass_hero"]
-		and SaveManager.endless_best_wave == 14,
+		and SaveManager.active_protocols == ["proto_haste", "proto_glass_hero"],
 		"horizontal unlocks & records survive disk roundtrip"
 	)
 

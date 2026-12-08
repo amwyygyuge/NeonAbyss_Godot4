@@ -137,7 +137,6 @@ func update_visuals(
 	telegraph_kind: String,
 	telegraph_timer: float,
 	telegraph_duration: float,
-	is_lit: bool,
 	is_phase_two: bool
 ) -> void:
 	if is_telegraphing:
@@ -156,8 +155,6 @@ func update_visuals(
 		tint = Color(blink * 1.15, blink * 0.85, blink * 0.35, 1.0)
 	elif is_phase_two:
 		tint = body_color.lerp(Color(0.85, 0.16, 0.48, 1.0), 0.55)
-	elif is_lit:
-		tint = body_color.lerp(Color(1.0, 0.86, 0.42, 1.0), 0.45)
 	_body_mat.albedo_color = tint
 
 	if _telegraph_amount > 0.0:

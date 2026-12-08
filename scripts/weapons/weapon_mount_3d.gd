@@ -332,11 +332,10 @@ func trigger_katana_combo(
 		dmg_mult_step *= 1.18
 
 	var parry_riposte: bool = player.consume_parry_counter()
-	var pale_mask_mult: float = 1.35 if (parry_riposte and player.is_pale_mask_active()) else 1.0
 	var slash_r: float = (96.0 + float(player.pulse_extra_proj) * 8.0) * radius_mult * (1.16 if parry_riposte else 1.0)
 	var min_arc: float = 96.0
 	var arc_rad: float = deg_to_rad(clampf(116.0 + arc_bonus + float(player.pulse_pierce) * 6.0, min_arc, 220.0))
-	var base_dmg: float = 22.0 * dmg_mult_step * (player.get_riposte_damage_mult() * pale_mask_mult if parry_riposte else 1.0) * (1.0 + float(player.pulse_extra_proj) * 0.08) * player.get_effective_damage_mult()
+	var base_dmg: float = 22.0 * dmg_mult_step * (player.get_riposte_damage_mult() if parry_riposte else 1.0) * (1.0 + float(player.pulse_extra_proj) * 0.08) * player.get_effective_damage_mult()
 	var stagger_val: float = (20.0 * stagger_mult + (35.0 if parry_riposte else 0.0)) * player.get_effective_stagger_mult()
 
 	var force_crit: bool = parry_riposte
@@ -454,10 +453,9 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 	player.on_sidearm_fired()
 
 	var parry_riposte: bool = player.consume_parry_counter()
-	var pale_mask_mult: float = 1.35 if (parry_riposte and player.is_pale_mask_active()) else 1.0
 	var neural_marked: bool = (not is_hc) and player.consume_neural_mark()
 	var super_shot: bool = is_hc or neural_marked or parry_riposte
-	var riposte_dmg_mult: float = (player.get_riposte_damage_mult() * pale_mask_mult) if parry_riposte else 1.0
+	var riposte_dmg_mult: float = player.get_riposte_damage_mult() if parry_riposte else 1.0
 
 	var rate_scale: float = maxf(player.get_effective_attack_speed(), 0.35) * (1.48 if is_hc else 1.0)
 	sidearm_cooldown = (float(scfg.get("base_cooldown", 0.22))) / rate_scale

@@ -39,10 +39,7 @@ func _ready() -> void:
 	add_child(overlay)
 
 	_connect_signals()
-	var init_stage: String = SaveManager.last_selected_stage
-	arena.preview_stage(init_stage)
-	overlay.set_selected_stage(init_stage)
-	overlay.set_stage_selector_visible(true)
+	arena.preview_stage(RoomLibrary.DEFAULT_STAGE_ID)
 	hud.show_title()
 	AudioSfx.start_title_bgm()
 
@@ -126,7 +123,6 @@ func _connect_signals() -> void:
 	arena.room_transition_updated.connect(overlay.set_transition_alpha)
 
 	overlay.dev_action_requested.connect(_on_dev_action)
-	overlay.stage_selected.connect(_on_stage_selected)
 
 
 func _process(delta: float) -> void:
@@ -180,14 +176,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 			if key_ev.keycode == KEY_P:
 				hud.protocol_modal.open()
-				return
-			var chapter_step: int = 0
-			if key_ev.keycode in [KEY_LEFT, KEY_A]:
-				chapter_step = -1
-			elif key_ev.keycode in [KEY_RIGHT, KEY_D]:
-				chapter_step = 1
-			if chapter_step != 0:
-				overlay.step_stage(chapter_step)
 				return
 			if key_ev.keycode == KEY_J or key_ev.keycode == KEY_ENTER or key_ev.keycode == KEY_SPACE:
 				_start_run()
@@ -266,11 +254,6 @@ func _toggle_build_inspector() -> void:
 			AudioSfx.set_menu_duck(true)
 
 
-func _on_stage_selected(stage_id: String) -> void:
-	SaveManager.set_selected_stage(stage_id)
-	arena.preview_stage(stage_id)
-
-
 func _on_dev_action(action: String, arg: Variant) -> void:
 	if state == GameState.TITLE or state == GameState.GAME_OVER:
 		return
@@ -296,11 +279,6 @@ func _on_dev_action(action: String, arg: Variant) -> void:
 			overlay.set_dev_san_floor_label(sf_on)
 		"set_san":
 			arena.dev_set_san(float(arg))
-		"switch_stage":
-			var sid: String = str(arg)
-			SaveManager.set_selected_stage(sid)
-			overlay.set_selected_stage(sid)
-			arena.dev_switch_stage(sid)
 
 
 func _start_run() -> void:
@@ -313,11 +291,10 @@ func _start_run() -> void:
 	_injury_smooth = 0.0
 	_hit_flash = 0.0
 	overlay.hide_build_inspector()
-	overlay.set_stage_selector_visible(false)
 	get_tree().paused = false
 	state = GameState.PLAYING
 	hud.show_gameplay()
-	arena.start_new_run(SaveManager.last_selected_stage)
+	arena.start_new_run(RoomLibrary.DEFAULT_STAGE_ID)
 	hud.update_credits(arena.shop_mgr.abyss_credits)
 	hud.update_weapons(arena.player.weapon_levels)
 
@@ -449,7 +426,6 @@ func _end_run(victory: bool) -> void:
 	var wave_reached: int = arena.waves_reached()
 	var total_waves: int = arena.director.total_waves
 	var run_summary: Dictionary = SaveManager.record_run_end(
-		arena.selected_stage_id,
 		victory,
 		wave_reached,
 		arena.score,
@@ -459,9 +435,6 @@ func _end_run(victory: bool) -> void:
 		arena.shop_mgr.credits_earned,
 		arena.shop_mgr.credits_spent
 	)
-	if arena.is_endless_run():
-		run_summary["endless_loop"] = arena.director.loop_index
-	overlay.set_stage_selector_visible(true)
 	AudioSfx.set_menu_duck(false)
 	AudioSfx.play_ui("victory" if victory else "defeat", 0.01, 0.0)
 	get_tree().paused = true

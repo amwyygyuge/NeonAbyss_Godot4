@@ -1401,12 +1401,7 @@ func show_result(victory: bool, elapsed: float, kills: int, score: int, level: i
 	var c_spent: int = int(run_summary.get("credits_spent", 0))
 	var s_mult: float = float(run_summary.get("score_mult", 1.0))
 	var heat_lv: int = int(run_summary.get("heat", 0))
-	var endless_loop: int = int(run_summary.get("endless_loop", 0))
-	var progress_line: String = (
-		"无尽进度：累计第 %d 波（轮回 %d）    |    耗时：%02d:%02d    |    同步等级：%d\n" % [room_reached, endless_loop, mins, secs, level]
-		if endless_loop > 0
-		else "波次进度：第 %d / %d 波    |    耗时：%02d:%02d    |    同步等级：%d\n" % [room_reached, total_rooms, mins, secs, level]
-	)
+	var progress_line: String = "波次进度：第 %d / %d 波    |    耗时：%02d:%02d    |    同步等级：%d\n" % [room_reached, total_rooms, mins, secs, level]
 	_result_body.text = (
 		progress_line +
 		"击杀目标：%d    |    精准弹反：%d    |    瞬闪斩杀：%d\n" % [kills, parries, executions] +
