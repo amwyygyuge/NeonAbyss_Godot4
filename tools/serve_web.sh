@@ -1,23 +1,27 @@
 #!/usr/bin/env bash
 # 一键导出 Web 版并在局域网发布（macOS bash 3.2 兼容）。
 #
-#   ./tools/serve_web.sh                 # 导出 Web 发布包 + 局域网服务（默认 8000 端口）
+#   ./tools/serve_web.sh                 # 导出 Web 发布包 + 局域网 HTTPS 服务（默认 8000 端口）
 #   ./tools/serve_web.sh -p 9000         # 指定端口
 #   ./tools/serve_web.sh --no-export     # 跳过导出，直接发布现有 build/web
+#   ./tools/serve_web.sh --http          # 用普通 HTTP 发布（局域网浏览器会静音，仅调试用）
 #   GODOT_BIN=/path/to/godot ./tools/serve_web.sh
 #
-# 浏览器打开脚本打印的「局域网」地址即可；首次运行若 macOS 弹出防火墙提示，请允许 python3 接入局域网。
+# 默认使用自签 HTTPS：浏览器只在 HTTPS 或 localhost 下开放 AudioWorklet，普通 HTTP 的局域网地址会完全没有声音。
+# 首次打开需在浏览器警告页点「高级 → 继续前往」。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT_DIR="$ROOT/build/web"
+CERT_DIR="$ROOT/build/.lan-cert"
 PORT=8000
 DO_EXPORT=1
+USE_HTTPS=1
 GODOT_BIN="${GODOT_BIN:-godot}"
 EXPORT_PRESET="Web"
 
 usage() {
-  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
 }
 
 detect_lan_ip() {
@@ -35,6 +39,27 @@ detect_lan_ip() {
   printf '%s' "${ip:-127.0.0.1}"
 }
 
+ensure_cert() {
+  local cert="$CERT_DIR/lan.crt" key="$CERT_DIR/lan.key"
+  if [ -f "$cert" ] && [ -f "$key" ]; then
+    if openssl x509 -in "$cert" -noout -text 2>/dev/null | grep -q "IP Address:${LAN_IP}"; then
+      printf '%s' "$cert"
+      return 0
+    fi
+  fi
+  if ! command -v openssl >/dev/null 2>&1; then
+    return 1
+  fi
+  mkdir -p "$CERT_DIR"
+  if ! openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
+      -keyout "$key" -out "$cert" \
+      -subj "/CN=NeonAbyss-LAN" \
+      -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:${LAN_IP}" >/dev/null 2>&1; then
+    return 1
+  fi
+  printf '%s' "$cert"
+}
+
 while [ $# -gt 0 ]; do
   case "$1" in
     -p|--port)
@@ -42,6 +67,8 @@ while [ $# -gt 0 ]; do
       PORT="$2"; shift 2 ;;
     --no-export)
       DO_EXPORT=0; shift ;;
+    --http)
+      USE_HTTPS=0; shift ;;
     -h|--help)
       usage; exit 0 ;;
     *)
@@ -89,25 +116,48 @@ if [ ! -f "$OUT_DIR/index.html" ]; then
 fi
 
 LAN_IP="$(detect_lan_ip)"
+TLS_CERT=""
+TLS_KEY=""
+if [ "$USE_HTTPS" = "1" ]; then
+  TLS_CERT="$(ensure_cert || true)"
+  if [ -n "$TLS_CERT" ]; then
+    TLS_KEY="$CERT_DIR/lan.key"
+  else
+    echo "⚠ 无法生成自签证书（缺少 openssl）；改用 HTTP，局域网浏览器将没有声音。" >&2
+    USE_HTTPS=0
+  fi
+fi
+
+SCHEME="http"
+if [ "$USE_HTTPS" = "1" ]; then
+  SCHEME="https"
+fi
 
 echo ""
 echo "════════ 局域网 Web 服务已启动 ════════"
-echo "  本机：  http://localhost:${PORT}/"
+echo "  本机：  ${SCHEME}://localhost:${PORT}/"
 if [ "$LAN_IP" != "127.0.0.1" ]; then
-  echo "  局域网：http://${LAN_IP}:${PORT}/"
+  echo "  局域网：${SCHEME}://${LAN_IP}:${PORT}/"
 else
   echo "  局域网：未检测到非回环网卡，请确认已连接 Wi-Fi/网线"
 fi
 echo "  目录：  $OUT_DIR"
 echo "  停止：  Ctrl+C"
+if [ "$USE_HTTPS" = "1" ]; then
+  echo "  提示：  自签证书首次打开需点「高级 → 继续前往」；HTTPS 才能让浏览器启用音频。"
+fi
 echo "═══════════════════════════════════════"
 echo ""
 
-PORCELAIN_SERVER_DIR="$OUT_DIR" python3 - "$PORT" <<'PY'
+PORCELAIN_SERVER_DIR="$OUT_DIR" \
+PORCELAIN_TLS_CERT="$TLS_CERT" \
+PORCELAIN_TLS_KEY="$TLS_KEY" \
+python3 - "$PORT" <<'PY'
 import functools
 import http.server
 import os
 import socketserver
+import ssl
 import sys
 
 
@@ -122,7 +172,7 @@ class LanHandler(http.server.SimpleHTTPRequestHandler):
     }
 
     def end_headers(self):
-        # 单线程导出也要跨源隔离头：便于后续开启线程版模板。
+        # 跨源隔离头：Godot Web 音频/线程需要，HTTPS 下才生效。
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
         self.send_header("Cache-Control", "no-store")
@@ -135,10 +185,16 @@ class LanHandler(http.server.SimpleHTTPRequestHandler):
 def main():
     port = int(sys.argv[1])
     root = os.environ["PORCELAIN_SERVER_DIR"]
+    cert = os.environ.get("PORCELAIN_TLS_CERT", "")
+    key = os.environ.get("PORCELAIN_TLS_KEY", "")
     socketserver.TCPServer.allow_reuse_address = True
     handler = functools.partial(LanHandler, directory=root)
     with socketserver.ThreadingTCPServer(("0.0.0.0", port), handler) as httpd:
         httpd.daemon_threads = True
+        if cert and key:
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(cert, key)
+            httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

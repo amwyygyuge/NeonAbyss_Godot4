@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<meta name="theme-color" content="#05070d">
+		<title>$GODOT_PROJECT_NAME</title>
+		<style>
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+body {
+	color: #e8f7ff;
+	background-color: #04060b;
+	overflow: hidden;
+	touch-action: none;
+	font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Heiti SC", sans-serif;
+}
+
+#canvas {
+	display: block;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+#status {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	overflow: hidden;
+	visibility: hidden;
+	background-color: $GODOT_SPLASH_COLOR;
+}
+
+#status::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background:
+		radial-gradient(circle at 50% 42%, rgba(0, 224, 255, 0.10), transparent 55%),
+		radial-gradient(circle at 62% 68%, rgba(255, 46, 136, 0.10), transparent 52%),
+		linear-gradient(180deg, rgba(4, 6, 11, 0.45), rgba(4, 6, 11, 0.88));
+	pointer-events: none;
+}
+
+#status-splash {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	opacity: 0.34;
+	filter: saturate(0.8) contrast(1.05);
+}
+
+#status-splash.show-image--false {
+	display: none;
+}
+
+#status-content {
+	position: relative;
+	z-index: 2;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	padding: 24px;
+	max-width: 86vw;
+	text-align: center;
+}
+
+#status-logo {
+	margin: 0;
+	font-size: clamp(44px, 8vw, 88px);
+	font-weight: 700;
+	letter-spacing: 0.26em;
+	text-indent: 0.26em;
+	color: #7df9ff;
+	text-shadow:
+		0 0 6px rgba(0, 236, 255, 0.9),
+		0 0 24px rgba(0, 200, 255, 0.55),
+		0 8px 28px rgba(0, 0, 0, 0.85);
+	white-space: nowrap;
+}
+
+#status-tagline {
+	margin: 14px 0 0;
+	font-size: clamp(12px, 1.6vw, 15px);
+	letter-spacing: 0.32em;
+	text-indent: 0.32em;
+	color: #9ad6e6;
+}
+
+#status-track {
+	position: relative;
+	width: min(520px, 62vw);
+	height: 7px;
+	margin-top: 34px;
+	border-radius: 99px;
+	border: 1px solid rgba(0, 236, 255, 0.35);
+	background: rgba(6, 18, 26, 0.85);
+	box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.8);
+	overflow: hidden;
+}
+
+#status-progress {
+	display: none;
+	width: 100%;
+	height: 100%;
+	border: 0;
+	appearance: none;
+	-webkit-appearance: none;
+	background: transparent;
+}
+
+#status-progress::-webkit-progress-bar {
+	background: transparent;
+}
+
+#status-progress::-webkit-progress-value {
+	background: linear-gradient(90deg, #00e0ff, #8a5cff 55%, #ff2e88);
+	box-shadow: 0 0 12px rgba(0, 224, 255, 0.65);
+	border-radius: 99px;
+}
+
+#status-progress::-moz-progress-bar {
+	background: linear-gradient(90deg, #00e0ff, #8a5cff 55%, #ff2e88);
+	border-radius: 99px;
+}
+
+#status-percent {
+	margin-top: 12px;
+	font-size: 12px;
+	letter-spacing: 0.18em;
+	color: #6fa7bb;
+}
+
+#status-notice {
+	display: none;
+	position: relative;
+	z-index: 2;
+	max-width: min(640px, 82vw);
+	margin-top: 22px;
+	padding: 16px 20px;
+	border-radius: 8px;
+	border: 1px solid rgba(255, 74, 112, 0.75);
+	background: rgba(38, 8, 18, 0.9);
+	color: #ffd9e2;
+	font-size: 13px;
+	line-height: 1.6;
+	text-align: left;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+#status-notice:not(:empty) {
+	display: block;
+}
+
+#status-notice-title {
+	display: block;
+	margin-bottom: 6px;
+	font-size: 14px;
+	font-weight: 700;
+	letter-spacing: 0.12em;
+	color: #ff8aa5;
+}
+
+@media (max-width: 640px) {
+	#status-logo {
+		letter-spacing: 0.16em;
+		text-indent: 0.16em;
+	}
+	#status-tagline {
+		letter-spacing: 0.2em;
+		text-indent: 0.2em;
+	}
+}
+		</style>
+		$GODOT_HEAD_INCLUDE
+	</head>
+	<body>
+		<canvas id="canvas">
+			当前浏览器不支持 Canvas。
+		</canvas>
+
+		<noscript>
+			当前浏览器未启用 JavaScript，无法加载游戏。
+		</noscript>
+
+		<div id="status">
+			<img id="status-splash" class="$GODOT_SPLASH_CLASSES" src="$GODOT_SPLASH" alt="">
+			<div id="status-content">
+				<h1 id="status-logo">霓 虹 深 渊</h1>
+				<p id="status-tagline">深渊收容井 · 正在载入</p>
+				<div id="status-track">
+					<progress id="status-progress"></progress>
+				</div>
+				<div id="status-percent">资源解压中，请稍候</div>
+			</div>
+			<div id="status-notice"></div>
+		</div>
+
+		<script src="$GODOT_URL"></script>
+		<script>
+const GODOT_CONFIG = $GODOT_CONFIG;
+const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusProgress = document.getElementById('status-progress');
+	const statusPercent = document.getElementById('status-percent');
+	const statusNotice = document.getElementById('status-notice');
+
+	let initializing = true;
+	let statusMode = '';
+
+	function setStatusMode(mode) {
+		if (statusMode === mode || !initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			statusOverlay.remove();
+			initializing = false;
+			return;
+		}
+		statusOverlay.style.visibility = 'visible';
+		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
+		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+		statusMode = mode;
+	}
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const title = document.createElement('span');
+		title.id = 'status-notice-title';
+		title.textContent = '启动失败';
+		statusNotice.appendChild(title);
+		statusNotice.appendChild(document.createTextNode(text));
+	}
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('发生未知错误，请刷新页面重试。');
+		}
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			const missingMsg = '当前浏览器缺少运行本游戏所需的功能：\n' + missing.join('\n') + '\n\n请使用最新版 Chrome / Edge，并通过 HTTPS 或 localhost 访问。';
+			displayFailureNotice(missingMsg);
+		}
+	} else {
+		setStatusMode('progress');
+		engine.startGame({
+			'onProgress': function (current, total) {
+				if (current > 0 && total > 0) {
+					statusProgress.value = current;
+					statusProgress.max = total;
+					statusPercent.textContent = '资源解压中 ' + Math.round(current / total * 100) + '%';
+				} else {
+					statusProgress.removeAttribute('value');
+					statusProgress.removeAttribute('max');
+				}
+			},
+		}).then(() => {
+			setStatusMode('hidden');
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>
