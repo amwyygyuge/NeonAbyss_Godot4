@@ -36,6 +36,7 @@ var xp_next: int = 75
 var level: int = 1
 var radius: float = 17.0
 var graze_radius: float = 40.0
+var god_mode: bool = false
 
 # Action Combat Resources & Dual-Route SAN Mechanics
 var max_sidearm_ammo: float = 100.0
@@ -598,6 +599,46 @@ func reset_for_run() -> void:
 	emit_all_hud_signals()
 
 
+func set_room_spawn(spawn_pos: Vector2) -> void:
+	pos2d = spawn_pos
+	position = Arena3DStage.to_world(pos2d, 0.0)
+	_dash_timer = 0.0
+	_exec_anim_timer = 0.0
+	_slash_anim_timer = 0.0
+	_slash_lunge_vel = Vector2.ZERO
+	_is_guarding = false
+	_parry_window_timer = 0.0
+	_iai_charging = false
+	_j_hold_time = 0.0
+	invuln_timer = maxf(invuln_timer, 0.55)
+	aim_dir = Vector2.UP
+	_move_facing = Vector2.UP
+	facing_angle = -PI * 0.5
+	if weapon_mount != null:
+		weapon_mount.cancel_charge()
+	_apply_anim_state(AnimState.IDLE, true)
+
+
+func get_build_summary() -> Dictionary:
+	return {
+		"hp": hp,
+		"max_hp": max_hp,
+		"san": san,
+		"san_state": get_san_state_label(),
+		"level": level,
+		"damage_mult": get_effective_damage_mult(),
+		"attack_speed": get_effective_attack_speed(),
+		"move_speed": get_effective_speed(),
+		"crit_chance": clampf(crit_chance + style_crit_bonus + (0.14 if is_cyber_sync() else 0.0), 0.0, 1.0),
+		"crit_mult": crit_mult,
+		"stagger_mult": stagger_bonus_mult + style_stagger_bonus,
+		"parry_window": 0.18 + parry_window_bonus,
+		"dash_cd": dash_cooldown,
+		"upgrade_stacks": upgrade_stacks.duplicate(),
+		"weapon_levels": weapon_levels.duplicate(),
+	}
+
+
 func emit_all_hud_signals() -> void:
 	hp_changed.emit(hp, max_hp)
 	san_changed.emit(san, max_san, get_san_state_label())
@@ -915,7 +956,7 @@ func heal(amount: float) -> void:
 
 
 func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker: Node = null, hit_dir: Vector2 = Vector2.ZERO) -> bool:
-	if _is_dead or invuln_timer > 0.0 or is_dashing() or hp <= 0.0:
+	if _is_dead or god_mode or invuln_timer > 0.0 or is_dashing() or hp <= 0.0:
 		return false
 
 	# Compute direction from hero toward incoming attack source for 145 deg front-shield validation
@@ -1004,7 +1045,13 @@ func add_xp(amount: int) -> void:
 	while xp >= xp_next:
 		xp -= xp_next
 		level += 1
-		xp_next = int(round(float(xp_next) * 1.28 + 30.0))
+		xp_next = int(round(float(xp_next) * 1.32 + 35.0))
+		# Hades-style non-interrupting combat growth (core 3-choice chips come from Room Clear Terminals!)
+		max_hp += 6.0
+		hp = minf(hp + 8.0, max_hp)
+		damage_mult += 0.03
+		add_sidearm_ammo(25.0)
+		hp_changed.emit(hp, max_hp)
 		AudioSfx.play("level_up", 0.04, 1.5)
 		level_up_requested.emit(level)
 	xp_changed.emit(xp, xp_next, level)
@@ -1399,7 +1446,8 @@ func step_player(delta: float, arena: Node) -> void:
 		pos2d += _slash_lunge_vel * delta
 	_slash_lunge_vel = _slash_lunge_vel.lerp(Vector2.ZERO, minf(delta * 16.0, 1.0))
 
-	var bound: Vector2 = GameData.ARENA_HALF_SIZE - Vector2(36.0, 36.0)
+	var room_half: Vector2 = arena.get("stage").current_half_size if arena.get("stage") != null else GameData.ARENA_HALF_SIZE
+	var bound: Vector2 = room_half - Vector2(36.0, 36.0)
 	pos2d.x = clampf(pos2d.x, -bound.x, bound.x)
 	pos2d.y = clampf(pos2d.y, -bound.y, bound.y)
 	if arena.get("stage") != null:
@@ -1556,10 +1604,14 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 				_sprite_pixel_size
 			)
 
-	var dest: Vector2 = t_pos + dir * 48.0
-	var bound: Vector2 = GameData.ARENA_HALF_SIZE - Vector2(40.0, 40.0)
-	dest.x = clampf(dest.x, -bound.x, bound.x)
-	dest.y = clampf(dest.y, -bound.y, bound.y)
+	var raw_dest: Vector2 = t_pos + dir * 48.0
+	var dest: Vector2 = raw_dest
+	if arena.get("stage") != null:
+		dest = arena.get("stage").get_safe_landing_pos(start_pos, raw_dest, radius)
+	else:
+		var bound: Vector2 = GameData.ARENA_HALF_SIZE - Vector2(40.0, 40.0)
+		dest.x = clampf(dest.x, -bound.x, bound.x)
+		dest.y = clampf(dest.y, -bound.y, bound.y)
 	pos2d = dest
 	position = Arena3DStage.to_world(pos2d, 0.0)
 

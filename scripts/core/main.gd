@@ -1,21 +1,26 @@
 extends Node
 
-## Root game controller for NEON ABYSS: global CJK theme, post-process shader, game states & upgrade queue.
+## Root game controller for NEON ABYSS (Hades-style Room-Flow Roguelite):
+## Global CJK theme, post-process shader, game states, targeted room-reward upgrade pools,
+## Build Inspector [B], DevTools [F1] & persistent SaveManager integration.
 
 enum GameState { TITLE, PLAYING, LEVEL_UP, PAUSED, GAME_OVER }
 
 var state: GameState = GameState.TITLE
 var arena: CombatArena = null
 var hud: GameHUD = null
+var overlay: RoomOverlayUI = null
 var _shader_mat: ShaderMaterial = null
 var _hit_flash: float = 0.0
 var _impact_flash: float = 0.0
 var _injury_smooth: float = 0.0
 var _shader_time: float = 0.0
-var _pending_levelups: int = 0
+var _pending_reward_pools: Array[String] = []
+var _unlock_doors_after_modal: bool = false
 var _current_choices: Array[Dictionary] = []
 var _levelup_lock_timer: float = 0.0
 var _upgrade_focus_idx: int = 1
+
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -30,15 +35,24 @@ func _ready() -> void:
 	hud = GameHUD.new()
 	add_child(hud)
 
+	overlay = RoomOverlayUI.new()
+	add_child(overlay)
+
 	_connect_signals()
+	var init_stage: String = SaveManager.last_selected_stage
+	arena.preview_stage(init_stage)
+	overlay.set_selected_stage(init_stage)
+	overlay.set_stage_selector_visible(true)
 	hud.show_title()
 	AudioSfx.start_title_bgm()
+
 
 func _apply_global_cjk_theme() -> void:
 	var theme := Theme.new()
 	theme.default_font = FontLibrary.ui_font()
 	theme.default_font_size = 15
 	get_tree().root.theme = theme
+
 
 func _setup_post_process_layer() -> void:
 	var pp_layer := CanvasLayer.new()
@@ -55,6 +69,7 @@ func _setup_post_process_layer() -> void:
 		_shader_mat.shader = sh
 		rect.material = _shader_mat
 	pp_layer.add_child(rect)
+
 
 func _connect_signals() -> void:
 	hud.start_game_pressed.connect(_start_run)
@@ -86,7 +101,7 @@ func _connect_signals() -> void:
 	arena.player.aim_mode_changed.connect(hud.update_aim_mode)
 	arena.player.primary_weapon_changed.connect(hud.update_primary_weapon)
 	arena.player.combat_meters_changed.connect(hud.update_combat_meters)
-	arena.player.level_up_requested.connect(_on_level_up_requested)
+	arena.player.level_up_requested.connect(_on_neural_sync_level_up)
 	arena.player.died.connect(func() -> void: _end_run(false))
 
 	arena.wave_updated.connect(hud.update_wave)
@@ -99,6 +114,14 @@ func _connect_signals() -> void:
 	arena.chain_updated.connect(hud.update_chain)
 	arena.style_updated.connect(hud.update_style_rank)
 	arena.radar_updated.connect(hud.update_radar)
+	arena.radar_layout_updated.connect(hud.update_radar_layout)
+	arena.room_reward_triggered.connect(_on_room_reward_triggered)
+	arena.interact_prompt_changed.connect(overlay.update_interact_prompt)
+	arena.room_transition_updated.connect(overlay.set_transition_alpha)
+
+	overlay.dev_action_requested.connect(_on_dev_action)
+	overlay.stage_selected.connect(_on_stage_selected)
+
 
 func _process(delta: float) -> void:
 	_shader_time += delta
@@ -111,7 +134,6 @@ func _process(delta: float) -> void:
 	var target_injury: float = 0.0
 	if state != GameState.TITLE and arena != null and arena.player != null:
 		var hp_ratio: float = clampf(arena.player.hp / maxf(arena.player.max_hp, 1.0), 0.0, 1.0)
-		# Starts subtly below 65% HP, ramps smoothly toward 1.0 below 15% HP
 		target_injury = clampf((0.65 - hp_ratio) / 0.50, 0.0, 1.0)
 	_injury_smooth = lerpf(_injury_smooth, target_injury, minf(delta * 4.2, 1.0))
 
@@ -122,6 +144,7 @@ func _process(delta: float) -> void:
 		_shader_mat.set_shader_parameter("hit_flash", _hit_flash)
 		_shader_mat.set_shader_parameter("impact_flash", _impact_flash)
 		_shader_mat.set_shader_parameter("time_sec", _shader_time)
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and state == GameState.PLAYING:
@@ -135,6 +158,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		var key_ev := event as InputEventKey
 		if key_ev.keycode == KEY_M:
 			hud.update_mute(AudioSfx.toggle_mute())
+		elif key_ev.keycode == KEY_F1 and state != GameState.TITLE:
+			overlay.toggle_dev_panel()
+		elif key_ev.keycode == KEY_B and (state == GameState.PLAYING or state == GameState.PAUSED):
+			_toggle_build_inspector()
 		elif key_ev.keycode == KEY_F9 and state == GameState.PLAYING:
 			arena.force_spawn_boss()
 		elif state == GameState.TITLE:
@@ -155,7 +182,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif key_ev.keycode == KEY_E:
 				arena.player.cycle_primary_weapon(1, arena)
 		elif state == GameState.LEVEL_UP:
-			# Anti-misclick lockout (0.45s) + NO J/K/L combat key binding!
 			if _levelup_lock_timer > 0.0 or _current_choices.is_empty():
 				return
 			var n_c: int = _current_choices.size()
@@ -193,20 +219,76 @@ func _unhandled_input(event: InputEvent) -> void:
 				_on_upgrade_chosen(_current_choices[chosen_i])
 
 	if event.is_action_pressed("pause_game"):
-		if state == GameState.PLAYING or state == GameState.PAUSED:
+		if overlay.is_build_inspector_visible():
+			_toggle_build_inspector()
+		elif state == GameState.PLAYING or state == GameState.PAUSED:
 			_toggle_pause()
+
+
+func _toggle_build_inspector() -> void:
+	if overlay.is_build_inspector_visible():
+		overlay.hide_build_inspector()
+		if state == GameState.PAUSED:
+			state = GameState.PLAYING
+			get_tree().paused = false
+			AudioSfx.set_menu_duck(false)
+	else:
+		overlay.show_build_inspector(arena.player.get_build_summary())
+		if state == GameState.PLAYING:
+			state = GameState.PAUSED
+			get_tree().paused = true
+			AudioSfx.set_menu_duck(true)
+
+
+func _on_stage_selected(stage_id: String) -> void:
+	SaveManager.set_selected_stage(stage_id)
+	arena.preview_stage(stage_id)
+
+
+func _on_dev_action(action: String, arg: Variant) -> void:
+	if state == GameState.TITLE or state == GameState.GAME_OVER:
+		return
+	if state == GameState.PAUSED:
+		_toggle_pause()
+	match action:
+		"clear_wave":
+			arena.dev_clear_wave()
+		"next_wave":
+			arena.dev_skip_next_wave()
+		"jump_boss":
+			arena.force_spawn_boss()
+		"refill":
+			arena.dev_refill_all()
+		"toggle_god":
+			var enabled: bool = arena.dev_toggle_god_mode()
+			overlay.set_dev_god_label(enabled)
+		"toggle_web":
+			var web_on: bool = arena.dev_toggle_web_preview()
+			overlay.set_dev_web_label(web_on)
+		"set_san":
+			arena.dev_set_san(float(arg))
+		"switch_stage":
+			var sid: String = str(arg)
+			SaveManager.set_selected_stage(sid)
+			overlay.set_selected_stage(sid)
+			arena.dev_switch_stage(sid)
+
 
 func _start_run() -> void:
 	AudioSfx.play("ui_click", 0.04)
-	_pending_levelups = 0
+	_pending_reward_pools.clear()
+	_unlock_doors_after_modal = false
 	_current_choices.clear()
 	_injury_smooth = 0.0
 	_hit_flash = 0.0
+	overlay.hide_build_inspector()
+	overlay.set_stage_selector_visible(false)
 	get_tree().paused = false
 	state = GameState.PLAYING
 	hud.show_gameplay()
-	arena.start_new_run()
+	arena.start_new_run(SaveManager.last_selected_stage)
 	hud.update_weapons(arena.player.weapon_levels)
+
 
 func _toggle_pause() -> void:
 	if state == GameState.PLAYING:
@@ -216,18 +298,38 @@ func _toggle_pause() -> void:
 		AudioSfx.play_ui("ui_click", 0.04)
 		AudioSfx.set_menu_duck(true)
 	elif state == GameState.PAUSED:
+		overlay.hide_build_inspector()
 		state = GameState.PLAYING
 		get_tree().paused = false
 		hud.set_pause_visible(false)
 		AudioSfx.play_ui("ui_click", 0.04)
 		AudioSfx.set_menu_duck(false)
 
-func _on_level_up_requested(_lvl: int) -> void:
-	_pending_levelups += 1
+
+func _on_neural_sync_level_up(lvl: int) -> void:
+	if arena != null and arena.vfx != null:
+		arena.vfx.spawn_ring(arena.player.pos2d, 10.0, 96.0, GameData.COLOR_CYBER_CYAN, 0.30, 3.5)
+		arena.vfx.spawn_text(arena.player.pos2d + Vector2(0, -40), "SYNC LV.%d! (+6 MAX HP / +3%% 伤害)" % lvl, GameData.COLOR_CYBER_CYAN, true)
+
+
+func _on_room_reward_triggered(_reward_type: String, pool_mode: String) -> void:
+	_unlock_doors_after_modal = (arena.director.state == RunDirector.StageState.TERMINAL_CHOICE)
+	if pool_mode == "mixed_double":
+		_pending_reward_pools.append("mixed")
+		_pending_reward_pools.append("mixed")
+	elif pool_mode == "eldritch_double":
+		_pending_reward_pools.append("eldritch")
+		_pending_reward_pools.append("eldritch")
+	elif pool_mode == "supply":
+		_pending_reward_pools.append("mixed")
+	else:
+		_pending_reward_pools.append(pool_mode)
 	if state == GameState.PLAYING:
 		_open_next_upgrade_modal()
 
+
 func _open_next_upgrade_modal() -> void:
+	var pool_mode: String = _pending_reward_pools[0] if not _pending_reward_pools.is_empty() else "mixed"
 	var pool: Array[Dictionary] = []
 	for u in GameData.UPGRADES:
 		var uid: String = str(u["id"])
@@ -235,10 +337,12 @@ func _open_next_upgrade_modal() -> void:
 		if stacks < int(u["max_stacks"]):
 			pool.append(u)
 	if pool.is_empty():
-		_pending_levelups = 0
+		_pending_reward_pools.clear()
+		if _unlock_doors_after_modal:
+			_unlock_doors_after_modal = false
+			arena.advance_after_terminal_reward()
 		return
 
-	# Ensure balanced Cyber + Eldritch variety when possible
 	var cyber_pool: Array[Dictionary] = []
 	var eldritch_pool: Array[Dictionary] = []
 	for u in pool:
@@ -250,15 +354,26 @@ func _open_next_upgrade_modal() -> void:
 	eldritch_pool.shuffle()
 
 	_current_choices.clear()
-	if not cyber_pool.is_empty():
-		_current_choices.append(cyber_pool.pop_back())
-	if not eldritch_pool.is_empty():
-		_current_choices.append(eldritch_pool.pop_back())
-	var remainder: Array[Dictionary] = cyber_pool + eldritch_pool
-	remainder.shuffle()
-	while _current_choices.size() < 3 and not remainder.is_empty():
-		_current_choices.append(remainder.pop_back())
-	_current_choices.shuffle()
+	if pool_mode == "cyber":
+		while _current_choices.size() < 3 and not cyber_pool.is_empty():
+			_current_choices.append(cyber_pool.pop_back())
+		while _current_choices.size() < 3 and not eldritch_pool.is_empty():
+			_current_choices.append(eldritch_pool.pop_back())
+	elif pool_mode == "eldritch":
+		while _current_choices.size() < 3 and not eldritch_pool.is_empty():
+			_current_choices.append(eldritch_pool.pop_back())
+		while _current_choices.size() < 3 and not cyber_pool.is_empty():
+			_current_choices.append(cyber_pool.pop_back())
+	else:
+		if not cyber_pool.is_empty():
+			_current_choices.append(cyber_pool.pop_back())
+		if not eldritch_pool.is_empty():
+			_current_choices.append(eldritch_pool.pop_back())
+		var remainder: Array[Dictionary] = cyber_pool + eldritch_pool
+		remainder.shuffle()
+		while _current_choices.size() < 3 and not remainder.is_empty():
+			_current_choices.append(remainder.pop_back())
+		_current_choices.shuffle()
 
 	state = GameState.LEVEL_UP
 	_levelup_lock_timer = 0.45
@@ -268,6 +383,7 @@ func _open_next_upgrade_modal() -> void:
 	hud.show_upgrade_choices(_current_choices)
 	hud.set_upgrade_lock_progress(0.0, _upgrade_focus_idx)
 
+
 func _on_upgrade_chosen(upg: Dictionary) -> void:
 	if state != GameState.LEVEL_UP or _levelup_lock_timer > 0.0:
 		return
@@ -275,20 +391,38 @@ func _on_upgrade_chosen(upg: Dictionary) -> void:
 	AudioSfx.play_ui("pick_cyber" if is_cyber else "pick_eldritch", 0.04)
 	arena.player.apply_upgrade(upg)
 	hud.update_weapons(arena.player.weapon_levels)
-	_pending_levelups = maxi(0, _pending_levelups - 1)
-	if _pending_levelups > 0:
+	if not _pending_reward_pools.is_empty():
+		_pending_reward_pools.pop_front()
+	if not _pending_reward_pools.is_empty():
 		_open_next_upgrade_modal()
 	else:
 		hud.hide_upgrade_choices()
 		state = GameState.PLAYING
 		get_tree().paused = false
 		AudioSfx.set_menu_duck(false)
+		if _unlock_doors_after_modal:
+			_unlock_doors_after_modal = false
+			arena.advance_after_terminal_reward()
+
 
 func _end_run(victory: bool) -> void:
 	if state == GameState.GAME_OVER:
 		return
 	state = GameState.GAME_OVER
 	arena.stop_run()
+	overlay.hide_build_inspector()
+	var wave_reached: int = arena.director.wave_number
+	var total_waves: int = arena.director.total_waves
+	var earned_shards: int = SaveManager.record_run_end(
+		arena.selected_stage_id,
+		victory,
+		wave_reached,
+		arena.score,
+		arena.kills,
+		arena.parries,
+		arena.executions
+	)
+	overlay.set_stage_selector_visible(true)
 	AudioSfx.set_menu_duck(false)
 	AudioSfx.play_ui("victory" if victory else "defeat", 0.01, 0.0)
 	get_tree().paused = true
@@ -301,5 +435,8 @@ func _end_run(victory: bool) -> void:
 		arena.grazes,
 		arena.player.san,
 		arena.parries,
-		arena.executions
+		arena.executions,
+		wave_reached,
+		total_waves,
+		earned_shards
 	)

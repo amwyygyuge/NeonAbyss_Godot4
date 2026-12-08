@@ -188,7 +188,7 @@ func _sync_transform() -> void:
 		rotation.y = -ang
 
 
-func step(delta: float, homing_target: Node3D = null) -> bool:
+func step(delta: float, homing_target: Node3D = null, room_half_size: Vector2 = GameData.ARENA_HALF_SIZE) -> bool:
 	_time += delta
 	if homing_strength > 0.0 and homing_target != null and is_instance_valid(homing_target):
 		var t_pos: Vector2 = homing_target.get("pos2d")
@@ -201,7 +201,7 @@ func step(delta: float, homing_target: Node3D = null) -> bool:
 	lifetime -= delta
 	_sync_transform()
 
-	var limit: Vector2 = GameData.ARENA_HALF_SIZE + Vector2(90.0, 90.0)
+	var limit: Vector2 = room_half_size + Vector2(90.0, 90.0)
 	if lifetime <= 0.0 or absf(pos2d.x) > limit.x or absf(pos2d.y) > limit.y:
 		return false
 	return true

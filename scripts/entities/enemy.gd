@@ -437,7 +437,7 @@ func force_stagger(duration: float = 3.5) -> void:
 
 
 func setup_as_phantom(spawn_pos: Vector2) -> void:
-	setup("blade_stalker", spawn_pos, 1.0)
+	setup("cyber_husk", spawn_pos, 1.0)
 	is_phantom = true
 	_phantom_life = 5.6
 	display_name = "深渊理智幻影"
@@ -559,8 +559,11 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 		if _launch_trail_cd <= 0.0 and arena.get("vfx") != null:
 			_launch_trail_cd = 0.028
 			arena.get("vfx").spawn_burst(pos2d, Color(1.0, 0.52, 0.12, 1.0), 4, 40.0, 140.0, 4.0)
-		var bound_b: Vector2 = GameData.ARENA_HALF_SIZE - Vector2(radius + 12.0, radius + 12.0)
+		var room_half_b: Vector2 = arena.get("stage").current_half_size if arena.get("stage") != null else GameData.ARENA_HALF_SIZE
+		var bound_b: Vector2 = room_half_b - Vector2(radius + 12.0, radius + 12.0)
 		var hit_wall: bool = absf(pos2d.x) >= bound_b.x or absf(pos2d.y) >= bound_b.y
+		if not hit_wall and arena.get("stage") != null and arena.get("stage").point_in_wall(pos2d, radius * 0.7):
+			hit_wall = true
 		var hit_peer: bool = bool(arena.call("check_launched_bomber_collision", self))
 		if hit_peer or hit_wall or launch_timer <= 0.0:
 			arena.call("detonate_launched_bomber", self)
@@ -598,6 +601,9 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 	var to_player: Vector2 = player_pos - pos2d
 	var dist: float = maxf(to_player.length(), 0.001)
 	var dir: Vector2 = to_player / dist
+	var nav_dir: Vector2 = dir
+	if not is_boss and _hover_height < 0.2 and arena.get("stage") != null and arena.get("stage").nav != null:
+		nav_dir = arena.get("stage").nav.get_flow_dir(pos2d, player_pos)
 	var aggro_mult: float = 1.0 + madness_ratio * 0.16
 
 	# Active lunge strike (Gold = Parryable, Crimson = Unblockable)
@@ -632,7 +638,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 			_begin_telegraph(0.42, "parryable", dir, arena)
 			_melee_cd = 2.0
 		else:
-			pos2d += dir * speed * delta
+			pos2d += nav_dir * speed * delta
 		_clamp_and_sync_visuals(delta, dir, arena)
 		return true
 
@@ -644,15 +650,15 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 				_begin_telegraph(0.50 if is_red_unblock else 0.42, "unblockable" if is_red_unblock else "parryable", dir, arena)
 				_melee_cd = 1.45
 			else:
-				pos2d += dir * speed * aggro_mult * delta
+				pos2d += nav_dir * speed * aggro_mult * delta
 		"bomber":
-			pos2d += dir * speed * aggro_mult * delta
+			pos2d += nav_dir * speed * aggro_mult * delta
 			if dist <= _explosion_radius * 0.56:
 				arena.call("spawn_hazard_zone", pos2d, _explosion_radius, contact_damage * 1.45, 0.52, Color(1.0, 0.45, 0.08, 1.0))
 				return false
 		"shooter":
 			if dist > _preferred_dist + 40.0:
-				pos2d += dir * speed * delta
+				pos2d += nav_dir * speed * delta
 			elif dist < _preferred_dist - 60.0:
 				pos2d -= dir * speed * 0.72 * delta
 			else:
@@ -665,7 +671,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 				_begin_telegraph(0.36, "parryable", dir, arena)
 		"hazard_caster":
 			if dist > _preferred_dist:
-				pos2d += dir * speed * delta
+				pos2d += nav_dir * speed * delta
 			_shoot_timer -= delta * aggro_mult
 			if _shoot_timer <= 0.0:
 				_shoot_timer = _shoot_cd
@@ -677,7 +683,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 				_begin_telegraph(0.50 if red_cleave else 0.42, "unblockable" if red_cleave else "parryable", dir, arena)
 				_melee_cd = 1.55
 			else:
-				pos2d += dir * speed * aggro_mult * delta
+				pos2d += nav_dir * speed * aggro_mult * delta
 				_shoot_timer -= delta * aggro_mult
 				if _shoot_timer <= 0.0:
 					_shoot_timer = _shoot_cd
@@ -738,7 +744,8 @@ func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node)
 
 
 func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
-	var bound: Vector2 = GameData.ARENA_HALF_SIZE - Vector2(radius + 16.0, radius + 16.0)
+	var room_half: Vector2 = arena.get("stage").current_half_size if arena.get("stage") != null else GameData.ARENA_HALF_SIZE
+	var bound: Vector2 = room_half - Vector2(radius + 16.0, radius + 16.0)
 	pos2d.x = clampf(pos2d.x, -bound.x, bound.x)
 	pos2d.y = clampf(pos2d.y, -bound.y, bound.y)
 	if not is_boss and _hover_height < 0.2 and arena.get("stage") != null:

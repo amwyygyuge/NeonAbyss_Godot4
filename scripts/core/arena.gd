@@ -16,15 +16,22 @@ signal impact_flash_requested(intensity: float)
 signal chain_updated(chain_count: int, chain_ratio: float)
 signal style_updated(rank_id: String, rank_title: String, rank_color: Color, rank_ratio: float, parries: int, executions: int)
 signal radar_updated(player_pos: Vector2, player_angle: float, enemy_points: Array, hostiles_count: int)
+signal radar_layout_updated(half_size: Vector2, solid_walls: Array[Rect2], interactable_points: Array)
+signal room_reward_triggered(reward_type: String, pool_mode: String)
+signal interact_prompt_changed(is_visible: bool, title: String, subtitle: String, color: Color)
+signal room_transition_updated(alpha: float)
 
 var stage: Arena3DStage = null
 var vfx: Vfx3DLayer = null
 var player: PlayerActor = null
+var director: RunDirector = RunDirector.new()
 
 var _enemies: Array[EnemyActor] = []
 var _projectiles: Array[Projectile] = []
 var _pickups: Array[PickupItem] = []
 var _hazards: Array[HazardZone] = []
+var _interactables: Array[RoomInteractable] = []
+var _nearest_interactable: RoomInteractable = null
 
 var _entity_root: Node3D = null
 var active: bool = false
@@ -46,6 +53,11 @@ var _slowmo_timer: float = 0.0
 var _combo_count: int = 0
 var _combo_timer: float = 0.0
 var _radar_timer: float = 0.0
+var _nav_timer: float = 0.0
+var _gimmick_timer: float = 5.5
+var _boss_add_timer: float = 11.0
+var _last_prompt_key: String = ""
+var selected_stage_id: String = "stage_cyber_ward"
 
 # Synapse Style Rank state
 var _style_pts: float = 0.0
@@ -71,21 +83,25 @@ func _ready() -> void:
 	player.san_route_changed.connect(_on_player_san_route_changed)
 
 
-func start_new_run() -> void:
+func preview_stage(stage_id: String) -> void:
+	selected_stage_id = stage_id
+	var stage_data: RoomData = RoomLibrary.get_stage(stage_id)
+	stage.load_room(stage_data)
+	stage.reset_camera(Vector2.ZERO)
+
+
+func start_new_run(stage_id: String = "") -> void:
+	if stage_id != "":
+		selected_stage_id = stage_id
 	_clear_entities()
 	vfx.clear_all()
 	player.reset_for_run()
-	if stage.has_method("reset_props"):
-		stage.reset_props()
-	stage.reset_camera(Vector2.ZERO)
 	elapsed = 0.0
 	kills = 0
 	score = 0
 	grazes = 0
 	parries = 0
 	executions = 0
-	_spawn_timer = 0.45
-	_current_wave_idx = -1
 	_boss_ref = null
 	_boss_triggered = false
 	_shake_strength = 0.0
@@ -96,22 +112,150 @@ func start_new_run() -> void:
 	_combo_count = 0
 	_combo_timer = 0.0
 	_radar_timer = 0.0
+	_nav_timer = 0.0
+	_gimmick_timer = 6.5
+	_boss_add_timer = 11.5
+	_last_prompt_key = ""
 	_style_pts = 0.0
 	_style_decay_delay = 0.0
 	_last_style_action = ""
 	_current_style_id = "D"
 	_phantom_spawn_timer = 5.5
 	active = true
+	SaveManager.record_run_start(selected_stage_id)
 	AudioSfx.set_menu_duck(false)
 	AudioSfx.start_bgm("battle")
 	AudioSfx.start_ambience(false)
 	chain_updated.emit(0, 0.0)
 	_emit_style_rank()
-	wave_updated.emit(GameData.WAVES[0]["title"], 0.0, 0, 0)
+	room_transition_updated.emit(0.0)
+	interact_prompt_changed.emit(false, "", "", GameData.COLOR_CYBER_CYAN)
+
+	var st_data: RoomData = director.start_stage(selected_stage_id)
+	stage.load_room(st_data)
+	stage.set_stage_intensity(0)
+	var safe_spawn: Vector2 = stage.resolve_obstacle_push(st_data.player_spawn, player.radius)
+	player.set_room_spawn(safe_spawn)
+	stage.reset_camera(safe_spawn)
+	stage.nav.update_flow_to(safe_spawn, true)
+
+	var theme: Dictionary = RoomLibrary.get_theme(st_data.theme_id)
+	var col: Color = theme.get("neon_primary", GameData.COLOR_CYBER_CYAN)
+	banner_requested.emit("%s · %s" % [st_data.display_name, st_data.gimmick_name], col)
+	AudioSfx.play_ui("wave_banner", 0.03, 0.0)
+	_emit_radar_layout()
+	wave_updated.emit(director.get_header_text(), elapsed, kills, score)
+
+
+func _spawn_inter_wave_terminals() -> void:
+	_clear_interactables()
+	var st: RoomData = director.current_stage
+	if st == null:
+		return
+	var choices: Array[Dictionary] = director.generate_inter_wave_terminals()
+	var positions: Array[Vector2] = st.get_terminal_positions(choices.size())
+	for i in range(choices.size()):
+		var ch: Dictionary = choices[i]
+		var tdef: Dictionary = ch["def"]
+		var pos: Vector2 = stage.resolve_obstacle_push(positions[i], 44.0)
+		var term := RoomInteractable.new()
+		term.setup(
+			"reward_terminal",
+			pos,
+			tdef.get("color", GameData.COLOR_CYBER_CYAN),
+			"[F] 选择：%s" % str(tdef.get("title", "核心终端")),
+			"%s · %s" % [str(tdef.get("tag", "")), str(tdef.get("desc", ""))],
+			{"terminal_id": str(ch["terminal_id"]), "pool_mode": str(tdef.get("pool_mode", "cyber"))},
+			112.0
+		)
+		_entity_root.add_child(term)
+		_interactables.append(term)
+		vfx.spawn_ring(pos, 12.0, 125.0, term.accent_color, 0.40, 4.2)
+		vfx.spawn_glow(pos, term.accent_color, 115.0, 0.34, 0.85)
+	_emit_radar_layout()
+
+
+func _clear_interactables() -> void:
+	for it in _interactables:
+		if is_instance_valid(it):
+			it.queue_free()
+	_interactables.clear()
+	_nearest_interactable = null
+	_last_prompt_key = ""
+	interact_prompt_changed.emit(false, "", "", GameData.COLOR_CYBER_CYAN)
+
+
+func advance_after_terminal_reward() -> void:
+	if not active or director.state != RunDirector.StageState.TERMINAL_CHOICE:
+		return
+	_clear_interactables()
+	if not director.advance_to_next_wave():
+		return
+	stage.set_stage_intensity(director.get_atmosphere_level())
+	if director.state == RunDirector.StageState.BOSS_FIGHT:
+		_trigger_boss()
+	else:
+		AudioSfx.play_ui("wave_banner", 0.03, 0.0)
+		var col: Color = GameData.COLOR_GOLD if director.current_wave_is_elite else GameData.COLOR_CYBER_CYAN
+		banner_requested.emit(director.current_wave_title, col)
+	_emit_radar_layout()
+	wave_updated.emit(director.get_header_text(), elapsed, kills, score)
+
+
+func try_interact() -> bool:
+	if not active or _nearest_interactable == null or not is_instance_valid(_nearest_interactable) or _nearest_interactable.consumed:
+		return false
+
+	var item: RoomInteractable = _nearest_interactable
+	if item.kind == "reward_terminal":
+		var term_id: String = str(item.payload.get("terminal_id", "cyber_chip"))
+		var pool_mode: String = str(item.payload.get("pool_mode", "cyber"))
+		# Consume all inter-wave choice terminals once player picks their route!
+		for it in _interactables:
+			if is_instance_valid(it):
+				it.mark_consumed()
+		interact_prompt_changed.emit(false, "", "", GameData.COLOR_CYBER_CYAN)
+		AudioSfx.play_ui("level_up", 0.04, 1.0)
+
+		if term_id == "supply_cache":
+			player.heal(45.0)
+			player.add_sidearm_ammo(100.0)
+			player.add_guard_energy(100.0)
+			vfx.spawn_ring(player.pos2d, 10.0, 115.0, Color(0.24, 1.0, 0.56, 1.0), 0.34, 4.0)
+			vfx.spawn_text(player.pos2d + Vector2(0, -34), "+45 HP · 全状态补给!", Color(0.24, 1.0, 0.56, 1.0), true)
+		elif term_id == "elite_vault":
+			player.add_overdrive(100.0)
+			vfx.spawn_ring(player.pos2d, 10.0, 130.0, GameData.COLOR_GOLD, 0.34, 4.2)
+			vfx.spawn_text(player.pos2d + Vector2(0, -34), "双核金库 · 超载充能满额!", GameData.COLOR_GOLD, true)
+		elif term_id == "blood_sacrifice":
+			player.hp = maxf(player.hp - 20.0, 10.0)
+			player.hp_changed.emit(player.hp, player.max_hp)
+			player.modify_san(-20.0)
+			player.add_overdrive(100.0)
+			vfx.spawn_ring(player.pos2d, 12.0, 140.0, GameData.COLOR_ABYSS_CRIMSON, 0.36, 4.4)
+			vfx.spawn_text(player.pos2d + Vector2(0, -34), "-20 HP · 血肉献祭 · 双深渊契约!", GameData.COLOR_ABYSS_PURPLE, true)
+
+		_emit_radar_layout()
+		room_reward_triggered.emit(term_id, pool_mode)
+		return true
+	return false
+
+
+func _emit_radar_layout() -> void:
+	var ipoints: Array = []
+	for it in _interactables:
+		if is_instance_valid(it) and not it.consumed:
+			ipoints.append({
+				"pos": it.pos2d,
+				"kind": it.kind,
+				"color": it.accent_color,
+			})
+	radar_layout_updated.emit(stage.current_half_size, stage.solid_walls, ipoints)
 
 
 func stop_run() -> void:
 	active = false
+	interact_prompt_changed.emit(false, "", "", GameData.COLOR_CYBER_CYAN)
 	AudioSfx.stop_bgm(0.65)
 
 
@@ -132,12 +276,88 @@ func _clear_entities() -> void:
 		if is_instance_valid(h):
 			h.queue_free()
 	_hazards.clear()
+	_clear_interactables()
 
 
 func force_spawn_boss() -> void:
 	if not active or _boss_triggered:
 		return
+	for e in _enemies:
+		if is_instance_valid(e):
+			e.queue_free()
+	_enemies.clear()
+	_clear_interactables()
+	director.jump_to_boss_wave()
+	stage.set_stage_intensity(2)
 	_trigger_boss()
+
+
+# --- DevTools (F1) Helpers for Boutique Arena & Web Preview Testing ---
+
+func dev_clear_wave() -> void:
+	if not active:
+		return
+	for e in _enemies:
+		if is_instance_valid(e):
+			if e.is_boss:
+				_boss_ref = null
+			e.queue_free()
+	_enemies.clear()
+	for pr in _projectiles:
+		if is_instance_valid(pr) and not pr.is_player:
+			pr.queue_free()
+	_projectiles = _projectiles.filter(func(p: Projectile) -> bool: return is_instance_valid(p))
+	director.all_batches_spawned = true
+	if director.state == RunDirector.StageState.BOSS_FIGHT:
+		boss_defeated.emit()
+		return
+	if director.state == RunDirector.StageState.ENTERING or director.state == RunDirector.StageState.COMBAT:
+		_on_wave_cleared()
+
+
+func dev_skip_next_wave() -> void:
+	if not active:
+		return
+	for e in _enemies:
+		if is_instance_valid(e):
+			e.queue_free()
+	_enemies.clear()
+	_clear_interactables()
+	if director.advance_to_next_wave():
+		stage.set_stage_intensity(director.get_atmosphere_level())
+		if director.state == RunDirector.StageState.BOSS_FIGHT:
+			_trigger_boss()
+		else:
+			banner_requested.emit(director.current_wave_title, GameData.COLOR_CYBER_CYAN)
+
+
+func dev_switch_stage(stage_id: String) -> void:
+	start_new_run(stage_id)
+
+
+func dev_toggle_god_mode() -> bool:
+	player.god_mode = not player.god_mode
+	banner_requested.emit("DEV // 无敌模式: " + ("开启" if player.god_mode else "关闭"), GameData.COLOR_GOLD)
+	return player.god_mode
+
+
+func dev_toggle_web_preview() -> bool:
+	var on: bool = stage.toggle_web_preview_mode()
+	banner_requested.emit("DEV // WebGL2 兼容光照预览: " + ("开启" if on else "关闭"), GameData.COLOR_CYBER_CYAN)
+	return on
+
+
+func dev_refill_all() -> void:
+	player.heal(999.0)
+	player.add_sidearm_ammo(100.0)
+	player.add_guard_energy(100.0)
+	player.add_overdrive(100.0)
+	banner_requested.emit("DEV // 全资源已补满（HP/弹药/护盾/超载）", GameData.COLOR_CYBER_CYAN)
+
+
+func dev_set_san(val: float) -> void:
+	player.modify_san(val - player.san)
+	banner_requested.emit("DEV // 理智值设定为 %d" % int(round(player.san)), GameData.COLOR_ABYSS_PURPLE if val <= 35.0 else GameData.COLOR_CYBER_CYAN)
 
 
 func _process(delta: float) -> void:
@@ -157,19 +377,19 @@ func _process(delta: float) -> void:
 		else:
 			chain_updated.emit(_combo_count, clampf(_combo_timer / 2.8, 0.0, 1.0))
 
-	# Style Rank gradual decay when idle
-	if _style_decay_delay > 0.0:
-		_style_decay_delay -= delta
-	elif _style_pts > 0.0:
-		var decay_rate: float = 11.0 + _style_pts * 0.08
-		_style_pts = maxf(0.0, _style_pts - decay_rate * delta)
-		_emit_style_rank()
+	var in_combat: bool = (director.state == RunDirector.StageState.COMBAT or director.state == RunDirector.StageState.BOSS_FIGHT)
+	if in_combat:
+		if _style_decay_delay > 0.0:
+			_style_decay_delay -= delta
+		elif _style_pts > 0.0:
+			var decay_rate: float = 11.0 + _style_pts * 0.08
+			_style_pts = maxf(0.0, _style_pts - decay_rate * delta)
+			_emit_style_rank()
 
 	if _hitstop_timer > 0.0:
 		_hitstop_timer = maxf(0.0, _hitstop_timer - delta)
 		return
 
-	# Phase Bullet-Time & High-SAN Hyperclock Time Dilation!
 	var world_scale: float = 1.0
 	var player_scale: float = 1.0
 	if _slowmo_timer > 0.0:
@@ -186,8 +406,8 @@ func _process(delta: float) -> void:
 	elapsed += world_dt
 	AudioSfx.set_madness(madness)
 
-	# Low-SAN Abyss Frenzy: periodic Sanity Phantom ambush (hits hard if ignored, parry for burst!)
-	if player.is_abyss_frenzy() and not player.is_dead():
+	# Low-SAN Abyss Frenzy: periodic Sanity Phantom ambush during combat
+	if in_combat and player.is_abyss_frenzy() and not player.is_dead():
 		_phantom_spawn_timer -= world_dt
 		if _phantom_spawn_timer <= 0.0:
 			_phantom_spawn_timer = 9.0
@@ -195,11 +415,19 @@ func _process(delta: float) -> void:
 	else:
 		_phantom_spawn_timer = minf(_phantom_spawn_timer, 4.5)
 
-	# 1. Step Player (high-responsiveness time scale)
+	# 1. Step Player
 	player.step_player(player_dt, self)
 
-	# 2. Wave & Boss director
+	# Update GridNav flow-field toward player ~5Hz
+	_nav_timer -= delta
+	if _nav_timer <= 0.0:
+		_nav_timer = 0.18
+		stage.nav.update_flow_to(player.pos2d)
+
+	# 2. Boutique Arena Wave Director + Map-Specific Battlefield Gimmick!
 	_step_director(world_dt)
+	if in_combat:
+		_step_map_gimmick(world_dt)
 
 	# 3. Step Enemies & contact checks
 	var p_pos: Vector2 = player.pos2d
@@ -219,7 +447,7 @@ func _process(delta: float) -> void:
 
 	_separate_enemies(world_dt)
 
-	# 4. Step Ground Hazards (synchronized with Bullet-Time!)
+	# 4. Step Ground Hazards
 	for i in range(_hazards.size() - 1, -1, -1):
 		var hz: HazardZone = _hazards[i]
 		if not is_instance_valid(hz):
@@ -229,7 +457,8 @@ func _process(delta: float) -> void:
 			_hazards.remove_at(i)
 			hz.queue_free()
 
-	# 5. Step Projectiles & hit / parry / graze checks
+	# 5. Step Projectiles & solid wall / prop / hit / parry / graze checks
+	var cur_half: Vector2 = stage.current_half_size
 	for i in range(_projectiles.size() - 1, -1, -1):
 		var pr: Projectile = _projectiles[i]
 		if not is_instance_valid(pr):
@@ -239,12 +468,17 @@ func _process(delta: float) -> void:
 		if pr.is_player and pr.homing_strength > 0.0:
 			homing_t = find_nearest_enemy(pr.pos2d, 520.0)
 		var p_step_dt: float = player_dt if pr.is_player else world_dt
-		if not pr.step(p_step_dt, homing_t):
+		if not pr.step(p_step_dt, homing_t, cur_half):
 			_projectiles.remove_at(i)
 			pr.queue_free()
 			continue
 
-		# Check collision against destructible 3D furniture props!
+		if stage != null and stage.point_in_wall(pr.pos2d, pr.radius * 0.5):
+			vfx.spawn_burst(pr.pos2d, pr.color, 5, 65.0, 180.0, 2.6)
+			_projectiles.remove_at(i)
+			pr.queue_free()
+			continue
+
 		if stage != null and stage.has_method("damage_prop_at") and stage.damage_prop_at(pr.pos2d, pr.radius, pr.damage * (0.9 if pr.is_player else 0.55), vfx):
 			if pr.pierce_left > 0:
 				pr.pierce_left -= 1
@@ -295,20 +529,25 @@ func _process(delta: float) -> void:
 				vfx.spawn_arc_lightning(p_pos, pr.pos2d, GameData.COLOR_CYBER_CYAN, 5, 10.0, 0.14)
 				vfx.spawn_text(p_pos + Vector2(0, -22), "GRAZE!", GameData.COLOR_CYBER_CYAN, false)
 
-	# 6. Step Pickups
+	# 6. Step Pickups (auto-vacuum entire arena between waves!)
+	var eff_magnet: float = 2200.0 if director.state == RunDirector.StageState.TERMINAL_CHOICE else player.magnet_radius
 	for i in range(_pickups.size() - 1, -1, -1):
 		var item: PickupItem = _pickups[i]
 		if not is_instance_valid(item):
 			_pickups.remove_at(i)
 			continue
-		if item.step(player_dt, p_pos, player.magnet_radius):
+		if item.step(player_dt, p_pos, eff_magnet):
 			_collect_pickup(item)
 			_pickups.remove_at(i)
 			item.queue_free()
 
-	# 7. Emit HUD & Tactical Minimap radar data
-	var wave_title: String = "BOSS // CTHULHU-OS" if _boss_triggered else str(GameData.get_wave_for_time(elapsed)["title"])
-	wave_updated.emit(wave_title, elapsed, kills, score)
+	# 7. Step Inter-Wave Choice Terminals
+	_step_interactables(delta, p_pos)
+	if Input.is_action_just_pressed("interact"):
+		try_interact()
+
+	# 8. Emit HUD & Tactical Minimap radar data
+	wave_updated.emit(director.get_header_text(), elapsed, kills, score)
 
 	_radar_timer -= delta
 	if _radar_timer <= 0.0:
@@ -325,6 +564,61 @@ func _process(delta: float) -> void:
 		radar_updated.emit(p_pos, player.facing_angle, pts, _enemies.size())
 
 
+func _step_map_gimmick(delta: float) -> void:
+	var st: RoomData = director.current_stage
+	if st == null or st.gimmick_id == "none":
+		return
+	_gimmick_timer -= delta
+	if _gimmick_timer > 0.0:
+		return
+
+	match st.gimmick_id:
+		"server_pulse":
+			# Stage 02: Central Flesh Server vents 3 overclocked EMP blast rings around the kiting corridor
+			_gimmick_timer = 7.4 if director.wave_number < 5 else 6.0
+			var base_ang: float = randf() * TAU
+			for k in range(3):
+				var p_ang: float = base_ang + float(k) * (TAU / 3.0)
+				var pt: Vector2 = Vector2(0.0, -40.0) + Vector2.from_angle(p_ang) * randf_range(290.0, 440.0)
+				pt = stage.resolve_obstacle_push(pt, 40.0)
+				spawn_hazard_zone(pt, 98.0, 20.0, 1.10, GameData.COLOR_ABYSS_PURPLE, false)
+			vfx.spawn_ring(Vector2(0.0, -40.0), 30.0, 240.0, GameData.COLOR_CYBER_MAGENTA, 0.35, 4.0)
+		"storm_lightning":
+			# Stage 03: Orbital Storm drops 3 golden lightning zones that damage BOTH player AND enemies!
+			_gimmick_timer = 6.2 if director.wave_number < 5 else 4.9
+			for k in range(3):
+				var target_p: Vector2 = player.pos2d + Vector2.from_angle(randf() * TAU) * randf_range(75.0, 280.0)
+				if k > 0 and not _enemies.is_empty():
+					var rand_e: EnemyActor = _enemies[randi() % _enemies.size()]
+					if is_instance_valid(rand_e):
+						target_p = rand_e.pos2d + Vector2(randf_range(-40.0, 40.0), randf_range(-40.0, 40.0))
+				target_p = stage.resolve_obstacle_push(target_p, 40.0)
+				spawn_hazard_zone(target_p, 102.0, 22.0, 1.05, GameData.COLOR_GOLD, true)
+
+
+func _step_interactables(delta: float, p_pos: Vector2) -> void:
+	var best: RoomInteractable = null
+	var best_d: float = INF
+	for it in _interactables:
+		if not is_instance_valid(it) or it.consumed:
+			continue
+		var d: float = p_pos.distance_to(it.pos2d)
+		var near: bool = d <= it.interact_radius
+		it.step_visual(delta, near)
+		if near and d < best_d:
+			best_d = d
+			best = it
+
+	_nearest_interactable = best
+	var new_key: String = (str(best.get_instance_id()) + best.title) if best != null else ""
+	if new_key != _last_prompt_key:
+		_last_prompt_key = new_key
+		if best != null:
+			interact_prompt_changed.emit(true, best.title, best.subtitle, best.accent_color)
+		else:
+			interact_prompt_changed.emit(false, "", "", GameData.COLOR_CYBER_CYAN)
+
+
 func _step_camera(delta: float, madness: float) -> void:
 	var shake_offset := Vector2.ZERO
 	if _shake_strength > 0.18:
@@ -338,30 +632,85 @@ func _step_camera(delta: float, madness: float) -> void:
 
 
 func _step_director(delta: float) -> void:
-	if not _boss_triggered and elapsed >= GameData.BOSS_SPAWN_TIME:
-		_trigger_boss()
+	var st: RoomData = director.current_stage
+	if st == null:
 		return
 
-	var wave: Dictionary = GameData.get_wave_for_time(elapsed)
-	var w_idx: int = int(wave["index"])
-	if not _boss_triggered and w_idx != _current_wave_idx:
-		_current_wave_idx = w_idx
-		if w_idx > 1:
-			AudioSfx.play_ui("wave_banner", 0.03, 0.0)
-			# Spawn an immediate signature vanguard enemy so each sector shift feels tense!
-			var vanguard_id: String = "tentacle_host" if w_idx == 2 else "abyss_reaper"
-			_spawn_enemy(vanguard_id, _pick_spawn_position(), 1.0 + elapsed * 0.0032)
-		banner_requested.emit(str(wave["title"]), GameData.COLOR_CYBER_CYAN)
+	if director.state == RunDirector.StageState.ENTERING:
+		director.enter_timer -= delta
+		if director.enter_timer <= 0.0:
+			director.state = RunDirector.StageState.COMBAT
+		return
 
-	_spawn_timer -= delta
-	var max_allowed: int = 7 if _boss_triggered else int(wave["max_enemies"])
-	var interval: float = 3.2 if _boss_triggered else float(wave["spawn_interval"])
-	if _spawn_timer <= 0.0 and _enemies.size() < max_allowed:
-		_spawn_timer = interval
-		var eid: String = GameData.pick_weighted_enemy(wave["weights"])
-		var spawn_pos: Vector2 = _pick_spawn_position()
-		var diff_scale: float = 1.0 + elapsed * 0.0032
-		_spawn_enemy(eid, spawn_pos, diff_scale)
+	if director.state == RunDirector.StageState.BOSS_FIGHT:
+		# Periodic light adds during Boss fight (gives players ammo/execution fountains!)
+		if not st.boss_adds.is_empty() and _count_non_phantom_enemies() < 4:
+			_boss_add_timer -= delta
+			if _boss_add_timer <= 0.0:
+				_boss_add_timer = 11.5
+				var add_id: String = st.boss_adds[randi() % st.boss_adds.size()]
+				_spawn_enemy(add_id, _pick_spawn_position(), director.get_wave_difficulty() * 0.85)
+		return
+
+	if director.state != RunDirector.StageState.COMBAT:
+		return
+
+	var next_batch: Dictionary = director.should_spawn_next_batch(delta, _count_non_phantom_enemies())
+	if not next_batch.is_empty():
+		_spawn_scripted_batch(st, next_batch)
+
+	if director.all_batches_spawned and _count_non_phantom_enemies() <= 0:
+		_on_wave_cleared()
+
+
+func _count_non_phantom_enemies() -> int:
+	var cnt: int = 0
+	for e in _enemies:
+		if is_instance_valid(e) and not e.is_phantom:
+			cnt += 1
+	return cnt
+
+
+func _spawn_scripted_batch(st: RoomData, batch_cfg: Dictionary) -> void:
+	var diff_scale: float = director.get_wave_difficulty()
+	var spawns: Array = batch_cfg.get("spawns", [])
+	for entry in spawns:
+		if not (entry is Dictionary):
+			continue
+		var eid: String = str(entry.get("id", "cyber_husk"))
+		var cnt: int = int(entry.get("count", 1))
+		var sp_idx: int = int(entry.get("sp", 0))
+		var anchor: Vector2 = _pick_spawn_position()
+		if not st.spawn_points.is_empty():
+			anchor = st.spawn_points[posmod(sp_idx, st.spawn_points.size())]
+		for k in range(cnt):
+			var jitter: Vector2 = Vector2.from_angle(randf() * TAU) * randf_range(18.0, 76.0) if cnt > 1 else Vector2.ZERO
+			var sp_pos: Vector2 = stage.resolve_obstacle_push(anchor + jitter, 28.0)
+			if sp_pos.distance_to(player.pos2d) < 170.0:
+				sp_pos = _pick_spawn_position()
+			_spawn_enemy(eid, sp_pos, diff_scale)
+
+
+func _on_wave_cleared() -> void:
+	for i in range(_enemies.size() - 1, -1, -1):
+		var e: EnemyActor = _enemies[i]
+		if is_instance_valid(e):
+			e.queue_free()
+		_enemies.remove_at(i)
+	for i in range(_projectiles.size() - 1, -1, -1):
+		var pr: Projectile = _projectiles[i]
+		if is_instance_valid(pr) and not pr.is_player:
+			pr.queue_free()
+			_projectiles.remove_at(i)
+
+	director.state = RunDirector.StageState.TERMINAL_CHOICE
+	_slowmo_timer = maxf(_slowmo_timer, 0.34)
+	add_zoom_punch(0.035)
+	AudioSfx.play_ui("level_up", 0.04, 1.0)
+	var pre_boss: bool = (director.wave_number == director.total_waves - 1)
+	var msg: String = "⚠ 终战前整备 · 选择【补给舱】或【血肉献祭】迎战 BOSS ⚠" if pre_boss else ("WAVE %d CLEAR // 场地中央已升起双路线强化终端 [F]" % director.wave_number)
+	banner_requested.emit(msg, GameData.COLOR_ABYSS_CRIMSON if pre_boss else GameData.COLOR_GOLD)
+	_spawn_inter_wave_terminals()
 
 
 func _trigger_boss() -> void:
@@ -369,11 +718,19 @@ func _trigger_boss() -> void:
 	AudioSfx.play("boss_alarm", 0.02, 1.5)
 	AudioSfx.switch_to_boss_bgm()
 	add_shake(14.0)
-	banner_requested.emit("⚠ LOCKDOWN: 深渊主机 CTHULHU-OS 降临 ⚠", GameData.COLOR_ABYSS_CRIMSON)
-	var spawn_dir: Vector2 = Vector2.from_angle(randf() * TAU)
-	var pos: Vector2 = (player.pos2d + spawn_dir * 420.0).clamp(-GameData.ARENA_HALF_SIZE + Vector2(140, 140), GameData.ARENA_HALF_SIZE - Vector2(140, 140))
-	_boss_ref = _spawn_enemy("boss_cthulhu_os", pos, 1.0)
+	var st: RoomData = director.current_stage
+	var boss_id: String = st.boss_id if (st != null and st.boss_id != "") else "boss_cthulhu_os"
+	var spawn_pos: Vector2 = st.spawn_points[0] if (st != null and not st.spawn_points.is_empty()) else Vector2(0.0, -340.0)
+	var pos: Vector2 = stage.resolve_obstacle_push(spawn_pos, 64.0)
+	_boss_ref = _spawn_enemy(boss_id, pos, 1.0)
+	if st != null:
+		if st.boss_hp_mult > 1.01:
+			_boss_ref.max_hp *= st.boss_hp_mult
+			_boss_ref.hp = _boss_ref.max_hp
+		if st.boss_title_override != "":
+			_boss_ref.display_name = st.boss_title_override
 	_boss_ref.boss_phase_changed.connect(_on_boss_phase_changed)
+	banner_requested.emit("⚠ LOCKDOWN: %s 降临 ⚠" % _boss_ref.display_name, GameData.COLOR_ABYSS_CRIMSON)
 	vfx.spawn_explosion(pos, 120.0, GameData.COLOR_ABYSS_PURPLE, true, 10)
 	boss_spawned.emit(_boss_ref.display_name, _boss_ref.hp, _boss_ref.max_hp)
 
@@ -391,13 +748,17 @@ func _on_boss_phase_changed(phase: int) -> void:
 
 
 func _pick_spawn_position() -> Vector2:
-	var ang: float = randf() * TAU
-	var dist: float = randf_range(400.0, 580.0)
-	var pos: Vector2 = player.pos2d + Vector2.from_angle(ang) * dist
-	var margin := Vector2(65.0, 65.0)
-	pos.x = clampf(pos.x, -GameData.ARENA_HALF_SIZE.x + margin.x, GameData.ARENA_HALF_SIZE.x - margin.x)
-	pos.y = clampf(pos.y, -GameData.ARENA_HALF_SIZE.y + margin.y, GameData.ARENA_HALF_SIZE.y - margin.y)
-	return pos
+	var half: Vector2 = stage.current_half_size if stage != null else GameData.ARENA_HALF_SIZE
+	var margin := Vector2(75.0, 75.0)
+	for _attempt in range(10):
+		var ang: float = randf() * TAU
+		var dist: float = randf_range(340.0, 520.0)
+		var pos: Vector2 = player.pos2d + Vector2.from_angle(ang) * dist
+		pos.x = clampf(pos.x, -half.x + margin.x, half.x - margin.x)
+		pos.y = clampf(pos.y, -half.y + margin.y, half.y - margin.y)
+		if stage == null or not stage.point_in_wall(pos, 32.0):
+			return pos
+	return stage.resolve_obstacle_push(Vector2(0.0, -half.y * 0.5), 32.0)
 
 
 func _spawn_enemy(eid: String, pos: Vector2, diff_scale: float) -> EnemyActor:
@@ -560,10 +921,13 @@ func _spawn_sanity_phantom() -> void:
 		if is_instance_valid(existing) and existing.is_phantom:
 			return
 	var ang: float = randf() * TAU
-	var bound: Vector2 = GameData.ARENA_HALF_SIZE - Vector2(60.0, 60.0)
+	var room_half: Vector2 = stage.current_half_size if stage != null else GameData.ARENA_HALF_SIZE
+	var bound: Vector2 = room_half - Vector2(60.0, 60.0)
 	var sp: Vector2 = player.pos2d + Vector2.from_angle(ang) * randf_range(190.0, 250.0)
 	sp.x = clampf(sp.x, -bound.x, bound.x)
 	sp.y = clampf(sp.y, -bound.y, bound.y)
+	if stage != null:
+		sp = stage.resolve_obstacle_push(sp, 26.0)
 	var ph := EnemyActor.new()
 	ph.setup_as_phantom(sp)
 	_entity_root.add_child(ph)
@@ -1246,9 +1610,10 @@ func spawn_projectile(
 	_projectiles.append(pr)
 
 
-func spawn_hazard_zone(pos: Vector2, rad: float, dmg: float, delay: float, col: Color) -> void:
+func spawn_hazard_zone(pos: Vector2, rad: float, dmg: float, delay: float, col: Color, hurts_enemies: bool = false) -> void:
 	var hz := HazardZone.new()
 	hz.setup(pos, rad, dmg, delay, col)
+	hz.hurts_enemies = hurts_enemies
 	hz.detonated.connect(_on_hazard_detonated)
 	_entity_root.add_child(hz)
 	_hazards.append(hz)
@@ -1256,12 +1621,18 @@ func spawn_hazard_zone(pos: Vector2, rad: float, dmg: float, delay: float, col: 
 
 
 func _on_hazard_detonated(zone: HazardZone) -> void:
-	vfx.spawn_explosion(zone.pos2d, zone.radius, zone.color, true, 8)
+	vfx.spawn_explosion(zone.pos2d, zone.radius, zone.color, true, 10)
 	add_shake(8.5)
 	AudioSfx.play("explosion", 0.12, -1.0)
 	if player.pos2d.distance_to(zone.pos2d) <= zone.radius + player.radius * 0.7:
-		# Ground eruption hazards are unblockable (must be dodged with [K]!)
 		player.take_damage(zone.damage, self, false, null, (player.pos2d - zone.pos2d).normalized())
+	if zone.hurts_enemies:
+		# Orbital Storm Lightning: double-edged battlefield hazard! Lure enemies into lightning strikes!
+		for i in range(_enemies.size() - 1, -1, -1):
+			var e: EnemyActor = _enemies[i]
+			if is_instance_valid(e) and e.pos2d.distance_to(zone.pos2d) <= zone.radius + e.radius:
+				var kdir: Vector2 = (e.pos2d - zone.pos2d).normalized()
+				_apply_damage_to_enemy(e, 95.0, kdir * 420.0, true, GameData.COLOR_GOLD, 72.0)
 
 
 func find_nearest_enemy(from_pos: Vector2, max_range: float) -> Node3D:
@@ -1290,6 +1661,13 @@ func fire_rail_laser(
 ) -> void:
 	var norm_dir: Vector2 = dir.normalized()
 	var end_pos: Vector2 = from_pos + norm_dir * length
+	var eff_length: float = length
+	if stage != null:
+		var ray: Dictionary = stage.raycast_walls(from_pos, end_pos, 4.0)
+		if bool(ray["hit"]):
+			end_pos = ray["point"]
+			eff_length = from_pos.distance_to(end_pos)
+			vfx.spawn_burst(end_pos, GameData.COLOR_GOLD if is_crit else GameData.COLOR_CYBER_CYAN, 10, 110.0, 280.0, 3.6)
 	var beam_col: Color = GameData.COLOR_GOLD if is_crit else GameData.COLOR_CYBER_CYAN
 	vfx.spawn_beam(from_pos, end_pos, beam_col, width, 0.34)
 	vfx.spawn_muzzle_flash_typed(from_pos + norm_dir * 8.0, norm_dir, beam_col, "rail", 1.15)
@@ -1305,7 +1683,7 @@ func fire_rail_laser(
 			continue
 		var rel: Vector2 = e.pos2d - from_pos
 		var proj: float = rel.dot(norm_dir)
-		if proj >= -e.radius and proj <= length + e.radius:
+		if proj >= -e.radius and proj <= eff_length + e.radius:
 			var perp_d: float = absf(rel.x * norm_dir.y - rel.y * norm_dir.x)
 			if perp_d <= half_w + e.radius:
 				rail_hit_any = true

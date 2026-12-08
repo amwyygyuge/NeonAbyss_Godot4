@@ -1320,7 +1320,7 @@ func set_upgrade_focus(focus_idx: int) -> void:
 func hide_upgrade_choices() -> void:
 	_upgrade_panel.visible = false
 
-func show_result(victory: bool, elapsed: float, kills: int, score: int, level: int, grazes: int, san: float, parries: int = 0, executions: int = 0) -> void:
+func show_result(victory: bool, elapsed: float, kills: int, score: int, level: int, grazes: int, san: float, parries: int = 0, executions: int = 0, room_reached: int = 1, total_rooms: int = 7, earned_shards: int = 0) -> void:
 	_upgrade_panel.visible = false
 	_pause_panel.visible = false
 	_result_panel.visible = true
@@ -1334,9 +1334,10 @@ func show_result(victory: bool, elapsed: float, kills: int, score: int, level: i
 	var mins: int = int(elapsed) / 60
 	var secs: int = int(elapsed) % 60
 	_result_body.text = (
-		"存活时间: %02d:%02d   |   最终等级: LV.%d\n" % [mins, secs, level] +
+		"波次进度: WAVE %d / %d   |   耗时: %02d:%02d   |   同步等级: LV.%d\n" % [room_reached, total_rooms, mins, secs, level] +
 		"击杀目标: %d   |   精准弹反: %d   |   瞬闪斩杀: %d\n" % [kills, parries, executions] +
-		"擦弹(GRAZE): %d   |   最终得分: %d   |   剩余理智: %d SAN" % [grazes, score, int(round(san))]
+		"擦弹(GRAZE): %d   |   得分: %d   |   理智: %d SAN\n" % [grazes, score, int(round(san))] +
+		"本局深渊碎片: +%d  (累计: %d | 章节通关: %d次)" % [earned_shards, SaveManager.abyss_shards, SaveManager.runs_cleared]
 	)
 
 func update_hp(hp: float, max_hp: float) -> void:
@@ -1550,8 +1551,8 @@ func update_primary_weapon(active_id: String, weapon_order: Array[String]) -> vo
 func update_wave(wave_title: String, elapsed: float, kills: int, score: int) -> void:
 	var mins: int = int(elapsed) / 60
 	var secs: int = int(elapsed) % 60
-	_wave_label.text = "LOCKDOWN · %s · %d HOSTILES   %02d:%02d" % [wave_title, _hostiles_count, mins, secs]
-	_stats_label.text = "击杀: %d   得分: %06d   [F9 立即召唤Boss | ESC 暂停]" % [kills, score]
+	_wave_label.text = "%s · %d HOSTILES   %02d:%02d" % [wave_title, _hostiles_count, mins, secs]
+	_stats_label.text = "击杀: %d   得分: %06d   [F 交互 | B 构筑 | F1 调试 | F9 Boss | ESC 暂停]" % [kills, score]
 
 func update_chain(chain_count: int, chain_ratio: float) -> void:
 	if _chain_box == null:
@@ -1571,6 +1572,10 @@ func update_radar(player_pos: Vector2, player_angle: float, enemy_points: Array,
 	_hostiles_count = hostiles_count
 	if _minimap != null:
 		_minimap.set_radar_data(player_pos, player_angle, enemy_points)
+
+func update_radar_layout(half_size: Vector2, solid_walls: Array[Rect2], interactable_points: Array) -> void:
+	if _minimap != null:
+		_minimap.set_room_layout(half_size, solid_walls, interactable_points)
 
 func show_boss_bar(boss_name: String, hp: float, max_hp: float) -> void:
 	_boss_box.visible = true
@@ -1597,11 +1602,20 @@ class _TacticalMinimap extends Control:
 	var _p_pos: Vector2 = Vector2.ZERO
 	var _p_ang: float = 0.0
 	var _enemies: Array = []
+	var _room_half: Vector2 = GameData.ARENA_HALF_SIZE
+	var _walls: Array[Rect2] = []
+	var _interactables: Array = []
 
 	func set_radar_data(p_pos: Vector2, p_ang: float, enemies: Array) -> void:
 		_p_pos = p_pos
 		_p_ang = p_ang
 		_enemies = enemies
+		queue_redraw()
+
+	func set_room_layout(half_size: Vector2, solid_walls: Array[Rect2], interactables: Array) -> void:
+		_room_half = half_size
+		_walls = solid_walls.duplicate()
+		_interactables = interactables.duplicate()
 		queue_redraw()
 
 	func _map_pt(world_2d: Vector2, center: Vector2, scale_v: Vector2, tilt: float) -> Vector2:
@@ -1611,7 +1625,7 @@ class _TacticalMinimap extends Control:
 	func _draw() -> void:
 		var sz := size
 		var center := sz * 0.5
-		var half := GameData.ARENA_HALF_SIZE
+		var half: Vector2 = _room_half
 		var tilt: float = -0.22 # Signature slight tilted tactical blueprint angle!
 		var scale_v := Vector2((sz.x * 0.36) / maxf(half.x, 1.0), (sz.y * 0.36) / maxf(half.y, 1.0))
 
@@ -1623,7 +1637,7 @@ class _TacticalMinimap extends Control:
 			var y: float = sz.y * (float(gy) / 4.0)
 			draw_line(Vector2(4, y), Vector2(sz.x - 4, y), Color(0.18, 0.45, 0.52, 0.14), 1.0)
 
-		# Tilted arena room outline + north blast door notch
+		# Tilted dynamic room outline
 		var c0 := _map_pt(Vector2(-half.x, -half.y), center, scale_v, tilt)
 		var c1 := _map_pt(Vector2(half.x, -half.y), center, scale_v, tilt)
 		var c2 := _map_pt(Vector2(half.x, half.y), center, scale_v, tilt)
@@ -1632,10 +1646,24 @@ class _TacticalMinimap extends Control:
 		draw_colored_polygon(poly, Color(0.08, 0.22, 0.24, 0.45))
 		draw_polyline(PackedVector2Array([c0, c1, c2, c3, c0]), Color(0.42, 0.86, 0.88, 0.85), 1.8)
 
-		# North blast door indicator
-		var d0 := _map_pt(Vector2(-180.0, -half.y), center, scale_v, tilt)
-		var d1 := _map_pt(Vector2(180.0, -half.y), center, scale_v, tilt)
-		draw_line(d0, d1, GameData.COLOR_CYBER_CYAN, 3.2)
+		# Solid interior pillars & barriers on tactical blueprint
+		for r in _walls:
+			var w0 := _map_pt(r.position, center, scale_v, tilt)
+			var w1 := _map_pt(Vector2(r.end.x, r.position.y), center, scale_v, tilt)
+			var w2 := _map_pt(r.end, center, scale_v, tilt)
+			var w3 := _map_pt(Vector2(r.position.x, r.end.y), center, scale_v, tilt)
+			draw_colored_polygon(PackedVector2Array([w0, w1, w2, w3]), Color(0.28, 0.52, 0.62, 0.72))
+
+		# Active room interactables (Reward Terminals, Sanctuary Medbay/Altar, Exit Doors)
+		for it in _interactables:
+			var ip := _map_pt(it["pos"], center, scale_v, tilt)
+			var icol: Color = it.get("color", GameData.COLOR_CYBER_CYAN)
+			var ikind: String = str(it.get("kind", ""))
+			if ikind == "exit_door":
+				draw_circle(ip, 5.2, Color(icol.r, icol.g, icol.b, 0.40))
+				draw_circle(ip, 3.0, icol)
+			else:
+				draw_circle(ip, 4.4, Color(icol.r, icol.g, icol.b, 0.92))
 
 		# Hostile dots (Executable targets glow bright GOLD!)
 		for e in _enemies:

@@ -15,6 +15,7 @@ var elapsed: float = 0.0
 var color: Color = GameData.COLOR_ABYSS_CRIMSON
 var accent: Color = GameData.COLOR_ABYSS_GREEN
 var unblockable: bool = true
+var hurts_enemies: bool = false
 var _triggered: bool = false
 var _fade_after: float = 0.25
 
