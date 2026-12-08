@@ -180,6 +180,13 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 			if key_ev.keycode == KEY_P:
 				hud.protocol_modal.open()
+			var chapter_step: int = 0
+			if key_ev.keycode in [KEY_LEFT, KEY_A]:
+				chapter_step = -1
+			elif key_ev.keycode in [KEY_RIGHT, KEY_D]:
+				chapter_step = 1
+			if chapter_step != 0:
+				overlay.step_stage(chapter_step)
 				return
 			if key_ev.keycode == KEY_J or key_ev.keycode == KEY_ENTER or key_ev.keycode == KEY_SPACE:
 				_start_run()

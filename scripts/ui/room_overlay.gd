@@ -20,6 +20,11 @@ var _build_panel: PanelContainer = null
 var _build_stats_lbl: Label = null
 var _build_list_box: VBoxContainer = null
 
+var _stage_panel: PanelContainer = null
+var _stage_title: Label = null
+var _stage_hint: Label = null
+var _stage_index: int = 0
+
 var _dev_panel: PanelContainer = null
 var _dev_god_btn: Button = null
 var _dev_web_btn: Button = null
@@ -37,6 +42,7 @@ func _ready() -> void:
 	_build_interact_prompt()
 	_build_inspector_panel()
 	_build_dev_panel()
+	_build_stage_selector()
 
 
 func _process(delta: float) -> void:
@@ -46,12 +52,117 @@ func _process(delta: float) -> void:
 		_prompt_panel.modulate = Color(s, s, s, 1.0)
 
 
-func set_stage_selector_visible(_vis: bool) -> void:
-	pass # Single signature boutique arena: keep title backdrop clean & unobstructed!
+func set_stage_selector_visible(is_visible: bool) -> void:
+	if _stage_panel == null:
+		return
+	_stage_panel.visible = is_visible
+	if is_visible:
+		_refresh_stage_selector()
 
 
-func set_selected_stage(_stage_id: String) -> void:
-	pass
+func set_selected_stage(stage_id: String) -> void:
+	_stage_index = RoomLibrary.selector_index(stage_id)
+	_refresh_stage_selector()
+
+
+func _build_stage_selector() -> void:
+	_stage_panel = PanelContainer.new()
+	_stage_panel.anchor_left = 0.5
+	_stage_panel.anchor_right = 0.5
+	_stage_panel.anchor_top = 1.0
+	_stage_panel.anchor_bottom = 1.0
+	_stage_panel.offset_left = -272
+	_stage_panel.offset_right = 272
+	_stage_panel.offset_top = -118
+	_stage_panel.offset_bottom = -58
+	_stage_panel.visible = false
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.02, 0.04, 0.07, 0.74)
+	sb.border_color = Color(0.0, 0.94, 1.0, 0.55)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(6)
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	_stage_panel.add_theme_stylebox_override("panel", sb)
+	add_child(_stage_panel)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	_stage_panel.add_child(row)
+
+	var prev := _make_btn("◀", GameData.COLOR_CYBER_CYAN)
+	prev.custom_minimum_size = Vector2(34, 0)
+	prev.pressed.connect(func() -> void: step_stage(-1))
+	row.add_child(prev)
+
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation", 2)
+	row.add_child(column)
+
+	_stage_title = Label.new()
+	_stage_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_display_lbl(_stage_title, 15, Color.WHITE)
+	column.add_child(_stage_title)
+
+	_stage_hint = Label.new()
+	_stage_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_lbl(_stage_hint, 11, Color(0.62, 0.74, 0.88, 1.0))
+	column.add_child(_stage_hint)
+
+	var next := _make_btn("▶", GameData.COLOR_CYBER_CYAN)
+	next.custom_minimum_size = Vector2(34, 0)
+	next.pressed.connect(func() -> void: step_stage(1))
+	row.add_child(next)
+	_refresh_stage_selector()
+
+
+## Keyboard/UI entry point: moves the highlight, and only commits a chapter
+## whose battlefield exists and whose save flag is unlocked.
+func step_stage(direction: int) -> void:
+	var entries: Array[Dictionary] = RoomLibrary.selector_entries()
+	if _stage_panel == null or entries.is_empty():
+		return
+	_stage_index = posmod(_stage_index + direction, entries.size())
+	_refresh_stage_selector()
+	AudioSfx.play_ui("ui_hover", 0.04, -1.0)
+	var stage_id: String = _current_chapter_id()
+	if RoomLibrary.is_chapter_launchable(stage_id):
+		stage_selected.emit(stage_id)
+
+
+func _current_chapter_id() -> String:
+	return str(RoomLibrary.selector_entries()[_stage_index]["id"])
+
+
+func _stage_status_text(stage_id: String) -> String:
+	if RoomLibrary.is_chapter_launchable(stage_id):
+		return "已解锁 · ◀ ▶ 切换章节"
+	if not RoomLibrary.has_stage_content(stage_id):
+		return "🔒 内容开发中 · 敬请期待"
+	return "🔒 通关上一章后解锁"
+
+
+func _refresh_stage_selector() -> void:
+	if _stage_title == null:
+		return
+	var entries: Array[Dictionary] = RoomLibrary.selector_entries()
+	var chapter: Dictionary = entries[_stage_index]
+	var stage_id: String = str(chapter["id"])
+	var playable: bool = RoomLibrary.is_chapter_launchable(stage_id)
+	var accent: Color = chapter["color"]
+	var lock_prefix: String = "" if playable else "🔒 "
+	_stage_title.text = "%s%s  ·  %s   (%d/%d)" % [
+		lock_prefix,
+		str(chapter["chapter"]),
+		str(chapter["name"]),
+		_stage_index + 1,
+		entries.size(),
+	]
+	_stage_title.add_theme_color_override("font_color", accent if playable else Color(0.70, 0.77, 0.86, 1.0))
+	_stage_hint.text = _stage_status_text(stage_id)
 
 
 func _style_lbl(lbl: Label, sz: int, col: Color) -> void:

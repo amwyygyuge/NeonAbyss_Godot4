@@ -204,6 +204,8 @@ var _guard_hit_ripple: float = 0.0
 var _guard_facing_ang: float = 0.0
 var _overdrive_ring: MeshInstance3D = null
 var _overdrive_ring_mat: StandardMaterial3D = null
+var _pale_spot: MeshInstance3D = null
+var _pale_spot_mat: ShaderMaterial = null
 var _overdrive_ready_announced: bool = false
 var _hero_light: OmniLight3D = null
 var _hero_light_boost: float = 0.0
@@ -355,6 +357,19 @@ func _build_3d_visuals() -> void:
 	_overdrive_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_overdrive_ring.visible = false
 	add_child(_overdrive_ring)
+
+	# Pale Mask stage spotlight: the relic lights a moving light pool under the hero.
+	_pale_spot = MeshInstance3D.new()
+	var spot_mesh := PlaneMesh.new()
+	spot_mesh.size = Vector2(2.7, 2.7)
+	_pale_spot.mesh = spot_mesh
+	_pale_spot.position = Vector3(0.0, 0.07, 0.0)
+	_pale_spot_mat = ShaderMaterial.new()
+	_pale_spot_mat.shader = load("res://shaders/pale_mask_spot.gdshader")
+	_pale_spot.material_override = _pale_spot_mat
+	_pale_spot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_pale_spot.visible = false
+	add_child(_pale_spot)
 
 	_riposte_ring = MeshInstance3D.new()
 	var rip_mesh := TorusMesh.new()
@@ -1631,6 +1646,16 @@ func step_player(delta: float, arena: Node) -> void:
 			_overdrive_ring.rotation.y = -_time * (6.2 if is_overdrive() else 4.5)
 			var s_od: float = 1.05 + 0.10 * sin(_time * 14.0)
 			_overdrive_ring.scale = Vector3(s_od, 0.14, s_od)
+
+	if _pale_spot != null:
+		var pale_on: bool = is_pale_mask_active()
+		_pale_spot.visible = pale_on
+		if pale_on:
+			var pulse: float = 0.86 + 0.10 * sin(_time * 5.4)
+			_pale_spot.scale = Vector3(pulse, 1.0, pulse)
+			_pale_spot.rotation.y = _time * 0.6
+			if _pale_spot_mat != null:
+				_pale_spot_mat.set_shader_parameter("energy", 0.92 + 0.22 * sin(_time * 7.2))
 
 	_update_riposte_visuals(delta, arena)
 	if _hero_light != null:
