@@ -104,3 +104,13 @@
 2. 验证傀儡师连线的小怪受致命伤锁在 `1 HP`，击杀傀儡师后连线断开小怪正常死亡；
 3. 验证哈斯塔 HP ≤ 50% 召唤 2 具分身，弹反真身后分身全部销毁且真身进入瘫痪态；
 4. 0 Error、0 Warning。
+
+## M3 实装说明（第 2 章）
+
+- **美术资产**：第 2 章全部美术（Boss / 三种眷属 / 舞台地砖与侧墙 PBR / 剧场布景模型 / 剧场道具 / 聚光灯体积光锥）已在 `docs/ART_ASSET_REQUESTS.md` 登记为 `ART-CH2-001`~`011`。代码不再套用第 1 章精灵表：`game_data.gd` 直接指向本表的目标路径，缺资产时 `EnemyActor._build_placeholder_body()` 生成主题色体块替身（可见、可打、可失衡），美术落盘后自动生效，无需改代码。
+- **舞台几何**：剧场布景模型 `assets/models/theater_dressing.glb` 存在时由 `Arena3DStage._build_theater_dressing()` 实例化并替换霓虹天际线；未落盘期间保留第 1 章程序化 diorama + `carcosa_theater` 主题色（焦金地砖、暖金主光、关闭雨滴）。地砖 PBR 走 `assets/textures/carcosa/deck_pbr/`，缺资产回退现有贴图。
+- **黄印聚光灯**（`scripts/stages/ch2_hastur_mechanics.gd`）：第 1 波起 1 束、第 4 波起 2 束，半径 `105px`，沿 8 字轨迹约 `55 px/s` 巡场。灯下敌人移速 `+20%`、攻击频率 `+25%`（写入 `EnemyActor.zone_speed_mult / zone_attack_mult`），玩家在灯下弹反失衡 `×1.8`、风格分 `×2.0`、击杀 `+12%` 超载。倍率通过 `StageMechanics.player_parry_stagger_mult()` / `player_style_mult()` 扇出，`arena.add_style_points()` 与弹反失衡统一读取。
+- **新小怪**：`byakhee_dancer` 三连俯冲折返斩，段间隔 `0.38s`，连弹任意两段立即满破防露出 `[U]`；`carcosa_puppeteer` 每 `3.2s` 用金线连住 `340px` 内最多 2 名友军（锁血 1 HP 不死），死亡时 `EnemyActor.on_death()` 断线并连锁暴毙被连者。
+- **Boss `boss_hastur`**（`scripts/entities/boss_hastur.gd`）：一阶段金光三连斩（连弹 3 次 → `210` 失衡 + `2.6s` 大硬直）、苍白雷霆跃斩（红光不可弹，需 `[K]`）、8 道金色风刃；二阶段 HP ≤ 50% 召唤 2 具 `hastur_illusion`，真身染深紫红黄印，**弹反真身**即碎裂全部幻象并进入 `5s` 谢幕瘫痪。
+- **解锁**：通关第 2 章 → 第 3 章 + `relic_pale_mask`。解锁改为 `SaveManager.CHAPTER_CLEAR_UNLOCKS` 表驱动，首通结算与 `new_unlocks` 展示共用同一份表。
+- **回归**：`tests/ch2_suite.tscn` 覆盖关卡数据、聚光灯倍率与敌方增益、傀儡师锁血与断线、哈斯塔二阶段与谢幕瘫痪、通关解锁链。

@@ -9,6 +9,7 @@ extends RefCounted
 const DEFAULT_STAGE_ID: String = "stage_sector09_helipad"
 const STAGE_ORDER: Array[String] = [
 	"stage_sector09_helipad",
+	"stage_ch2_hastur",
 ]
 
 ## 无尽深渊：没有自己的战场，轮回按 `STAGE_ORDER` 轮换已建成的场地与 Boss。
@@ -33,7 +34,7 @@ const CHAPTERS: Array[Dictionary] = [
 	},
 	{
 		"id": "stage_ch2_hastur",
-		"blueprint": "",
+		"blueprint": "stage_ch2_hastur",
 		"chapter": "第 2 章",
 		"name": "卡尔克萨 · 黄衣剧场",
 		"color": Color(1.0, 0.72, 0.02, 1.0),
@@ -77,6 +78,21 @@ const THEMES: Dictionary = {
 		"neon_accent": Color(0.60, 0.20, 0.98, 1.0),
 		"border_color": Color(1.0, 0.74, 0.18, 1.0),
 		"rain_enabled": true,
+	},
+	"carcosa_theater": {
+		"name": "卡尔克萨黄衣剧场",
+		"floor_tint": Color(0.72, 0.62, 0.42, 1.0),
+		"wall_tint": Color(0.34, 0.24, 0.22, 1.0),
+		"ambient_color": Color(0.20, 0.14, 0.10, 1.0),
+		"ambient_energy": 0.42,
+		"key_color": Color(1.0, 0.72, 0.02, 1.0),
+		"key_energy": 1.35,
+		"fog_albedo": Color(0.36, 0.31, 0.26, 1.0),
+		"neon_primary": Color(1.0, 0.72, 0.02, 1.0),
+		"neon_secondary": Color(0.86, 0.86, 0.82, 1.0),
+		"neon_accent": Color(0.61, 0.11, 0.35, 1.0),
+		"border_color": Color(0.98, 0.90, 0.72, 1.0),
+		"rain_enabled": false,
 	},
 }
 
@@ -273,6 +289,142 @@ const STAGE_BLUEPRINTS: Dictionary = {
 					{"delay": 0.60, "trigger_remaining": 3, "spawns": [
 						{"id": "tentacle_host", "count": 2, "sp": 2},
 						{"id": "cyber_husk", "count": 3, "sp": 3},
+					]},
+				],
+			},
+		],
+	},
+	"stage_ch2_hastur": {
+		"id": "stage_ch2_hastur",
+		"stage_index": 2,
+		"display_name": "CARCOSA-02 // 卡尔克萨黄衣剧场",
+		"subtitle": "焦金舞台地砖 · 移动聚光灯 · 破损黄绸全息幕布",
+		"theme_id": "carcosa_theater",
+		"landmark_type": "carcosa_theater_stage",
+		"gimmick_id": "none",
+		"gimmick_name": "黄印舞台聚光灯",
+		"gimmick_desc": "金色聚光灯沿 8 字轨道缓慢巡场（第 4 波起双灯）：灯下敌人更快更凶，但你在灯下的弹反失衡 ×1.8、风格 ×2.0，击杀额外回 12% 超载！",
+		"half_size": Vector2(1500.0, 1060.0),
+		"player_spawn": Vector2(0.0, 520.0),
+		"terminal_anchor": Vector2(0.0, 400.0),
+		"layout_seed": 302026,
+		"difficulty_base": 1.03,
+		"difficulty_per_wave": 0.13,
+		"boss_id": "boss_hastur",
+		"boss_title_override": "黄衣之王 · 哈斯塔",
+		"boss_hp_mult": 1.0,
+		"boss_adds": ["byakhee_dancer", "carcosa_puppeteer"],
+		# 舞台两侧的破损全息剧场柱：给聚光灯下拼刀留出可绕背的立柱
+		"solid_walls": [
+			{"pos": Vector2(-620.0, -260.0), "size": Vector2(132.0, 132.0), "height": 3.6, "kind": "theater_pillar"},
+			{"pos": Vector2(620.0, -260.0), "size": Vector2(132.0, 132.0), "height": 3.6, "kind": "theater_pillar"},
+			{"pos": Vector2(-620.0, 300.0), "size": Vector2(132.0, 132.0), "height": 3.6, "kind": "theater_pillar"},
+			{"pos": Vector2(620.0, 300.0), "size": Vector2(132.0, 132.0), "height": 3.6, "kind": "theater_pillar"},
+		],
+		"props": [
+			{"prop": "crate", "pos": Vector2(-360.0, -760.0), "rot": 8.0, "h": 0.92, "r": 46.0, "hp": 90.0},
+			{"prop": "crate", "pos": Vector2(360.0, -760.0), "rot": -14.0, "h": 0.92, "r": 46.0, "hp": 90.0},
+			{"prop": "gurney", "pos": Vector2(-1080.0, 620.0), "rot": 26.0, "h": 1.12, "r": 54.0, "hp": 74.0},
+			{"prop": "gurney", "pos": Vector2(1080.0, 620.0), "rot": -26.0, "h": 1.12, "r": 54.0, "hp": 74.0},
+			{"prop": "terminal", "pos": Vector2(-1120.0, -120.0), "rot": 16.0, "h": 1.70, "r": 46.0, "hp": 110.0},
+			{"prop": "terminal", "pos": Vector2(1120.0, -120.0), "rot": -16.0, "h": 1.70, "r": 46.0, "hp": 110.0},
+		],
+		"spawn_points": [
+			Vector2(0.0, 0.0),
+			Vector2(0.0, -820.0),
+			Vector2(-1240.0, -780.0),
+			Vector2(1240.0, -780.0),
+			Vector2(-1300.0, 60.0),
+			Vector2(1300.0, 60.0),
+			Vector2(-1100.0, 860.0),
+			Vector2(1100.0, 860.0),
+		],
+		"waves": [
+			{
+				"title": "第 1 波 // 第一幕 · 黄衣登场",
+				"is_elite": false,
+				"batches": [
+					{"delay": 0.45, "trigger_remaining": 0, "spawns": [
+						{"id": "cyber_husk", "count": 3, "sp": 1},
+						{"id": "byakhee_dancer", "count": 2, "sp": 2},
+					]},
+					{"delay": 0.50, "trigger_remaining": 2, "spawns": [
+						{"id": "byakhee_dancer", "count": 2, "sp": 4},
+						{"id": "neon_bomber", "count": 2, "sp": 3},
+					]},
+				],
+			},
+			{
+				"title": "第 2 波 // 丝线提线 · 傀儡入席",
+				"is_elite": false,
+				"batches": [
+					{"delay": 0.40, "trigger_remaining": 0, "spawns": [
+						{"id": "byakhee_dancer", "count": 3, "sp": 2},
+						{"id": "carcosa_puppeteer", "count": 1, "sp": 6},
+					]},
+					{"delay": 0.55, "trigger_remaining": 2, "spawns": [
+						{"id": "cyber_husk", "count": 3, "sp": 1},
+						{"id": "neon_bomber", "count": 3, "sp": 5},
+					]},
+				],
+			},
+			{
+				"title": "第 3 波 // 双傀儡 · 黄印不死锁血",
+				"is_elite": false,
+				"batches": [
+					{"delay": 0.40, "trigger_remaining": 0, "spawns": [
+						{"id": "carcosa_puppeteer", "count": 2, "sp": 2},
+						{"id": "cyber_husk", "count": 3, "sp": 4},
+						{"id": "byakhee_dancer", "count": 2, "sp": 3},
+					]},
+					{"delay": 0.55, "trigger_remaining": 3, "spawns": [
+						{"id": "byakhee_dancer", "count": 3, "sp": 7},
+						{"id": "eyeball_drone", "count": 2, "sp": 1},
+					]},
+				],
+			},
+			{
+				"title": "第 4 波 // 精英登台 · 第二束聚光灯亮起",
+				"is_elite": true,
+				"batches": [
+					{"delay": 0.45, "trigger_remaining": 0, "spawns": [
+						{"id": "abyss_reaper", "count": 1, "sp": 1},
+						{"id": "carcosa_puppeteer", "count": 2, "sp": 5},
+						{"id": "byakhee_dancer", "count": 3, "sp": 2},
+					]},
+					{"delay": 0.60, "trigger_remaining": 2, "spawns": [
+						{"id": "cyber_husk", "count": 3, "sp": 3},
+						{"id": "neon_bomber", "count": 3, "sp": 6},
+					]},
+				],
+			},
+			{
+				"title": "第 5 波 // 空中折返斩 · 三连弹反考核",
+				"is_elite": false,
+				"batches": [
+					{"delay": 0.40, "trigger_remaining": 0, "spawns": [
+						{"id": "byakhee_dancer", "count": 4, "sp": 1},
+						{"id": "carcosa_puppeteer", "count": 1, "sp": 7},
+						{"id": "tentacle_host", "count": 2, "sp": 3},
+					]},
+					{"delay": 0.55, "trigger_remaining": 3, "spawns": [
+						{"id": "byakhee_dancer", "count": 3, "sp": 5},
+						{"id": "neon_bomber", "count": 3, "sp": 2},
+					]},
+				],
+			},
+			{
+				"title": "第 6 波 // 终幕前夜 · 双收割者与首席傀儡师",
+				"is_elite": true,
+				"batches": [
+					{"delay": 0.45, "trigger_remaining": 0, "spawns": [
+						{"id": "abyss_reaper", "count": 2, "sp": 1},
+						{"id": "carcosa_puppeteer", "count": 2, "sp": 4},
+						{"id": "byakhee_dancer", "count": 4, "sp": 2},
+					]},
+					{"delay": 0.60, "trigger_remaining": 3, "spawns": [
+						{"id": "cyber_husk", "count": 4, "sp": 6},
+						{"id": "byakhee_dancer", "count": 3, "sp": 7},
 					]},
 				],
 			},

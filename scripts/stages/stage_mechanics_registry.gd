@@ -9,6 +9,7 @@ extends Node3D
 ## resolvable while scripts are still being imported.
 const MECHANICS_PATHS: Array[String] = [
 	"res://scripts/stages/ch1_cthulhu_mechanics.gd",
+	"res://scripts/stages/ch2_hastur_mechanics.gd",
 ]
 
 var _plugins: Array[StageMechanics] = []
@@ -93,6 +94,21 @@ func is_wave_clear_blocked() -> bool:
 		if plugin.is_wave_clear_blocked():
 			return true
 	return false
+
+
+## Active chapter zones multiply each other (two overlapping buffs stack).
+func player_parry_stagger_mult(p_pos: Vector2) -> float:
+	var mult: float = 1.0
+	for plugin in _active:
+		mult *= plugin.player_parry_stagger_mult(p_pos)
+	return mult
+
+
+func player_style_mult(p_pos: Vector2) -> float:
+	var mult: float = 1.0
+	for plugin in _active:
+		mult *= plugin.player_style_mult(p_pos)
+	return mult
 
 
 func _install_plugins() -> void:

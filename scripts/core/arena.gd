@@ -967,7 +967,8 @@ func _separate_enemies(delta: float) -> void:
 func add_style_points(action_tag: String, base_pts: float) -> void:
 	var variety_mult: float = 1.60 if (action_tag != _last_style_action and _last_style_action != "") else 0.85
 	_last_style_action = action_tag
-	_style_pts = clampf(_style_pts + base_pts * variety_mult, 0.0, 260.0)
+	var zone_mult: float = mechanics.player_style_mult(player.pos2d)
+	_style_pts = clampf(_style_pts + base_pts * variety_mult * zone_mult, 0.0, 260.0)
 	_style_decay_delay = 2.4
 	_emit_style_rank()
 
@@ -1306,7 +1307,7 @@ func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> 
 			# Regular mob -> instant 100% Stagger ([U] Execute ready!) | Elite -> 55% Stagger | Boss -> +115 Stagger!
 			var push_dir: Vector2 = (e.pos2d - p_pos).normalized() if e.pos2d.distance_squared_to(p_pos) > 1.0 else dir_out
 			var was_staggered: bool = e.is_staggered()
-			var stag_hit: float = 135.0 if e.is_boss else (e.max_stagger * 0.55 if e.ai_type == "elite_reaper" else e.max_stagger * 1.05)
+			var stag_hit: float = (135.0 if e.is_boss else (e.max_stagger * 0.55 if e.ai_type == "elite_reaper" else e.max_stagger * 1.05)) * mechanics.player_parry_stagger_mult(p_pos)
 			e.on_player_parried()
 			e.lunge_timer = 0.0
 			e.telegraph_timer = 0.0
@@ -1524,6 +1525,7 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 		return
 	var pos: Vector2 = e.pos2d
 	mechanics.on_enemy_killed(e, self)
+	e.on_death(self)
 	if e.is_phantom:
 		vfx.spawn_ring(pos, 6.0, 62.0, GameData.COLOR_ABYSS_PURPLE, 0.24, 2.8)
 		vfx.spawn_text(pos + Vector2(0, -28), "幻影消散", GameData.COLOR_ABYSS_PURPLE, false)

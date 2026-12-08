@@ -14,6 +14,13 @@ const HORIZONTAL_FIELDS := [
 	"endless_best_wave",
 ]
 
+## 通关一章的永久横向解锁。首通结算与 `new_unlocks` 展示都读这一份表，
+## 新增章节只加一行，不再复制 if 分支。
+const CHAPTER_CLEAR_UNLOCKS: Dictionary = {
+	"stage_ch1_cthulhu": ["stage_ch2_hastur", "relic_cthulhu_eye"],
+	"stage_ch2_hastur": ["stage_ch3_shub", "relic_pale_mask"],
+}
+
 signal profile_updated()
 
 var profile_path: String = SAVE_PATH
@@ -123,6 +130,14 @@ func unlock_weapon(weapon_id: String) -> void:
 
 func is_weapon_unlocked(weapon_id: String) -> bool:
 	return weapon_id == "cyber_katana" or weapon_id in GameData.SIDEARM_ORDER
+
+
+func _apply_clear_unlocks(canonical_id: String) -> void:
+	for unlock_id in CHAPTER_CLEAR_UNLOCKS.get(canonical_id, []):
+		if str(unlock_id).begins_with("stage_"):
+			unlocked_stages[str(unlock_id)] = true
+		else:
+			unlocked_relics[str(unlock_id)] = true
 
 
 func unlock_relic(relic_id: String) -> void:
@@ -268,11 +283,10 @@ func record_run_end(
 		"credits_spent": credits_spent,
 		"heat": get_protocol_heat(),
 	}
-	if victory and canonical_stage_id(stage_id) == "stage_ch1_cthulhu":
-		unlocked_stages["stage_ch2_hastur"] = true
-		unlocked_weapons["rail_cannon"] = true
-		unlocked_relics["relic_cthulhu_eye"] = true
-	summary["new_unlocks"] = ["relic_cthulhu_eye", "stage_ch2_hastur"] if first_clear and canonical_stage_id(stage_id) == "stage_ch1_cthulhu" else []
+	var canonical: String = canonical_stage_id(stage_id)
+	if victory:
+		_apply_clear_unlocks(canonical)
+	summary["new_unlocks"] = CHAPTER_CLEAR_UNLOCKS.get(canonical, []) if first_clear else []
 	last_run_summary = summary
 	_commit()
 	return summary.duplicate()

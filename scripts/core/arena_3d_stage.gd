@@ -135,6 +135,21 @@ func _update_san_reactive_components(_delta: float, _madness: float, _hyperclock
 	# - Tint skyline window emissives toward Cyber Cyan (_hyperclock) or Crimson Void (_madness)
 
 
+## 章节专属布景模型（美术需求 ART-CH2-007，后续章节同构）：存在即替换通用天际线。
+const THEATER_DRESSING_PATHS: Dictionary = {
+	"carcosa_theater": "res://assets/models/theater_dressing.glb",
+}
+
+## 章节专属可破坏道具（美术需求 ART-CH2-008~010）：存在即替换同槽位的通用道具。
+const THEME_PROP_OVERRIDES: Dictionary = {
+	"carcosa_theater": {
+		"crate": "res://assets/models/prop_theater_crate.glb",
+		"gurney": "res://assets/models/prop_theater_rail.glb",
+		"terminal": "res://assets/models/prop_theater_console.glb",
+	},
+}
+
+
 func _preload_3d_scenes() -> void:
 	var prop_paths: Dictionary = {
 		"gurney": "res://assets/models/prop_gurney.glb",
@@ -145,6 +160,13 @@ func _preload_3d_scenes() -> void:
 		var p: String = str(prop_paths[k])
 		if ResourceLoader.exists(p):
 			_prop_scenes[k] = load(p) as PackedScene
+
+	for theme_id in THEME_PROP_OVERRIDES:
+		var theme_props: Dictionary = THEME_PROP_OVERRIDES[theme_id]
+		for kind in theme_props:
+			var override_path: String = str(theme_props[kind])
+			if ResourceLoader.exists(override_path):
+				_prop_scenes["%s:%s" % [theme_id, kind]] = load(override_path) as PackedScene
 
 	var arch_paths: Dictionary = {
 		"pillar": "res://assets/models/arch_pillar.glb",
@@ -313,6 +335,22 @@ func _load_tex(path: String) -> Texture2D:
 	return null
 
 
+## 主题专属 PBR 目录（美术 agent 落盘后自动启用；缺资产回退到现有通用贴图）。
+const THEME_PBR_DIRS: Dictionary = {
+	"carcosa_theater": "res://assets/textures/carcosa/deck_pbr",
+}
+
+
+func _pbr_tex(theme_id: String, file: String) -> Texture2D:
+	var themed_dir: String = str(THEME_PBR_DIRS.get(theme_id, ""))
+	if themed_dir != "":
+		var themed: Texture2D = _load_tex(themed_dir + "/" + file)
+		if themed != null:
+			return themed
+	var helipad: Texture2D = _load_tex("res://assets/textures/helipad/deck_pbr/" + file)
+	return helipad if helipad != null else _load_tex("res://assets/textures/floor_pbr/" + file)
+
+
 func _make_box(size: Vector3, pos: Vector3, mat: Material, cast_shadow: bool = true, parent: Node3D = null) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
@@ -379,14 +417,10 @@ func _build_helipad_floor_and_pit(_room: RoomData, theme: Dictionary) -> void:
 	if floor_shader != null:
 		var sm := ShaderMaterial.new()
 		sm.shader = floor_shader
-		var base_t := _load_tex("res://assets/textures/helipad/deck_pbr/basecolor.png")
-		if base_t == null:
-			base_t = _load_tex("res://assets/textures/floor_pbr/basecolor.png")
-		var norm_t := _load_tex("res://assets/textures/helipad/deck_pbr/normal.png")
-		if norm_t == null:
-			norm_t = _load_tex("res://assets/textures/floor_pbr/normal.png")
-		var smooth_t := _load_tex("res://assets/textures/helipad/deck_pbr/smoothness.png")
-		var metal_t := _load_tex("res://assets/textures/helipad/deck_pbr/metallic.png")
+		var base_t := _pbr_tex(_room.theme_id, "basecolor.png")
+		var norm_t := _pbr_tex(_room.theme_id, "normal.png")
+		var smooth_t := _pbr_tex(_room.theme_id, "smoothness.png")
+		var metal_t := _pbr_tex(_room.theme_id, "metallic.png")
 		if base_t != null:
 			sm.set_shader_parameter("albedo_tex", base_t)
 		if norm_t != null:
@@ -688,11 +722,13 @@ func _build_corner_beacon_towers_and_searchlights(_room: RoomData, _theme: Dicti
 # LAYER 3: RAINY CYBERPUNK SKYSCRAPER SKYLINE + GLOWING HOLOGRAPHIC BILLBOARDS!
 # =============================================================================
 func _build_rainy_cyberpunk_skyline_and_billboards(_room: RoomData, theme: Dictionary) -> void:
+	# 剧场章节优先用专属布景模型；资产未落盘时保持现有程序化景深，不阻塞章节。
+	if _build_theater_dressing(_room.theme_id):
+		return
 	var half: Vector2 = current_half_size * WORLD_SCALE
 	var skyline := Node3D.new()
 	skyline.name = "CyberpunkSkylineBackdrop"
 	_room_root.add_child(skyline)
-
 	# Deep misty city void plane far below the rooftop (Y = -14m)
 	var void_mat := StandardMaterial3D.new()
 	void_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -856,7 +892,9 @@ func _spawn_room_props(room: RoomData) -> void:
 	_room_root.add_child(_props_root)
 	for p in room.props:
 		var p_key: String = str(p.get("prop", "crate"))
-		var res: PackedScene = _prop_scenes.get(p_key, null)
+		var res: PackedScene = _prop_scenes.get("%s:%s" % [room.theme_id, p_key], null)
+		if res == null:
+			res = _prop_scenes.get(p_key, null)
 		_spawn_glb_prop(
 			res,
 			p.get("pos", Vector2.ZERO),
@@ -1118,3 +1156,19 @@ func get_safe_landing_pos(from_pos: Vector2, desired_pos: Vector2, entity_radius
 		var back_dir: Vector2 = (from_pos - hit_pt).normalized()
 		candidate = hit_pt + back_dir * (entity_radius + 8.0)
 	return resolve_obstacle_push(candidate, entity_radius)
+
+
+## 第 2 章剧场布景（`ART-CH2-007`）：落盘后自动替换霓虹天际线背景。
+func _build_theater_dressing(theme_id: String) -> bool:
+	var path: String = str(THEATER_DRESSING_PATHS.get(theme_id, ""))
+	if path == "" or not ResourceLoader.exists(path):
+		return false
+	var packed := load(path) as PackedScene
+	if packed == null:
+		return false
+	var dressing := packed.instantiate() as Node3D
+	if dressing == null:
+		return false
+	dressing.name = "TheaterDressing"
+	_room_root.add_child(dressing)
+	return true

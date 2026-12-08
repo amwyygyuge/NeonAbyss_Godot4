@@ -66,3 +66,16 @@ func check_dodge_threat(p_pos: Vector2) -> bool:
 ## wave cannot be cleared before it is dealt with.
 func is_wave_clear_blocked() -> bool:
 	return false
+
+
+# --- Player-position modifiers --------------------------------------------
+
+## Multiplier on parry-applied stagger when the player stands at `p_pos`.
+## Chapter zones (Carcosa spotlight, ...) raise it; default is neutral.
+func player_parry_stagger_mult(_p_pos: Vector2) -> float:
+	return 1.0
+
+
+## Multiplier on style points earned while the player stands at `p_pos`.
+func player_style_mult(_p_pos: Vector2) -> float:
+	return 1.0
