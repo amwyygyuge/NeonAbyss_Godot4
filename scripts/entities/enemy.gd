@@ -50,6 +50,10 @@ var lunge_parryable: bool = true
 var _attack_cycle: int = 0
 var _melee_cd: float = 0.0
 
+# 本局的古神协议与攻击节奏：由 `CombatArena._apply_run_modifiers` 在出生时注入。
+var protocols: ProtocolRules = ProtocolRules.new()
+var attack_rate_mult: float = 1.0
+
 # Bomber Bowling State
 var is_launched_bomb: bool = false
 var launch_vel: Vector2 = Vector2.ZERO
@@ -424,6 +428,12 @@ func is_attacking_parryable() -> bool:
 	return (lunge_timer > 0.0 and not lunge_hit_done and lunge_parryable) or (telegraph_timer > 0.0 and telegraph_kind == "parryable" and telegraph_timer <= 0.15)
 
 
+## Continuous lethal beams (boss signature attacks) override this so a dash through them
+## still earns the perfect-dodge bullet time.
+func is_lethal_beam_threat(_p_pos: Vector2) -> bool:
+	return false
+
+
 ## Posture-only reward: a perfect parry never deals lethal damage, but it must visibly
 ## disrupt the attacker's own pattern. Subclasses extend this for signature moves.
 func on_player_parried() -> void:
@@ -540,12 +550,19 @@ func take_damage(
 		add_stagger(stagger_dmg * cryo_stag_mult)
 	_refresh_bars()
 	if is_boss and _boss_phase == 1 and hp <= max_hp * 0.5:
-		_boss_phase = 2
-		if _boss_light != null:
-			_boss_light.light_color = GameData.COLOR_ABYSS_CRIMSON
-			_boss_light.light_energy = 5.4
-		boss_phase_changed.emit(2)
+		force_boss_phase_two()
 	return hp <= 0.0
+
+
+## 二阶段入场：血量过半自动触发；古神协议「狂怒」在首领出生时直接调用。
+func force_boss_phase_two() -> void:
+	if _boss_phase >= 2:
+		return
+	_boss_phase = 2
+	if _boss_light != null:
+		_boss_light.light_color = GameData.COLOR_ABYSS_CRIMSON
+		_boss_light.light_energy = 5.4
+	boss_phase_changed.emit(2)
 
 
 func _refresh_bars() -> void:
@@ -571,7 +588,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 	if _hit_shake_timer > 0.0:
 		_hit_shake_timer = maxf(0.0, _hit_shake_timer - delta)
 	if _melee_cd > 0.0:
-		_melee_cd -= delta
+		_melee_cd -= cadence_delta(delta)
 	if cryo_timer > 0.0:
 		cryo_timer = maxf(0.0, cryo_timer - delta)
 	if bleed_timer > 0.0:
@@ -706,7 +723,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 			else:
 				var strafe := Vector2(-dir.y, dir.x) * sin(_time * 1.7)
 				pos2d += strafe * get_move_speed() * 0.75 * delta
-			_shoot_timer -= delta * aggro_mult
+			_shoot_timer -= cadence_delta(delta) * aggro_mult
 			if _shoot_timer <= 0.0:
 				_shoot_timer = _shoot_cd
 				_attack_cycle += 1
@@ -714,7 +731,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 		"hazard_caster":
 			if dist > _preferred_dist:
 				pos2d += nav_dir * get_move_speed() * delta
-			_shoot_timer -= delta * aggro_mult
+			_shoot_timer -= cadence_delta(delta) * aggro_mult
 			if _shoot_timer <= 0.0:
 				_shoot_timer = _shoot_cd
 				_begin_telegraph(0.42, "unblockable", dir, arena)
@@ -726,7 +743,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 				_melee_cd = 1.55
 			else:
 				pos2d += nav_dir * get_move_speed() * aggro_mult * delta
-				_shoot_timer -= delta * aggro_mult
+				_shoot_timer -= cadence_delta(delta) * aggro_mult
 				if _shoot_timer <= 0.0:
 					_shoot_timer = _shoot_cd
 					_begin_telegraph(0.46, "unblockable", dir, arena)
@@ -754,7 +771,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 				pos2d += nav_dir * get_move_speed() * delta
 			elif dist < _preferred_dist - 60.0:
 				pos2d -= dir * get_move_speed() * 0.65 * delta
-			_shoot_timer -= delta * aggro_mult
+			_shoot_timer -= cadence_delta(delta) * aggro_mult
 			if _shoot_timer <= 0.0:
 				_shoot_timer = _shoot_cd
 				_begin_telegraph(0.42, "parryable", dir, arena)
@@ -987,7 +1004,7 @@ func _step_boss(delta: float, player_pos: Vector2, dir: Vector2, dist: float, ar
 		pos2d += orbit * get_move_speed() * 0.8 * delta
 
 	_boss_spiral_angle += delta * (1.7 if _boss_phase == 2 else 1.05)
-	_shoot_timer -= delta
+	_shoot_timer -= cadence_delta(delta)
 	if _shoot_timer <= 0.0:
 		_boss_pattern_idx = (_boss_pattern_idx + 1) % 3
 		if _boss_phase == 1:
@@ -1042,3 +1059,8 @@ func _step_boss(delta: float, player_pos: Vector2, dir: Vector2, dist: float, ar
 
 func get_move_speed() -> float:
 	return speed * (0.65 if cryo_timer > 0.0 else 1.0)
+
+
+## 攻击节奏（协议「疾风深渊」）：冷却只按这个速率走，移动速度另由 speed 承担。
+func cadence_delta(delta: float) -> float:
+	return delta * attack_rate_mult

@@ -69,6 +69,7 @@ var pulse_extra_proj: int = 0
 var pulse_pierce: int = 0
 
 var parry_window_bonus: float = 0.0
+var protocols: ProtocolRules = ProtocolRules.new()
 var parry_lightning_level: int = 0
 var parry_split_count: int = 0
 var sidearm_dmg_mult: float = 1.0
@@ -147,6 +148,8 @@ var _parry_succeeded_this_window: bool = false
 var _parry_spam_count: int = 0
 var _parry_spam_decay_timer: float = 0.0
 const RIPOSTE_DURATION: float = 1.0
+const RIPOSTE_DAMAGE_MULT: float = 1.65
+const PARRY_WINDOW_BASE: float = 0.18
 var parry_counter_timer: float = 0.0 # One shared 1s deadline for J/I, including royal parry.
 var _riposte_ring: MeshInstance3D
 var _riposte_mat: ShaderMaterial
@@ -556,6 +559,7 @@ func reset_for_run() -> void:
 	pulse_pierce = 0
 
 	parry_window_bonus = 0.0
+	protocols = ProtocolRules.new()
 	parry_lightning_level = 0
 	parry_split_count = 0
 	sidearm_dmg_mult = 1.0
@@ -699,7 +703,7 @@ func get_build_summary() -> Dictionary:
 		"crit_chance": clampf(crit_chance + style_crit_bonus + (0.14 if is_cyber_sync() else 0.0), 0.0, 1.0),
 		"crit_mult": crit_mult,
 		"stagger_mult": stagger_bonus_mult + style_stagger_bonus,
-		"parry_window": 0.18 + parry_window_bonus,
+		"parry_window": get_parry_window(),
 		"dash_cd": dash_cooldown,
 		"upgrade_stacks": upgrade_stacks.duplicate(),
 		"weapon_levels": weapon_levels.duplicate(),
@@ -897,7 +901,16 @@ func get_effective_crit_chance() -> float:
 		bonus += 0.16
 	if _quickdraw_timer > 0.0:
 		bonus += quickdraw_crit_bonus
-	return clampf(crit_chance + bonus, 0.0, 0.92)
+	return clampf(crit_chance + bonus + protocols.crit_chance_add(), 0.0, 0.92)
+
+
+func get_parry_window() -> float:
+	return PARRY_WINDOW_BASE + parry_window_bonus + protocols.parry_window_delta()
+
+
+## 金光反击倍率：协议「铁壁严苛」在基础 1.65 上再加 20%。
+func get_riposte_damage_mult() -> float:
+	return RIPOSTE_DAMAGE_MULT * protocols.riposte_damage_mult()
 
 
 func trigger_quickdraw_buff() -> void:
@@ -1026,7 +1039,7 @@ func modify_san(delta_san: float) -> void:
 		return
 	if is_hyperclock() and delta_san < 0.0:
 		return
-	san = clampf(san + delta_san, 0.0, max_san)
+	san = clampf(san + delta_san * protocols.san_swing_mult(), 0.0, max_san)
 	var new_route: int = get_san_route()
 	if new_route != _last_san_tier:
 		_last_san_tier = new_route
@@ -1104,7 +1117,7 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 		return true
 
 	# 3. Direct Hit! (Dual-Route Real Risk: Abyss Frenzy takes +20% damage; Cyber Sync loses extra -8 SAN shock!)
-	var dmg_taken: float = amount * (1.20 if is_abyss_frenzy() else 1.0)
+	var dmg_taken: float = amount * (1.20 if is_abyss_frenzy() else 1.0) * protocols.damage_taken_mult()
 	if temp_shield > 0.0:
 		var absorbed: float = minf(temp_shield, dmg_taken)
 		temp_shield -= absorbed
@@ -1449,7 +1462,7 @@ func step_player(delta: float, arena: Node) -> void:
 			var route_parry_bonus: float = 0.035 if is_cyber_sync() else 0.0
 			var spam_mult: float = 1.0 if _parry_spam_count == 0 else (0.62 if _parry_spam_count == 1 else 0.38)
 			_parry_succeeded_this_window = false
-			_parry_window_timer = (0.18 + parry_window_bonus + route_parry_bonus) * spam_mult
+			_parry_window_timer = (get_parry_window() + route_parry_bonus) * spam_mult
 			_parry_cooldown_timer = 0.95 # Shortens to 0.28s ONLY if you cleanly parry an attack!
 			_iai_charging = false
 			_j_hold_time = 0.0
@@ -1596,7 +1609,7 @@ func step_player(delta: float, arena: Node) -> void:
 		_guard_shield_root.visible = show_sh
 		if show_sh:
 			var is_p: bool = _parry_window_timer > 0.0
-			var parry_f: float = clampf(_parry_window_timer / maxf(0.18 + parry_window_bonus, 0.05), 0.0, 1.0) if is_p else 0.0
+			var parry_f: float = clampf(_parry_window_timer / maxf(get_parry_window(), 0.05), 0.0, 1.0) if is_p else 0.0
 			parry_f = maxf(parry_f, _parry_success_flash / 0.18)
 			_guard_shield_root.rotation.y = -_guard_facing_ang
 			var sc_pop: float = 1.0 + parry_f * 0.14 + _guard_hit_ripple * 0.10

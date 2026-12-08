@@ -29,6 +29,7 @@ var player: PlayerActor = null
 var director: RunDirector = RunDirector.new()
 var shop_mgr: InRunShopManager = InRunShopManager.new()
 var mechanics: StageMechanicsRegistry = null
+var protocols: ProtocolRules = ProtocolRules.new()
 var time_bubbles: Array[Dictionary] = []
 
 var _enemies: Array[EnemyActor] = []
@@ -88,7 +89,7 @@ func _ready() -> void:
 
 	mechanics = StageMechanicsRegistry.new()
 	add_child(mechanics)
-	mechanics.activate_stage(selected_stage_id)
+	mechanics.activate_stage(RoomLibrary.resolve_blueprint_id(selected_stage_id))
 	player = PlayerActor.new()
 	_entity_root.add_child(player)
 	shop_mgr.credits_changed.connect(_on_credits_changed)
@@ -106,9 +107,11 @@ func start_new_run(stage_id: String = "") -> void:
 	if stage_id != "":
 		selected_stage_id = stage_id
 	_clear_entities()
-	mechanics.activate_stage(selected_stage_id)
+	mechanics.activate_stage(RoomLibrary.resolve_blueprint_id(selected_stage_id))
 	vfx.clear_all()
 	player.reset_for_run()
+	protocols = ProtocolRules.from_active(SaveManager.active_protocols)
+	player.protocols = protocols
 	shop_mgr.reset_for_run()
 	time_bubbles.clear()
 	elapsed = 0.0
@@ -149,14 +152,14 @@ func start_new_run(stage_id: String = "") -> void:
 	room_transition_updated.emit(0.0)
 	interact_prompt_changed.emit(false, "", "", GameData.COLOR_CYBER_CYAN)
 
-	var st_data: RoomData = director.start_stage(selected_stage_id)
+	var st_data: RoomData = director.start_endless_run(selected_stage_id) if is_endless_run() else director.start_stage(selected_stage_id)
 	stage.load_room(st_data)
 	stage.set_stage_intensity(0)
 	var safe_spawn: Vector2 = stage.resolve_obstacle_push(st_data.player_spawn, player.radius)
 	player.set_room_spawn(safe_spawn)
 	stage.reset_camera(safe_spawn)
 	stage.nav.update_flow_to(safe_spawn, true)
-	mechanics.on_wave_start(1, self)
+	_on_wave_started()
 
 	var theme: Dictionary = RoomLibrary.get_theme(st_data.theme_id)
 	var col: Color = theme.get("neon_primary", GameData.COLOR_CYBER_CYAN)
@@ -164,6 +167,58 @@ func start_new_run(stage_id: String = "") -> void:
 	AudioSfx.play_ui("wave_banner", 0.03, 0.0)
 	_emit_radar_layout()
 	wave_updated.emit(director.get_header_text(), elapsed, kills, score)
+
+
+func is_endless_run() -> bool:
+	return selected_stage_id == RoomLibrary.ENDLESS_STAGE_ID
+
+
+## 无尽深渊按累计波次计数（轮回 × 轮长 + 轮内波次），普通关卡就是当前波次。
+func waves_reached() -> int:
+	if not director.endless:
+		return director.wave_number
+	return EndlessController.cumulative_wave(director.loop_index, director.wave_number)
+
+
+func _on_wave_started() -> void:
+	mechanics.on_wave_start(director.wave_number, self)
+	_spawn_protocol_elites()
+	if is_endless_run():
+		SaveManager.record_endless_wave(waves_reached())
+
+
+## 眷属潮涌：每波额外多刷 1 名精英（首领波不叠，避免挤占 Boss 演出）。
+func _spawn_protocol_elites() -> void:
+	if protocols.extra_elites_per_wave() <= 0 or director.state == RunDirector.StageState.BOSS_FIGHT:
+		return
+	for _i in range(protocols.extra_elites_per_wave()):
+		_spawn_enemy("abyss_reaper", _pick_spawn_position(), director.get_wave_difficulty())
+
+
+## 无尽深渊：轮内首领被击杀后换场地/换主题、回血 50%、发两次芯片选卡，继续下一轮回。
+func _advance_endless_loop() -> void:
+	SaveManager.record_endless_wave(waves_reached())
+	_boss_ref = null
+	_boss_triggered = false
+	if not director.advance_to_next_wave():
+		return
+	var blueprint: String = EndlessController.blueprint_id_for_loop(director.loop_index)
+	var room: RoomData = RoomLibrary.get_stage(blueprint)
+	stage.load_room(room)
+	mechanics.activate_stage(blueprint)
+	stage.set_stage_intensity(0)
+	player.heal(player.max_hp * EndlessController.LOOP_REWARD_HEAL_RATIO)
+	var safe_spawn: Vector2 = stage.resolve_obstacle_push(room.player_spawn, player.radius)
+	player.set_room_spawn(safe_spawn)
+	stage.reset_camera(safe_spawn)
+	stage.nav.update_flow_to(safe_spawn, true)
+	_gimmick_timer = 6.5
+	_boss_add_timer = 11.5
+	_on_wave_started()
+	banner_requested.emit("∞ 轮回 %d // %s" % [director.loop_index, room.display_name], GameData.COLOR_GOLD)
+	_emit_radar_layout()
+	wave_updated.emit(director.get_header_text(), elapsed, kills, score)
+	room_reward_triggered.emit("endless_loop", "mixed_double")
 
 
 func _spawn_inter_wave_terminals() -> void:
@@ -235,7 +290,7 @@ func advance_after_terminal_reward() -> void:
 	if not director.advance_to_next_wave():
 		return
 	stage.set_stage_intensity(director.get_atmosphere_level())
-	mechanics.on_wave_start(director.wave_number, self)
+	_on_wave_started()
 	if director.state == RunDirector.StageState.BOSS_FIGHT:
 		_trigger_boss()
 	else:
@@ -818,17 +873,19 @@ func _trigger_boss() -> void:
 	AudioSfx.switch_to_boss_bgm()
 	add_shake(14.0)
 	var st: RoomData = director.current_stage
-	var boss_id: String = st.boss_id if (st != null and st.boss_id != "") else "boss_cthulhu_os"
+	var boss_id: String = EndlessController.boss_id_for_loop(director.loop_index) if director.endless else (st.boss_id if (st != null and st.boss_id != "") else "boss_cthulhu_os")
 	var spawn_pos: Vector2 = st.spawn_points[0] if (st != null and not st.spawn_points.is_empty()) else Vector2(0.0, -340.0)
 	var pos: Vector2 = stage.resolve_obstacle_push(spawn_pos, 64.0)
 	_boss_ref = _spawn_enemy(boss_id, pos, 1.0)
-	if st != null:
-		if st.boss_hp_mult > 1.01:
-			_boss_ref.max_hp *= st.boss_hp_mult
-			_boss_ref.hp = _boss_ref.max_hp
-		if st.boss_title_override != "":
-			_boss_ref.display_name = st.boss_title_override
+	var hp_mult: float = (st.boss_hp_mult if st != null else 1.0) * protocols.boss_hp_mult()
+	if hp_mult > 1.01:
+		_boss_ref.max_hp *= hp_mult
+		_boss_ref.hp = _boss_ref.max_hp
+	if st != null and st.boss_title_override != "":
+		_boss_ref.display_name = st.boss_title_override
 	_boss_ref.boss_phase_changed.connect(_on_boss_phase_changed)
+	if protocols.boss_starts_enraged():
+		_boss_ref.force_boss_phase_two()
 	banner_requested.emit("⚠ 封锁告破：%s 降临 ⚠" % _boss_ref.display_name, GameData.COLOR_ABYSS_CRIMSON)
 	vfx.spawn_explosion(pos, 120.0, GameData.COLOR_ABYSS_PURPLE, true, 10)
 	boss_spawned.emit(_boss_ref.display_name, _boss_ref.hp, _boss_ref.max_hp)
@@ -863,10 +920,24 @@ func _pick_spawn_position() -> Vector2:
 func _spawn_enemy(eid: String, pos: Vector2, diff_scale: float) -> EnemyActor:
 	var e: EnemyActor = EnemyActorFactory.create(eid)
 	e.setup(eid, pos, diff_scale)
+	_apply_run_modifiers(e)
 	_entity_root.add_child(e)
 	_enemies.append(e)
 	vfx.spawn_ring(pos, 8.0, e.radius * 2.2, e.body_color, 0.28, 2.5)
 	return e
+
+
+## 古神协议与无尽轮回的数值修正统一在出生点施加一次，敌人自身只读自己的字段。
+func _apply_run_modifiers(e: EnemyActor) -> void:
+	var loop_index: int = director.loop_index if director.endless else 1
+	var hp_mult: float = EndlessController.enemy_hp_mult(loop_index)
+	if hp_mult > 1.0:
+		e.max_hp *= hp_mult
+		e.hp = e.max_hp
+	e.contact_damage *= EndlessController.enemy_damage_mult(loop_index)
+	e.protocols = protocols
+	e.attack_rate_mult = protocols.enemy_attack_rate_mult()
+	e.speed *= protocols.enemy_speed_mult()
 
 
 func _separate_enemies(delta: float) -> void:
@@ -985,7 +1056,9 @@ func check_perfect_dodge_threat(p_pos: Vector2) -> bool:
 	# 2. Lunging or close telegraphing enemy
 	for e in _enemies:
 		if is_instance_valid(e):
-			if (e.lunge_timer > 0.0 or e.telegraph_timer > 0.0) and e.pos2d.distance_to(p_pos) <= 135.0 + e.radius:
+			var in_beam: bool = e.is_lethal_beam_threat(p_pos)
+			var in_melee: bool = (e.lunge_timer > 0.0 or e.telegraph_timer > 0.0) and e.pos2d.distance_to(p_pos) <= 135.0 + e.radius
+			if in_beam or in_melee:
 				return true
 	# 3. Imminent hazard zone about to detonate under player
 	for hz in _hazards:
@@ -1234,8 +1307,7 @@ func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> 
 			var push_dir: Vector2 = (e.pos2d - p_pos).normalized() if e.pos2d.distance_squared_to(p_pos) > 1.0 else dir_out
 			var was_staggered: bool = e.is_staggered()
 			var stag_hit: float = 135.0 if e.is_boss else (e.max_stagger * 0.55 if e.ai_type == "elite_reaper" else e.max_stagger * 1.05)
-			if e.is_boss:
-				e._shoot_timer = maxf(e._shoot_timer, 2.0)
+			e.on_player_parried()
 			e.lunge_timer = 0.0
 			e.telegraph_timer = 0.0
 			e.take_damage(0.0, push_dir, 320.0, stag_hit, 0.72, true)
@@ -1519,8 +1591,11 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 	e.queue_free()
 
 	if was_boss:
-		_boss_ref = null
-		boss_defeated.emit()
+		if is_endless_run():
+			_advance_endless_loop()
+		else:
+			_boss_ref = null
+			boss_defeated.emit()
 
 
 func _spawn_pickup(pos: Vector2, kind: String, val: float) -> void:

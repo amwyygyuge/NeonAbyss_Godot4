@@ -79,6 +79,7 @@ var _result_title: Label = null
 var _result_body: Label = null
 var shop_modal: InRunShopModal = null
 var relic_modal: RelicModal = null
+var protocol_modal: ProtocolModal = null
 var _pause_build_label: Label = null
 var _credits_cached: int = 0
 var _kills_cached: int = 0
@@ -117,6 +118,9 @@ func _ready() -> void:
 	relic_modal = RelicModal.new()
 	relic_modal.host = self
 	add_child(relic_modal)
+	protocol_modal = ProtocolModal.new()
+	protocol_modal.host = self
+	add_child(protocol_modal)
 
 func _init_font() -> void:
 	_ui_font = FontLibrary.ui_font(FontLibrary.Weight.BOLD)
@@ -892,9 +896,17 @@ func _build_title_screen() -> void:
 	)
 	title_btn_row.add_child(audio_btn)
 
-	var relic_btn := _make_button("古神遗物 [G]", GameData.COLOR_GOLD, Vector2(540, 44), 15)
+	var prep_row := HBoxContainer.new()
+	prep_row.add_theme_constant_override("separation", 12)
+	left_col.add_child(prep_row)
+
+	var relic_btn := _make_button("古神遗物 [G]", GameData.COLOR_GOLD, Vector2(264, 44), 15)
 	relic_btn.pressed.connect(func() -> void: relic_modal.open())
-	left_col.add_child(relic_btn)
+	prep_row.add_child(relic_btn)
+
+	var protocol_btn := _make_button("古神协议 [P]", GameData.COLOR_ABYSS_CRIMSON, Vector2(264, 44), 15)
+	protocol_btn.pressed.connect(func() -> void: protocol_modal.open())
+	prep_row.add_child(protocol_btn)
 	_build_title_audio_modal()
 
 func _build_upgrade_screen() -> void:

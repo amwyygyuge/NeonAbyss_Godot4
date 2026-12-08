@@ -11,6 +11,56 @@ const STAGE_ORDER: Array[String] = [
 	"stage_sector09_helipad",
 ]
 
+## 无尽深渊：没有自己的战场，轮回按 `STAGE_ORDER` 轮换已建成的场地与 Boss。
+const ENDLESS_STAGE_ID: String = "stage_endless"
+const ENDLESS_ENTRY: Dictionary = {
+	"id": ENDLESS_STAGE_ID,
+	"blueprint": DEFAULT_STAGE_ID,
+	"chapter": "∞",
+	"name": "无尽深渊 // ENDLESS PROTOCOL",
+	"color": Color(1.0, 0.86, 0.30, 1.0),
+}
+
+## Title-selector catalog. `blueprint` empty = battlefield not built yet: the
+## chapter stays visible as a roadmap slot but can never be launched.
+const CHAPTERS: Array[Dictionary] = [
+	{
+		"id": "stage_ch1_cthulhu",
+		"blueprint": "stage_sector09_helipad",
+		"chapter": "第 1 章",
+		"name": "拉莱耶 · 深渊收容停机坪",
+		"color": Color(0.0, 0.94, 1.0, 1.0),
+	},
+	{
+		"id": "stage_ch2_hastur",
+		"blueprint": "",
+		"chapter": "第 2 章",
+		"name": "卡尔克萨 · 黄衣剧场",
+		"color": Color(1.0, 0.72, 0.02, 1.0),
+	},
+	{
+		"id": "stage_ch3_shub",
+		"blueprint": "",
+		"chapter": "第 3 章",
+		"name": "生化母巢 · 万千血肉培养库",
+		"color": Color(0.85, 0.12, 0.28, 1.0),
+	},
+	{
+		"id": "stage_ch4_yog",
+		"blueprint": "",
+		"chapter": "第 4 章",
+		"name": "门扉矩阵 · 全知时空",
+		"color": Color(0.55, 0.36, 0.98, 1.0),
+	},
+	{
+		"id": "stage_ch5_nyarlathotep",
+		"blueprint": "",
+		"chapter": "第 5 章",
+		"name": "伏行之混沌 · 宿命终局",
+		"color": Color(1.0, 0.16, 0.42, 1.0),
+	},
+]
+
 ## --- 1. Visual Biome Theme (Desktop Forward+ & WebGL2 Compatibility-safe palette) ---
 const THEMES: Dictionary = {
 	"sector09_helipad": {
@@ -239,9 +289,81 @@ static func get_terminal_def(term_id: String) -> Dictionary:
 	return TERMINAL_DEFS.get(term_id, TERMINAL_DEFS["cyber_chip"])
 
 
+static func chapter_ids() -> Array[String]:
+	var ids: Array[String] = []
+	for chapter in CHAPTERS:
+		ids.append(str(chapter["id"]))
+	return ids
+
+## Everything the title selector may page through: story chapters, then the
+## endless mode slot, which has no battlefield of its own.
+static func selector_entries() -> Array[Dictionary]:
+	var entries: Array[Dictionary] = CHAPTERS.duplicate()
+	entries.append(ENDLESS_ENTRY)
+	return entries
+
+
+static func selector_index(stage_id: String) -> int:
+	var canonical: String = SaveManager.canonical_stage_id(stage_id)
+	var entries: Array[Dictionary] = selector_entries()
+	for i in range(entries.size()):
+		if str(entries[i]["id"]) == canonical:
+			return i
+	return 0
+
+
+
+## 章节目录（标题选择器数据源）：`CHAPTERS` 为剧情章，`ENDLESS_ENTRY` 为无尽槽位；
+## `selector_entries()` 是 UI 唯一遍历入口，`is_chapter_launchable()` 是唯一放行闸门。
+
+static func get_chapter(stage_id: String) -> Dictionary:
+	var canonical: String = SaveManager.canonical_stage_id(stage_id)
+	if canonical == ENDLESS_STAGE_ID:
+		return ENDLESS_ENTRY
+	for chapter in CHAPTERS:
+		if str(chapter["id"]) == canonical:
+			return chapter
+	return CHAPTERS[0]
+
+
+static func chapter_index(stage_id: String) -> int:
+	var canonical: String = SaveManager.canonical_stage_id(stage_id)
+	if canonical == ENDLESS_STAGE_ID:
+		return CHAPTERS.size()
+	for i in range(CHAPTERS.size()):
+		if str(CHAPTERS[i]["id"]) == canonical:
+			return i
+	return 0
+
+
+## False for roadmap slots whose battlefield has not been built yet.
+static func has_stage_content(stage_id: String) -> bool:
+	var blueprint: String = str(get_chapter(stage_id).get("blueprint", ""))
+	return STAGE_BLUEPRINTS.has(blueprint)
+
+
+## Launch gating for the title selector: the battlefield must exist AND the profile
+## must own the chapter. Roadmap slots and locked chapters are never launchable, so
+## selecting them can never fall back to chapter 1 behind the player's back.
+static func is_chapter_launchable(stage_id: String) -> bool:
+	var canonical: String = SaveManager.canonical_stage_id(stage_id)
+	if canonical == ENDLESS_STAGE_ID:
+		return SaveManager.is_endless_unlocked()
+	return has_stage_content(canonical) and SaveManager.is_stage_unlocked(canonical)
+
+
+static func resolve_blueprint_id(stage_id: String) -> String:
+	if STAGE_BLUEPRINTS.has(stage_id):
+		return stage_id
+	var blueprint: String = str(get_chapter(stage_id).get("blueprint", ""))
+	return blueprint if STAGE_BLUEPRINTS.has(blueprint) else DEFAULT_STAGE_ID
+
+
 static func get_stage(stage_id: String = "") -> RoomData:
-	var key: String = stage_id if STAGE_BLUEPRINTS.has(stage_id) else DEFAULT_STAGE_ID
-	return RoomData.from_dict(STAGE_BLUEPRINTS[key])
+	var wanted: String = stage_id if stage_id != "" else DEFAULT_STAGE_ID
+	if not has_stage_content(wanted):
+		push_warning("RoomLibrary: chapter '%s' has no battlefield yet; loading %s" % [wanted, resolve_blueprint_id(wanted)])
+	return RoomData.from_dict(STAGE_BLUEPRINTS[resolve_blueprint_id(wanted)])
 
 
 static func get_stage_by_index(idx: int) -> RoomData:

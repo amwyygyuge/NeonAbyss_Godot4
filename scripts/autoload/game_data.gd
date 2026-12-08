@@ -466,14 +466,49 @@ const SHOP_SUPPLIES: Dictionary = {
 	"supply_san_cyber": {"name": "神经稳定剂", "cost": 30, "desc": "立即回复 22 点理智（快速推进至精密义体）"},
 	"supply_san_abyss": {"name": "古神低语安瓿", "cost": 30, "desc": "立即扣除 22 点理智并充能 +30% 超载（推向深渊狂化）"},
 }
-const PROTOCOL_HEAT_TABLE: Dictionary = {
-	"proto_haste": 1,
-	"proto_tight_parry": 2,
-	"proto_elite_surge": 2,
-	"proto_san_drift": 1,
-	"proto_glass_hero": 2,
-	"proto_boss_frenzy": 3,
+## 古神协议（难度词条）唯一数据源：热力值决定局内深渊币 / 局末得分倍率。
+## `ProtocolRules` 消费本表，UI 只读本表，禁止在别处再维护一份热力表。
+const PROTOCOL_DEFS: Dictionary = {
+	"proto_haste": {
+		"name": "疾风深渊",
+		"heat": 1,
+		"desc": "全场敌人移速与攻击频率 +18%",
+	},
+	"proto_tight_parry": {
+		"name": "铁壁严苛",
+		"heat": 2,
+		"desc": "精准弹反判定窗 -0.03 秒，但金光反击伤害 +20%",
+	},
+	"proto_elite_surge": {
+		"name": "眷属潮涌",
+		"heat": 2,
+		"desc": "每波额外多刷 1 名精英怪",
+	},
+	"proto_san_drift": {
+		"name": "理智失控",
+		"heat": 1,
+		"desc": "战斗中 SAN 波动幅度 ×1.5，更快滑向双极路线",
+	},
+	"proto_glass_hero": {
+		"name": "玻璃义体",
+		"heat": 2,
+		"desc": "承受的所有伤害 +35%，但暴击率 +10%",
+	},
+	"proto_boss_frenzy": {
+		"name": "古神狂怒",
+		"heat": 3,
+		"desc": "Boss 生命 +30%，开局直接进入二阶段高阶技能",
+	},
 }
+const PROTOCOL_ORDER: Array[String] = [
+	"proto_haste",
+	"proto_tight_parry",
+	"proto_elite_surge",
+	"proto_san_drift",
+	"proto_glass_hero",
+	"proto_boss_frenzy",
+]
+
 const UPGRADES: Array[Dictionary] = [
 	# --- Cyber Action Modules (Parry / Katana / Gun-Blade / Dodge Archetypes, boosts 理智 >= 75 Cyber Sync!) ---
 	{

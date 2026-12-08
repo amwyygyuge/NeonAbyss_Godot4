@@ -307,6 +307,12 @@ func _run() -> void:
 	boss.tentacle_cooldown = 0.0
 	arena.on_player_parry_melee(player.pos2d, boss, Vector2.LEFT)
 	check(boss.tentacle_cooldown > 0.0, "parrying the tentacle re-arms its sweep cooldown")
+	boss.reset_laser_state()
+	boss._laser_armed = true
+	boss._laser_cd = 0.0
+	boss.step_enemy(0.02, player.pos2d, 0.0, arena)
+	boss.force_stagger(3.2)
+	check(not boss.is_laser_active(), "posture break cancels the committed laser")
 
 	# Entire six normal waves + boss via real director/spawn/death/terminal APIs.
 	SaveManager.equipped_melee = "cyber_katana"

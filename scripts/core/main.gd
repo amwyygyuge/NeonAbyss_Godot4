@@ -178,6 +178,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			if key_ev.keycode == KEY_G:
 				hud.relic_modal.open()
 				return
+			if key_ev.keycode == KEY_P:
+				hud.protocol_modal.open()
+				return
 			if key_ev.keycode == KEY_J or key_ev.keycode == KEY_ENTER or key_ev.keycode == KEY_SPACE:
 				_start_run()
 		elif state == GameState.GAME_OVER:
@@ -435,7 +438,7 @@ func _end_run(victory: bool) -> void:
 	state = GameState.GAME_OVER
 	arena.stop_run()
 	overlay.hide_build_inspector()
-	var wave_reached: int = arena.director.wave_number
+	var wave_reached: int = arena.waves_reached()
 	var total_waves: int = arena.director.total_waves
 	var run_summary: Dictionary = SaveManager.record_run_end(
 		arena.selected_stage_id,

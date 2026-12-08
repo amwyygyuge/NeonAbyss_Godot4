@@ -21,11 +21,25 @@ var enter_timer: float = 0.0
 var current_wave_title: String = ""
 var current_wave_is_elite: bool = false
 
+# 无尽深渊：轮内波次照普通关卡推进，打完轮内首领后 wave_number 回卷、loop_index +1。
+var endless: bool = false
+var loop_index: int = 1
+
 
 func start_stage(p_stage_id: String = "stage_cyber_ward") -> RoomData:
+	return _begin_run(p_stage_id, false)
+
+
+func start_endless_run(p_stage_id: String = RoomLibrary.ENDLESS_STAGE_ID) -> RoomData:
+	return _begin_run(p_stage_id, true)
+
+
+func _begin_run(p_stage_id: String, p_endless: bool) -> RoomData:
+	endless = p_endless
+	loop_index = 1
 	stage_id = p_stage_id
 	current_stage = RoomLibrary.get_stage(stage_id)
-	total_waves = current_stage.get_total_waves()
+	total_waves = EndlessController.LOOP_LENGTH if endless else current_stage.get_total_waves()
 	wave_number = 1
 	_prepare_current_wave()
 	return current_stage
@@ -40,6 +54,9 @@ func get_wave_difficulty() -> float:
 func get_header_text() -> String:
 	if current_stage == null:
 		return "第 1/7 波"
+	if endless:
+		var boss_tail: String = " · 强化首领" if wave_number >= total_waves else ""
+		return "∞ 无尽深渊 · 轮回 %d · 第 %d/%d 波%s" % [loop_index, wave_number, total_waves, boss_tail]
 	if wave_number >= total_waves:
 		return "%s · 最终首领" % current_stage.display_name
 	return "%s · 第 %d/%d 波" % [current_stage.display_name, wave_number, total_waves]
@@ -79,7 +96,12 @@ func _prepare_current_wave() -> void:
 
 func advance_to_next_wave() -> bool:
 	if wave_number >= total_waves:
-		return false
+		if not endless:
+			return false
+		loop_index += 1
+		wave_number = 1
+		_prepare_current_wave()
+		return true
 	wave_number += 1
 	_prepare_current_wave()
 	return true
