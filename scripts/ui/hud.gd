@@ -744,7 +744,7 @@ func _build_ui() -> void:
 
 	var dock_hint := Label.new()
 	dock_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	dock_hint.text = "[WASD]移动  [J]三段斩/长按居合  [K]闪避(子弹时间)  [L]格挡/弹反  [U]瞬闪斩杀  [I]副手([1-3/Q·E]切枪)  [O]超载"
+	dock_hint.text = "[WASD]移动  [J]三段斩  [K]闪避(子弹时间)  [L]格挡/弹反  [U]瞬闪斩杀  [I]副手([1-3/Q·E]切枪)  [O]超载"
 	_style_label(dock_hint, 10, Color(0.76, 0.90, 0.98, 0.88), 2)
 	dock_wrap.add_child(dock_hint)
 
@@ -848,7 +848,7 @@ func _build_title_screen() -> void:
 	info_vb.add_child(desc)
 
 	var controls := Label.new()
-	controls.text = "WASD 移动(软锁) | J 三段斩/长按居合 | K 闪避(子弹时间) | L 格挡/弹反\nU 瞬闪连斩 | I 副手插枪 (1-3/Q·E切枪) | O 深渊超载 | ESC 暂停"
+	controls.text = "WASD 移动(软锁) | J 太刀三段斩 | K 闪避(子弹时间) | L 格挡/弹反\nU 瞬闪连斩 | I 副手插枪 (1-3/Q·E切枪) | O 深渊超载 | ESC 暂停"
 	_style_label(controls, 12, Color(1.0, 0.72, 0.36), 2)
 	info_vb.add_child(controls)
 

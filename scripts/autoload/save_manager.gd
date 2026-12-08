@@ -14,7 +14,7 @@ var total_kills: int = 0
 var total_parries: int = 0
 var total_executions: int = 0
 var abyss_shards: int = 0
-var last_selected_stage: String = "stage_cyber_ward"
+var last_selected_stage: String = RoomLibrary.DEFAULT_STAGE_ID
 var stage_best_wave: Dictionary = {}
 var stage_cleared: Dictionary = {}
 

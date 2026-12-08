@@ -7,13 +7,13 @@ extends RefCounted
 ## - Solid indestructible cover walls + destructible 3D tactical props
 ## - 6 scripted escalation waves + inter-wave Cyber/Eldritch choice terminals + 7th Boss Wave
 
-var id: String = "stage_cyber_ward"
+var id: String = "stage_sector09_helipad"
 var stage_index: int = 1
-var display_name: String = "STAGE 01 // 霓虹隔离病房"
-var subtitle: String = "雨夜冷钢 · 试刃圣所"
-var theme_id: String = "cyber_ward"
-var landmark_type: String = "ward_bay" # "ward_bay" | "flesh_core_tower" | "helipad_spire"
-var gimmick_id: String = "none"        # "none" | "server_pulse" | "storm_lightning"
+var display_name: String = "SECTOR-09 // 深渊收容井停机坪"
+var subtitle: String = "雨夜高空平台 · 中央深渊收容井"
+var theme_id: String = "sector09_helipad"
+var landmark_type: String = "sector09_pit_helipad"
+var gimmick_id: String = "pit_surge"
 var gimmick_name: String = "无特殊机关"
 var gimmick_desc: String = "标准高压格斗场：专注弹反、斩杀与自爆虫保龄球。"
 

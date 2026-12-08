@@ -1,21 +1,15 @@
 class_name RoomOverlayUI
 extends CanvasLayer
 
-## Mode C+ Boutique Arena Overlay Suite:
-## - Title-Screen Chapter Stage Selector (with live 3D arena preview & per-stage clear badges!)
+## Single Signature Arena Overlay Suite (Plan A: SECTOR-09 Containment Helipad):
 ## - Context-Aware Holographic Interact Prompt ([F] Inter-Wave Cyber/Eldritch Choice Terminals)
 ## - In-Run Build & Live Stats Inspector ([B])
-## - DevTools Panel ([F1]) with WebGL2 Lighting Preview, Wave Skip & Instant Stage Switch
+## - DevTools Panel ([F1]) with Instant SAN Floor-Morph Demo (SAN 92 / 55 / 10), WebGL2 Preview & Wave Controls
 
 signal dev_action_requested(action: String, arg: Variant)
 signal stage_selected(stage_id: String)
 
 var _fade_rect: ColorRect = null
-var _stage_selector_panel: PanelContainer = null
-var _stage_btns: Dictionary = {}
-var _stage_desc_lbl: Label = null
-var _selected_stage_id: String = "stage_cyber_ward"
-
 var _prompt_panel: PanelContainer = null
 var _prompt_title: Label = null
 var _prompt_sub: Label = null
@@ -29,6 +23,7 @@ var _build_list_box: VBoxContainer = null
 var _dev_panel: PanelContainer = null
 var _dev_god_btn: Button = null
 var _dev_web_btn: Button = null
+var _dev_san_floor_btn: Button = null
 var _font: Font = null
 
 
@@ -36,9 +31,7 @@ func _ready() -> void:
 	layer = 25
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_font = FontLibrary.ui_font(FontLibrary.Weight.BOLD)
-	_selected_stage_id = SaveManager.last_selected_stage
 	_build_transition_curtain()
-	_build_stage_selector()
 	_build_interact_prompt()
 	_build_inspector_panel()
 	_build_dev_panel()
@@ -49,6 +42,14 @@ func _process(delta: float) -> void:
 		_prompt_pulse += delta * 6.0
 		var s: float = 0.94 + 0.08 * sin(_prompt_pulse)
 		_prompt_panel.modulate = Color(s, s, s, 1.0)
+
+
+func set_stage_selector_visible(_vis: bool) -> void:
+	pass # Single signature boutique arena: keep title backdrop clean & unobstructed!
+
+
+func set_selected_stage(_stage_id: String) -> void:
+	pass
 
 
 func _style_lbl(lbl: Label, sz: int, col: Color) -> void:
@@ -91,107 +92,6 @@ func _build_transition_curtain() -> void:
 	_fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fade_rect.visible = false
 	add_child(_fade_rect)
-
-
-func _build_stage_selector() -> void:
-	_stage_selector_panel = PanelContainer.new()
-	_stage_selector_panel.anchor_left = 0.5
-	_stage_selector_panel.anchor_right = 0.5
-	_stage_selector_panel.anchor_top = 1.0
-	_stage_selector_panel.anchor_bottom = 1.0
-	_stage_selector_panel.offset_left = -390
-	_stage_selector_panel.offset_right = 390
-	_stage_selector_panel.offset_top = -124
-	_stage_selector_panel.offset_bottom = -14
-	_stage_selector_panel.visible = true
-
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.018, 0.028, 0.058, 0.88)
-	sb.border_color = Color(0.0, 0.86, 0.98, 0.72)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(8)
-	sb.content_margin_left = 14
-	sb.content_margin_right = 14
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 8
-	_stage_selector_panel.add_theme_stylebox_override("panel", sb)
-	add_child(_stage_selector_panel)
-
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 6)
-	_stage_selector_panel.add_child(vb)
-
-	var hdr := Label.new()
-	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hdr.text = "SELECT BOUTIQUE ARENA // 选择章节竞技场（单图 6 波 + 关底 Boss）"
-	_style_lbl(hdr, 12, GameData.COLOR_CYBER_CYAN)
-	vb.add_child(hdr)
-
-	var hb := HBoxContainer.new()
-	hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	hb.add_theme_constant_override("separation", 8)
-	vb.add_child(hb)
-
-	for sid in RoomLibrary.STAGE_ORDER:
-		var st: RoomData = RoomLibrary.get_stage(sid)
-		var theme: Dictionary = RoomLibrary.get_theme(st.theme_id)
-		var acc: Color = theme.get("neon_primary", GameData.COLOR_CYBER_CYAN)
-		var b := _make_btn("", acc)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size = Vector2(220, 34)
-		var captured: String = sid
-		b.pressed.connect(func() -> void:
-			AudioSfx.play_ui("ui_click", 0.04)
-			set_selected_stage(captured)
-			stage_selected.emit(captured)
-		)
-		hb.add_child(b)
-		_stage_btns[sid] = b
-
-	_stage_desc_lbl = Label.new()
-	_stage_desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_lbl(_stage_desc_lbl, 11, Color(0.84, 0.90, 0.98, 1.0))
-	vb.add_child(_stage_desc_lbl)
-
-	refresh_stage_selector()
-
-
-func set_stage_selector_visible(vis: bool) -> void:
-	if _stage_selector_panel != null:
-		_stage_selector_panel.visible = vis
-		if vis:
-			refresh_stage_selector()
-
-
-func set_selected_stage(stage_id: String) -> void:
-	_selected_stage_id = stage_id
-	refresh_stage_selector()
-
-
-func refresh_stage_selector() -> void:
-	for sid in RoomLibrary.STAGE_ORDER:
-		var btn: Button = _stage_btns.get(sid, null)
-		if btn == null:
-			continue
-		var st: RoomData = RoomLibrary.get_stage(sid)
-		var cleared: bool = SaveManager.is_stage_cleared(sid)
-		var best_w: int = SaveManager.get_stage_best_wave(sid)
-		var badge: String = "★ " if cleared else ""
-		var prog: String = " [通关]" if cleared else ((" [W%d]" % best_w) if best_w > 0 else "")
-		var is_sel: bool = (sid == _selected_stage_id)
-		var short_name: String = st.display_name.replace("STAGE 0", "0").split(" // ")[-1]
-		btn.text = ("%s▶ %s%s" if is_sel else "%s%s%s") % [badge, short_name, prog]
-		var theme: Dictionary = RoomLibrary.get_theme(st.theme_id)
-		var acc: Color = theme.get("neon_primary", GameData.COLOR_CYBER_CYAN)
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(acc.r * 0.28, acc.g * 0.30, acc.b * 0.38, 0.96) if is_sel else Color(0.03, 0.045, 0.08, 0.85)
-		sb.border_color = acc if is_sel else Color(0.28, 0.36, 0.48, 0.65)
-		sb.set_border_width_all(2 if is_sel else 1)
-		sb.set_corner_radius_all(5)
-		btn.add_theme_stylebox_override("normal", sb)
-	if _stage_desc_lbl != null:
-		var sel_st: RoomData = RoomLibrary.get_stage(_selected_stage_id)
-		_stage_desc_lbl.text = "%s  |  %s：%s" % [sel_st.subtitle, sel_st.gimmick_name, sel_st.gimmick_desc]
 
 
 func _build_interact_prompt() -> void:
@@ -294,7 +194,7 @@ func _build_inspector_panel() -> void:
 func _build_dev_panel() -> void:
 	_dev_panel = PanelContainer.new()
 	_dev_panel.position = Vector2(14, 178)
-	_dev_panel.custom_minimum_size = Vector2(274, 0)
+	_dev_panel.custom_minimum_size = Vector2(278, 0)
 	_dev_panel.visible = false
 
 	var sb := StyleBoxFlat.new()
@@ -314,7 +214,7 @@ func _build_dev_panel() -> void:
 	_dev_panel.add_child(vb)
 
 	var hdr := Label.new()
-	hdr.text = "⚙ ARENA DEV TOOLS [F1 开关]"
+	hdr.text = "⚙ SECTOR-09 DEV TOOLS [F1 开关]"
 	_style_lbl(hdr, 13, GameData.COLOR_GOLD)
 	vb.add_child(hdr)
 
@@ -333,7 +233,7 @@ func _build_dev_panel() -> void:
 	var row2 := HBoxContainer.new()
 	row2.add_theme_constant_override("separation", 4)
 	vb.add_child(row2)
-	var b_boss := _make_btn("直通Boss波", GameData.COLOR_ABYSS_CRIMSON)
+	var b_boss := _make_btn("Boss破井而出", GameData.COLOR_ABYSS_CRIMSON)
 	b_boss.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b_boss.pressed.connect(func() -> void: dev_action_requested.emit("jump_boss", null))
 	row2.add_child(b_boss)
@@ -354,27 +254,24 @@ func _build_dev_panel() -> void:
 	_dev_web_btn.pressed.connect(func() -> void: dev_action_requested.emit("toggle_web", null))
 	row3.add_child(_dev_web_btn)
 
+	_dev_san_floor_btn = _make_btn("地板SAN异变: 开", GameData.COLOR_ABYSS_PURPLE)
+	_dev_san_floor_btn.pressed.connect(func() -> void: dev_action_requested.emit("toggle_san_floor", null))
+	vb.add_child(_dev_san_floor_btn)
+
+	var san_lbl := Label.new()
+	san_lbl.text = "实时预览地板 SAN 三态："
+	_style_lbl(san_lbl, 11, Color(0.78, 0.86, 0.96, 1.0))
+	vb.add_child(san_lbl)
+
 	var row_san := HBoxContainer.new()
 	row_san.add_theme_constant_override("separation", 4)
 	vb.add_child(row_san)
-	for pair in [["SAN90", 90.0, GameData.COLOR_CYBER_CYAN], ["SAN55", 55.0, Color(0.7, 0.8, 0.9)], ["SAN15", 15.0, GameData.COLOR_ABYSS_PURPLE]]:
+	for pair in [["SAN92青网", 92.0, GameData.COLOR_CYBER_CYAN], ["SAN55常规", 55.0, Color(0.7, 0.8, 0.9)], ["SAN10侵蚀", 10.0, GameData.COLOR_ABYSS_PURPLE]]:
 		var b_s := _make_btn(str(pair[0]), pair[2])
 		b_s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var s_val: float = float(pair[1])
 		b_s.pressed.connect(func() -> void: dev_action_requested.emit("set_san", s_val))
 		row_san.add_child(b_s)
-
-	var bp_lbl := Label.new()
-	bp_lbl.text = "切换精品章节竞技场："
-	_style_lbl(bp_lbl, 11, Color(0.78, 0.86, 0.96, 1.0))
-	vb.add_child(bp_lbl)
-
-	for sid in RoomLibrary.STAGE_ORDER:
-		var st: RoomData = RoomLibrary.get_stage(sid)
-		var b_st := _make_btn(st.display_name, Color(0.45, 0.72, 0.96, 1.0))
-		var captured_id: String = sid
-		b_st.pressed.connect(func() -> void: dev_action_requested.emit("switch_stage", captured_id))
-		vb.add_child(b_st)
 
 
 func set_transition_alpha(alpha: float) -> void:
@@ -427,7 +324,7 @@ func show_build_inspector(summary: Dictionary) -> void:
 	var stacks: Dictionary = summary.get("upgrade_stacks", {})
 	if stacks.is_empty():
 		var empty_l := Label.new()
-		empty_l.text = "尚未装载核心芯片 — 清完当前波次前往中央终端选择路线！"
+		empty_l.text = "尚未装载核心芯片 — 清完当前波次前往终端选择路线！"
 		_style_lbl(empty_l, 12, Color(0.62, 0.70, 0.80, 1.0))
 		_build_list_box.add_child(empty_l)
 		return
@@ -468,3 +365,8 @@ func set_dev_god_label(enabled: bool) -> void:
 func set_dev_web_label(enabled: bool) -> void:
 	if _dev_web_btn != null:
 		_dev_web_btn.text = "Web光照: 开" if enabled else "Web光照: 关"
+
+
+func set_dev_san_floor_label(enabled: bool) -> void:
+	if _dev_san_floor_btn != null:
+		_dev_san_floor_btn.text = "地板SAN异变: 开" if enabled else "地板SAN异变: 关"

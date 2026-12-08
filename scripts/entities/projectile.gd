@@ -1,8 +1,14 @@
 class_name Projectile
 extends Node3D
 
-## High-readability 2.5D Ink-Outlined Glowing Capsule / Cyber Dart Projectile.
-## Matches reference diorama style: crisp white core + vivid neon/orange glow + thick dark ink rim.
+## Next-gen 2.5D Volumetric Cross-Plane Energy Projectile & Crescent Wave:
+## - True ground-parallel orientation (-90 deg X) + orthogonal vertical cross-plane -> zero flat-card flipping at any 360 deg angle!
+## - Archetype-specific enemy projectiles:
+##     * "eyeball_bolt"    : sharp plasma spearhead + undulating energy wake
+##     * "reaper_crescent" : sweeping curved crimson scythe slash wave
+##     * "eldritch_orb"    : swirling Lovecraftian vortex orb + comet tail
+##     * "reflected_dart"  : blazing golden parry counter lance
+## - Additive wet-floor neon glow reflection underneath every projectile (replaces dark shadow!)
 
 const S: float = Arena3DStage.WORLD_SCALE
 
@@ -26,12 +32,14 @@ var style: String = "pulse"
 
 var _time: float = 0.0
 var _mesh_inst: MeshInstance3D = null
+var _cross_mesh: MeshInstance3D = null
 var _mat: ShaderMaterial = null
-var _shadow_sp: Sprite3D = null
+var _floor_glow: Sprite3D = null
+var _floor_glow_mat: StandardMaterial3D = null
 
 static var _shared_shader: Shader = null
 static var _shared_quad: QuadMesh = null
-static var _shared_shadow_tex: Texture2D = null
+static var _shared_glow_tex: Texture2D = null
 
 
 func _ensure_shared() -> void:
@@ -40,8 +48,11 @@ func _ensure_shared() -> void:
 	if _shared_quad == null:
 		_shared_quad = QuadMesh.new()
 		_shared_quad.size = Vector2(1.0, 1.0)
-	if _shared_shadow_tex == null and ResourceLoader.exists("res://assets/textures/vfx/contact_shadow.png"):
-		_shared_shadow_tex = load("res://assets/textures/vfx/contact_shadow.png") as Texture2D
+	if _shared_glow_tex == null:
+		if ResourceLoader.exists("res://assets/textures/vfx/ground_glow.png"):
+			_shared_glow_tex = load("res://assets/textures/vfx/ground_glow.png") as Texture2D
+		elif ResourceLoader.exists("res://assets/textures/vfx/contact_shadow.png"):
+			_shared_glow_tex = load("res://assets/textures/vfx/contact_shadow.png") as Texture2D
 
 
 func setup(
@@ -57,7 +68,8 @@ func setup(
 	p_crit: bool = false,
 	p_homing: float = 0.0,
 	p_stagger: float = 12.0,
-	p_launches_bomber: bool = false
+	p_launches_bomber: bool = false,
+	p_style: String = ""
 ) -> void:
 	_ensure_shared()
 	pos2d = start_pos
@@ -78,8 +90,10 @@ func setup(
 	hit_ids.clear()
 	_time = randf() * TAU
 
-	if not is_player:
-		style = "enemy_capsule"
+	if p_style != "":
+		style = p_style
+	elif not is_player:
+		style = "eyeball_bolt"
 	elif p_homing > 0.0 and p_color == GameData.COLOR_CYBER_MAGENTA:
 		style = "drone"
 	elif p_color == GameData.COLOR_ABYSS_PURPLE or p_color == GameData.COLOR_ABYSS_GREEN:
@@ -98,8 +112,9 @@ func reflect_by_parry(new_dir: Vector2, new_dmg: float) -> void:
 	is_crit = false
 	grazed = true
 	launches_bomber = false
+	style = "reflected_dart"
 	hit_ids.clear()
-	var spd: float = maxf(velocity.length() * 2.1, 700.0)
+	var spd: float = maxf(velocity.length() * 2.15, 720.0)
 	velocity = new_dir.normalized() * spd
 	damage = new_dmg
 	stagger_damage = 42.0
@@ -107,84 +122,160 @@ func reflect_by_parry(new_dir: Vector2, new_dmg: float) -> void:
 	homing_strength = 2.5
 	lifetime = minf(maxf(lifetime, 1.5), 2.0)
 	color = GameData.COLOR_GOLD
+
+	var w_scale: float = radius * S * 12.5
+	var h_scale: float = radius * S * 3.4
 	if _mat != null:
 		_mat.set_shader_parameter("glow_color", GameData.COLOR_GOLD)
 		_mat.set_shader_parameter("core_color", Color(1.0, 1.0, 0.96, 1.0))
-		_mat.set_shader_parameter("emission_strength", 4.0)
+		_mat.set_shader_parameter("accent_color", Color(1.0, 0.45, 0.08, 1.0))
+		_mat.set_shader_parameter("emission_strength", 3.4)
 		_mat.set_shader_parameter("shape_mode", 1.0)
+		_mat.set_shader_parameter("quad_aspect", w_scale / maxf(h_scale, 0.01))
 	if _mesh_inst != null:
-		var w_scale: float = radius * S * 9.2
-		var h_scale: float = radius * S * 3.0
 		_mesh_inst.scale = Vector3(w_scale, h_scale, 1.0)
+		_mesh_inst.position = Vector3(-w_scale * 0.24, 0.50, 0.0)
+	if _cross_mesh != null:
+		_cross_mesh.visible = true
+		_cross_mesh.scale = Vector3(w_scale, h_scale * 0.72, 1.0)
+		_cross_mesh.position = Vector3(-w_scale * 0.24, 0.50, 0.0)
+	if _floor_glow_mat != null:
+		_floor_glow_mat.albedo_color = Color(GameData.COLOR_GOLD.r, GameData.COLOR_GOLD.g, GameData.COLOR_GOLD.b, 0.34)
 	_sync_transform()
 
 
 func _build_visual() -> void:
-	_mesh_inst = MeshInstance3D.new()
-	_mesh_inst.mesh = _shared_quad
-	_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var shape_mode: float = 0.0
+	var em_str: float = 2.3
+	var glow_col: Color = color
+	var core_col: Color = Color(1.0, 0.98, 0.94, 1.0)
+	var acc_col: Color = Color(0.85, 0.16, 0.95, 1.0)
+	var w_scale: float = radius * S * 9.5
+	var h_scale: float = radius * S * 3.4
+	var x_offset: float = -w_scale * 0.22
+	var use_cross: bool = true
+	var glow_alpha: float = 0.26
+	var glow_rad_mult: float = 5.4
+
+	match style:
+		"eyeball_bolt":
+			shape_mode = 0.0
+			em_str = 1.75
+			glow_col = color
+			core_col = Color(1.0, 0.99, 0.90, 1.0)
+			acc_col = Color(0.14, 0.90, 0.48, 1.0) if color.g > 0.7 else Color(1.0, 0.14, 0.48, 1.0)
+			w_scale = radius * S * 10.6
+			h_scale = radius * S * 3.4
+			x_offset = -w_scale * 0.24
+			use_cross = true
+			glow_alpha = 0.22
+			glow_rad_mult = 5.2
+		"reaper_crescent":
+			shape_mode = 3.0
+			em_str = 1.78
+			glow_col = Color(1.0, 0.14, 0.34, 1.0)
+			core_col = Color(1.0, 0.90, 0.94, 1.0)
+			acc_col = Color(0.62, 0.12, 0.96, 1.0)
+			w_scale = radius * S * 6.4
+			h_scale = radius * S * 8.4
+			x_offset = -w_scale * 0.10
+			use_cross = false
+			glow_alpha = 0.22
+			glow_rad_mult = 6.2
+		"eldritch_orb":
+			shape_mode = 2.0
+			em_str = 1.72
+			glow_col = color
+			core_col = Color(1.0, 0.98, 0.94, 1.0)
+			acc_col = GameData.COLOR_ABYSS_PURPLE if color != GameData.COLOR_ABYSS_PURPLE else GameData.COLOR_ABYSS_CRIMSON
+			w_scale = radius * S * 8.6
+			h_scale = radius * S * 4.4
+			x_offset = -w_scale * 0.16
+			use_cross = true
+			glow_alpha = 0.24
+			glow_rad_mult = 5.4
+		"pulse", "reflected_dart":
+			shape_mode = 1.0
+			em_str = 2.25 if is_crit else 1.85
+			glow_col = color
+			core_col = Color(0.96, 1.0, 1.0, 1.0)
+			acc_col = GameData.COLOR_CYBER_MAGENTA if color == GameData.COLOR_CYBER_CYAN else color.lerp(Color.WHITE, 0.3)
+			w_scale = radius * S * (10.8 if is_crit else 9.0)
+			h_scale = radius * S * 2.4
+			x_offset = -w_scale * 0.25
+			use_cross = true
+			glow_alpha = 0.18
+			glow_rad_mult = 4.4
+		_:
+			shape_mode = 2.0
+			em_str = 1.85
+			glow_col = color
+			core_col = Color(1.0, 0.98, 1.0, 1.0)
+			acc_col = GameData.COLOR_CYBER_CYAN
+			w_scale = radius * S * 7.8
+			h_scale = radius * S * 4.0
+			x_offset = -w_scale * 0.14
+			use_cross = true
+			glow_alpha = 0.20
+			glow_rad_mult = 4.6
 
 	if _shared_shader != null:
 		_mat = ShaderMaterial.new()
 		_mat.shader = _shared_shader
-		var glow_col: Color = color
-		var core_col: Color = Color(1.0, 0.98, 0.94, 1.0)
-		var shape_mode: float = 0.0
-		var aspect: float = 0.44
-		var em_str: float = 2.5
-
-		if not is_player:
-			# Warm orange-red / neon crimson-green high-contrast outlined capsule (reference bullet clarity!)
-			shape_mode = 0.0
-			aspect = 0.46
-			em_str = 2.35
-			if color == GameData.COLOR_ABYSS_CRIMSON:
-				glow_col = Color(1.0, 0.34, 0.12, 1.0)
-			elif color == GameData.COLOR_ABYSS_GREEN:
-				glow_col = Color(0.56, 1.0, 0.14, 1.0)
-			else:
-				glow_col = color
-		elif style == "pulse":
-			shape_mode = 1.0
-			em_str = 3.1 if is_crit else 2.6
-		else:
-			shape_mode = 2.0
-			em_str = 2.7
-
 		_mat.set_shader_parameter("glow_color", glow_col)
 		_mat.set_shader_parameter("core_color", core_col)
-		_mat.set_shader_parameter("outline_color", Color(0.03, 0.025, 0.05, 1.0))
+		_mat.set_shader_parameter("accent_color", acc_col)
 		_mat.set_shader_parameter("emission_strength", em_str)
-		_mat.set_shader_parameter("capsule_aspect", aspect)
 		_mat.set_shader_parameter("shape_mode", shape_mode)
-		_mesh_inst.material_override = _mat
+		_mat.set_shader_parameter("quad_aspect", w_scale / maxf(h_scale, 0.01))
+		_mat.set_shader_parameter("phase_offset", _time)
 
-	# Slight tilt toward diorama camera + crisp silhouette sizing
-	var w_scale: float = radius * S * (6.2 if not is_player else (7.6 if is_crit else 6.6))
-	var h_scale: float = radius * S * (3.4 if not is_player else 2.2)
+	# 1. Primary ground-parallel flight plane (always reads cleanly at every 360 deg flight angle!)
+	_mesh_inst = MeshInstance3D.new()
+	_mesh_inst.mesh = _shared_quad
+	_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if _mat != null:
+		_mesh_inst.material_override = _mat
 	_mesh_inst.scale = Vector3(w_scale, h_scale, 1.0)
-	_mesh_inst.position = Vector3(0.0, 0.52, 0.0)
-	_mesh_inst.rotation_degrees.x = -56.0
+	_mesh_inst.position = Vector3(x_offset, 0.48, 0.0)
+	_mesh_inst.rotation_degrees.x = -90.0
 	add_child(_mesh_inst)
 
-	# Subtle ground shadow directly underneath bullet for instant spatial height reading
-	if _shared_shadow_tex != null:
-		_shadow_sp = Sprite3D.new()
-		_shadow_sp.texture = _shared_shadow_tex
-		_shadow_sp.rotation_degrees.x = -90.0
-		_shadow_sp.position = Vector3(0.0, 0.02, 0.0)
-		_shadow_sp.pixel_size = radius * S * 0.042
-		_shadow_sp.shaded = false
-		_shadow_sp.transparent = true
-		_shadow_sp.modulate = Color(1.0, 1.0, 1.0, 0.42)
-		add_child(_shadow_sp)
+	# 2. Orthogonal vertical volumetric cross-plane (adds genuine 3D thickness from angled diorama camera)
+	_cross_mesh = MeshInstance3D.new()
+	_cross_mesh.mesh = _shared_quad
+	_cross_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if _mat != null:
+		_cross_mesh.material_override = _mat
+	_cross_mesh.scale = Vector3(w_scale, h_scale * 0.68, 1.0)
+	_cross_mesh.position = Vector3(x_offset, 0.48, 0.0)
+	_cross_mesh.visible = use_cross
+	add_child(_cross_mesh)
+
+	# 3. Additive wet-floor neon glow pool directly underneath flying projectile
+	if _shared_glow_tex != null:
+		_floor_glow = Sprite3D.new()
+		_floor_glow.texture = _shared_glow_tex
+		_floor_glow.rotation_degrees.x = -90.0
+		_floor_glow.position = Vector3(0.0, 0.026, 0.0)
+		_floor_glow.pixel_size = (radius * S * glow_rad_mult) / 256.0
+		_floor_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_floor_glow_mat = StandardMaterial3D.new()
+		_floor_glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_floor_glow_mat.albedo_texture = _shared_glow_tex
+		_floor_glow_mat.albedo_color = Color(glow_col.r, glow_col.g, glow_col.b, glow_alpha)
+		_floor_glow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_floor_glow_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_floor_glow_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		_floor_glow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_floor_glow.material_override = _floor_glow_mat
+		add_child(_floor_glow)
 
 
 func _sync_transform() -> void:
 	position = Arena3DStage.to_world(pos2d, 0.0)
-	if _mesh_inst != null and velocity.length_squared() > 0.01:
+	if velocity.length_squared() > 0.01:
 		var ang: float = velocity.angle()
-		# Align capsule/dart long axis along velocity so curved barrages fan out cleanly like reference!
 		rotation.y = -ang
 
 

@@ -1374,18 +1374,16 @@ func step_player(delta: float, arena: Node) -> void:
 
 	_is_guarding = guard_held and _parry_window_timer <= 0.0 and _parry_whiff_stun_timer <= 0.0 and _guard_break_timer <= 0.0 and guard_energy > 0.0 and _dash_timer <= 0.0 and _exec_anim_timer <= 0.0
 
-	# 7. [J] KATANA 3-HIT COMBO + HOLD-J IAI BREAKER
+	# 7. [J] KATANA 3-HIT COMBO (tap or hold for crisp continuous 3-hit combo, zero charge pause!)
 	var j_just_pressed: bool = Input.is_action_just_pressed("attack")
 	var j_held: bool = Input.is_action_pressed("attack")
-	var j_just_released: bool = Input.is_action_just_released("attack")
 
 	if j_just_pressed:
 		_attack_buffer_timer = 0.18
-		_j_hold_time = 0.0
 		_is_guarding = false
 
 	if _dash_timer <= 0.0 and _exec_anim_timer <= 0.0 and _parry_whiff_stun_timer <= 0.0 and not _is_guarding:
-		if _attack_buffer_timer > 0.0 and weapon_mount != null and weapon_mount.melee_cooldown <= 0.0:
+		if (_attack_buffer_timer > 0.0 or j_held) and weapon_mount != null and weapon_mount.melee_cooldown <= 0.0:
 			_attack_buffer_timer = 0.0
 			_combo_step = (_combo_step % 3) + 1
 			_combo_reset_timer = 0.62
@@ -1394,31 +1392,9 @@ func step_player(delta: float, arena: Node) -> void:
 				_dash_counter_timer = 0.0
 			weapon_mount.trigger_katana_combo(_combo_step, false, use_counter, is_overdrive(), aim_dir, self, arena)
 
-		var iai_charge_need: float = 0.48 / maxf(iai_speed_mult, 0.5)
-		if j_held:
-			_j_hold_time += delta
-			if _j_hold_time >= 0.22:
-				_iai_charging = true
-				var ratio: float = clampf((_j_hold_time - 0.24) / iai_charge_need, 0.0, 1.0)
-				if weapon_mount != null:
-					weapon_mount.set_iai_charge_ratio(ratio)
-				if ratio >= 1.0:
-					_release_iai_breaker(arena)
-		elif j_just_released and _iai_charging:
-			if _j_hold_time >= 0.24 + iai_charge_need * 0.72:
-				_release_iai_breaker(arena)
-			else:
-				_iai_charging = false
-				if weapon_mount != null:
-					weapon_mount.cancel_charge()
-		elif not j_held and _iai_charging:
-			_iai_charging = false
-			if weapon_mount != null:
-				weapon_mount.cancel_charge()
-
 	# 8. [I] SIDEARM QUICK-FIRE
 	var sidearm_intent: bool = Input.is_action_pressed("sidearm")
-	if sidearm_intent and _dash_timer <= 0.0 and _exec_anim_timer <= 0.0 and not _is_guarding and not _iai_charging:
+	if sidearm_intent and _dash_timer <= 0.0 and _exec_anim_timer <= 0.0 and not _is_guarding:
 		if weapon_mount != null:
 			var fired: bool = weapon_mount.trigger_sidearm_fire(aim_dir, self, arena)
 			if not fired and Input.is_action_just_pressed("sidearm") and weapon_mount.sidearm_cooldown <= 0.0:

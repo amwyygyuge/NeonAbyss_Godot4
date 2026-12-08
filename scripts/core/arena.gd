@@ -57,7 +57,7 @@ var _nav_timer: float = 0.0
 var _gimmick_timer: float = 5.5
 var _boss_add_timer: float = 11.0
 var _last_prompt_key: String = ""
-var selected_stage_id: String = "stage_cyber_ward"
+var selected_stage_id: String = RoomLibrary.DEFAULT_STAGE_ID
 
 # Synapse Style Rank state
 var _style_pts: float = 0.0
@@ -347,6 +347,12 @@ func dev_toggle_web_preview() -> bool:
 	return on
 
 
+func dev_toggle_floor_san() -> bool:
+	var on: bool = stage.toggle_floor_san_morph()
+	banner_requested.emit("DEV // 地板 SAN 双向异变: " + ("开启" if on else "关闭"), GameData.COLOR_ABYSS_PURPLE)
+	return on
+
+
 func dev_refill_all() -> void:
 	player.heal(999.0)
 	player.add_sidearm_ammo(100.0)
@@ -474,7 +480,8 @@ func _process(delta: float) -> void:
 			continue
 
 		if stage != null and stage.point_in_wall(pr.pos2d, pr.radius * 0.5):
-			vfx.spawn_burst(pr.pos2d, pr.color, 5, 65.0, 180.0, 2.6)
+			vfx.spawn_burst(pr.pos2d, pr.color, 6, 75.0, 200.0, 2.8)
+			vfx.spawn_impact_star(pr.pos2d, pr.color, 0.65, 0.06, 0.50)
 			_projectiles.remove_at(i)
 			pr.queue_free()
 			continue
@@ -573,8 +580,22 @@ func _step_map_gimmick(delta: float) -> void:
 		return
 
 	match st.gimmick_id:
+		"pit_surge":
+			# Sector-09 Central Containment Pit leaks overclocked abyssal surges starting from Wave 4!
+			if director.wave_number < 4:
+				_gimmick_timer = 2.0
+				return
+			_gimmick_timer = 7.6 if director.wave_number < 6 else 5.8
+			var base_ang: float = randf() * TAU
+			var pulse_count: int = 3 if director.wave_number < 7 else 4
+			for k in range(pulse_count):
+				var p_ang: float = base_ang + float(k) * (TAU / float(pulse_count))
+				var pt: Vector2 = Vector2.from_angle(p_ang) * randf_range(260.0, 440.0)
+				pt = stage.resolve_obstacle_push(pt, 40.0)
+				# Pit surge lightning rings hurt enemies too (rewarding clever luring around the pit!)
+				spawn_hazard_zone(pt, 98.0, 20.0, 1.12, GameData.COLOR_ABYSS_PURPLE, true)
+			vfx.spawn_ring(Vector2.ZERO, 28.0, 265.0, GameData.COLOR_ABYSS_PURPLE, 0.38, 4.4)
 		"server_pulse":
-			# Stage 02: Central Flesh Server vents 3 overclocked EMP blast rings around the kiting corridor
 			_gimmick_timer = 7.4 if director.wave_number < 5 else 6.0
 			var base_ang: float = randf() * TAU
 			for k in range(3):
@@ -584,7 +605,6 @@ func _step_map_gimmick(delta: float) -> void:
 				spawn_hazard_zone(pt, 98.0, 20.0, 1.10, GameData.COLOR_ABYSS_PURPLE, false)
 			vfx.spawn_ring(Vector2(0.0, -40.0), 30.0, 240.0, GameData.COLOR_CYBER_MAGENTA, 0.35, 4.0)
 		"storm_lightning":
-			# Stage 03: Orbital Storm drops 3 golden lightning zones that damage BOTH player AND enemies!
 			_gimmick_timer = 6.2 if director.wave_number < 5 else 4.9
 			for k in range(3):
 				var target_p: Vector2 = player.pos2d + Vector2.from_angle(randf() * TAU) * randf_range(75.0, 280.0)
@@ -628,7 +648,8 @@ func _step_camera(delta: float, madness: float) -> void:
 		_shake_strength = 0.0
 	_cam_kick = _cam_kick.lerp(Vector2.ZERO, minf(delta * 16.0, 1.0))
 	_zoom_punch = lerpf(_zoom_punch, 0.0, minf(delta * 12.0, 1.0))
-	stage.step_stage(delta, player.pos2d, _cam_kick, shake_offset, _zoom_punch, madness)
+	var hyperclock_ratio: float = clampf((player.san - 65.0) / 35.0, 0.0, 1.0)
+	stage.step_stage(delta, player.pos2d, _cam_kick, shake_offset, _zoom_punch, madness, hyperclock_ratio)
 
 
 func _step_director(delta: float) -> void:
@@ -1600,12 +1621,13 @@ func spawn_projectile(
 	is_crit: bool,
 	homing: float,
 	stagger_dmg: float = 12.0,
-	launches_bomber: bool = false
+	launches_bomber: bool = false,
+	p_style: String = ""
 ) -> void:
 	if _projectiles.size() > 420:
 		return
 	var pr := Projectile.new()
-	pr.setup(start_pos, dir, speed, dmg, color, is_player, rad, pierce, life, is_crit, homing, stagger_dmg, launches_bomber)
+	pr.setup(start_pos, dir, speed, dmg, color, is_player, rad, pierce, life, is_crit, homing, stagger_dmg, launches_bomber, p_style)
 	_entity_root.add_child(pr)
 	_projectiles.append(pr)
 

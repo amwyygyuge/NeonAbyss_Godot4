@@ -9,7 +9,7 @@ extends RefCounted
 enum StageState { ENTERING, COMBAT, TERMINAL_CHOICE, BOSS_FIGHT, VICTORY }
 
 var current_stage: RoomData = null
-var stage_id: String = "stage_cyber_ward"
+var stage_id: String = RoomLibrary.DEFAULT_STAGE_ID
 var state: StageState = StageState.ENTERING
 
 var wave_number: int = 1        # 1..total_waves (1..6 normal/elite, 7 = Boss)

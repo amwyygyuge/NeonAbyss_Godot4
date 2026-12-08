@@ -357,7 +357,7 @@ func trigger_katana_combo(
 		if arena.get("vfx") != null:
 			arena.get("vfx").spawn_vertical_ring(player.pos2d + _aim_dir * 22.0, _aim_dir, 14.0, 52.0, wave_col, 0.22)
 
-	if is_iai and player.iai_extra_waves > 0:
+	if combo_step >= 3 and player.iai_extra_waves > 0:
 		var w_cnt: int = player.iai_extra_waves
 		for wi in range(w_cnt):
 			var spread_ang: float = (float(wi) - float(w_cnt - 1) * 0.5) * 0.28

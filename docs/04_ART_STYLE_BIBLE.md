@@ -92,33 +92,70 @@
 
 ---
 
-## 5. 形态 C+ 三张精品竞技场专属地标与波次氛围规范
+## 5. 方案 A 单图场景资产规范（「SECTOR-09 // 深渊收容井停机坪」）
 
-### 5.1 专属 3D 微缩地标（`Arena3DStage._build_landmark`）
-| 章节地图 | `landmark_type` | 辨识度核心地标 |
+### 5.1 定制 3D 建筑低模与贴图资产清单（WebGL2 轻量级标准）
+所有建筑件均通过画布 AI 概念图 → `rodin-poly` 四边面低模（`4,000 ~ 5,000` 面内嵌 2K PBR 贴图）产出，并由 `Arena3DStage` 纯代码自动归一化拼装：
+
+| 资产路径 | 用途 | 空间层级 |
 | :--- | :--- | :--- |
-| **Stage 01 霓虹隔离病房** | `ward_bay` | 地面扇区编号印记 + 北墙重型医疗防爆门廊 + 左右双色全息警示牌 |
-| **Stage 02 血肉服务器环廊** | `flesh_core_tower` | 中央巨型服务器塔顶**悬浮旋转自发光数据魔方 + 紫红双环冷却光圈** + 向上投射核心主光 |
-| **Stage 03 深渊高架暴雨天台** | `helipad_spire` | 低矮防坠护栏（敞开夜空）+ 中央**琥珀金巨型停机坪 `H` 与光环** + 四角高耸**红闪航空障碍信标灯柱** |
-
-### 5.2 单图三段波次照明演进（`set_stage_intensity`）
-- **Lv.0（Wave 1 ~ 3 常规）**：保持章节主题原色，霓虹呼吸 `2.6 Hz`；
-- **Lv.1（Wave 4 ~ 6 警报）**：霓虹脉动翻倍至 `5.2 Hz` 并周期染入绯红警报，地标旋转加速；
-- **Lv.2（Wave 7 BOSS 过载）**：全场霓虹切至高饱和绯红 + 古神紫（`7.8 Hz`），环境压暗以凸显 Boss 轮廓与弹幕发光对比度。
+| `assets/models/arch_pit_ring.glb` | 中央深渊收容井八角液压机械封锁环 | 底层/中层 Hero 核心 |
+| `assets/models/arch_pillar.glb` | 4 座重型赛博能源锚桩战术柱（替代方块柱） | 中层固墙掩体 |
+| `assets/models/arch_barrier.glb` | 四周模块化工业防坠护栏段（替代死墙） | 中层外沿护栏 |
+| `assets/models/arch_beacon_tower.glb` | 四角高空航标探照灯塔 | 中层四角地标 |
+| `assets/textures/helipad/deck_pbr/` | 停机坪暗夜防滑钢板 PBR 套件（basecolor/normal/metallic/smoothness） | 中层地板 Shader |
+| `assets/textures/helipad/abyss_pit_vortex.png` | 深渊井底发光紫红触手漩涡贴图（`Y = -1.45m` 自转视差） | 底层收容井 |
+| `assets/textures/helipad/sign_sector09.png` / `sign_cybermed.png` | 纯黑底 Additive 叠加发光全息霓虹大牌 | 远景赛博天际线 |
 
 ---
 
-## 6. WebGL2 (`gl_compatibility`) 自动画面补偿规范
+## 6. 地板材质随 SAN 变化接口规范（已落地可调）
 
-为兼顾桌面 Forward+ 极致画面与 Web 端（WebGL2）稳定 60 FPS 与明快湿润质感，`Arena3DStage` 在检测到 `OS.has_feature("web")` 或 `gl_compatibility` 渲染器时（亦可在桌面按 `[F1]` 点击「Web光照」实时切换预览），自动执行以下补偿档位：
+地板统一由 `shaders/arena_floor_abyss.gdshader` 渲染（1 个 Draw Call，桌面 Forward+ 与 WebGL2 完全通用），并由 `Arena3DStage.set_san_visual_state(madness_ratio, hyperclock_ratio)` 实时平滑驱动：
+
+### 6.1 Shader 公开 Uniform 口子
+| Uniform | 类型 / 范围 | 驱动来源 | 视觉作用 |
+| :--- | :--- | :--- | :--- |
+| `san_cyber_overclock` | `float (0.0 ~ 1.0)` | `clampf((san - 65.0) / 35.0, 0, 1)` | 高 SAN 态：钢板缝隙泛起流动青蓝精密战术网格，停机坪标线切换赛博青高亮 |
+| `san_madness` | `float (0.0 ~ 1.0)` | `player.get_madness_ratio()` | 低 SAN 态：以中央收容井为圆心向外辐射蔓延暗紫有机脉络与潮湿暗蚀（克制亮度，绝不压过敌人红圈与弹幕！） |
+| `abyss_breach` | `float (0.0 ~ 1.0)` | `stage_intensity (0 / 0.52 / 1.0)` | 波次演进与 Boss 破封时加速井口紫红脉冲与外扩范围 |
+| `abyss_flesh_albedo` / `has_abyss_flesh_tex` | `sampler2D` / `bool` | **预留自定义血肉贴图槽** | 默认程序化暗紫脉络；后续放入自定义血肉 PBR 漫反射图并设 `true` 即可无缝切换贴图级侵蚀 |
+| `compat_boost` | `float (0.0 / 1.0)` | WebGL2 自动检测或 `[F1]` 预览 | 补偿 WebGL2 无 SSR/SSIL 时的水洼镜面霓虹反光与亮度 |
+
+### 6.2 低 SAN 屏幕后处理克制原则（`shaders/sanity_glitch.gdshader`）
+为保证高速动作弹反读招 100% 清晰，低 SAN 后处理严禁遮挡视野中心：
+- **中央 80%+ 战斗区保持绝对锐利无撕裂**（切片抖动与色差经 `perimeter_only = smoothstep(0.44, 0.78, dist)` 严格限制在屏幕最外沿）；
+- 暗角紧贴屏幕四边（`smoothstep(0.56, 0.96, dist)`），最大混合强度收敛在 `<= 0.31` 且采用沉稳慢呼吸（`1.4 ~ 2.5 rad/s`），彻底杜绝高频频闪晕眼。
+
+---
+
+## 7. 场景组件随 SAN 变化预留架构（本期仅留口子，暂不启用）
+
+为方便后续将**外景霓虹广告牌、能源锚桩、护栏、摩天楼窗灯、可破坏家具**也接入 SAN 双向异变，`Arena3DStage` 已在底层预留完整零开销协议：
+
+1. **总控开关**：`Arena3DStage.enable_prop_san_morph: bool = false`（默认为 `false`，运行期直接早退，零性能开销）。
+2. **统一组件注册表**：所有 3D 场景组件在创建时均已调用：
+   ```gdscript
+   register_san_reactive_component(node: Node3D, role: String, cyber_meta: Dictionary = {}, abyss_meta: Dictionary = {})
+   ```
+   支持 5 类角色标签：`"billboard"`（霓虹大牌）、`"landmark"`（井环/灯塔）、`"pillar"`（锚桩）、`"prop"`（护栏/可破坏家具）、`"skyline"`（远景大楼）。
+3. **每帧驱动钩子**：`Arena3DStage._update_san_reactive_components(delta, madness, hyperclock)` 已接入主循环。未来实装时只需：
+   - 为 `billboard` 准备一张低 SAN 异变图（如古神邪眼/乱码招牌），填入 `abyss_meta["tex"]` 并在 `madness > 0.65` 时按脉冲切换；
+   - 为 `pillar` / `landmark` 挂载可选血肉藤蔓子网格或切换自发光色带；
+   - 将 `enable_prop_san_morph = true` 即可全图生效，无需改动任何业务流程代码。
+
+---
+
+## 8. WebGL2 (`gl_compatibility`) 自动画面补偿规范
+
+检测到 `OS.has_feature("web")` 或 `gl_compatibility` 渲染器时（亦可在桌面按 `[F1]` 点击「Web光照」预览），`Arena3DStage` 自动启用补偿档位：
 
 | 渲染项 | 桌面 Forward+ | WebGL2 Compatibility 自动补偿 | 设计目的 |
 | :--- | :--- | :--- | :--- |
 | `SSAO / SSIL / SSR / 体积雾 / DOF` | 开启 | 自动关闭 | 零 WebGL2 兼容报错，保底 60 FPS |
 | `ambient_light_energy` | `1.00×` | **`1.42×`** | 弥补失去 SSIL 间接反弹光导致的暗部死黑 |
 | `key_energy`（主光） | `1.00×` | **`1.22×`** | 保持强轮廓高光与鲜明阴影 |
-| `tonemap_exposure` | `1.04` | **`1.14`** | 保持整体亮度通透感与桌面版一致 |
-| 霓虹 `OmniLight3D` 能量 / 半径 | `1.00× / 1.00×` | **`1.28× / 1.16×`** | 强化地表霓虹反射色斑，弥补缺失的 SSR |
-| 地板 `roughness / specular` | `0.76 / 0.60` | **`0.62 / 0.72`** | 提高镜面高光锐度，无 SSR 仍有雨夜潮湿反光 |
-| 地面 `Decal` 贴花 | 开启 | 自动回退为轻量发光几何地标 | 避免 WebGL2 下 Decal 异常或开销 |
-| 雨丝 `MultiMesh` 实例数 | `95` | `64` | 降低集显/浏览器顶点开销 |
+| `tonemap_exposure` | `1.06` | **`1.15`** | 保持整体亮度通透感与桌面版一致 |
+| 霓虹 `OmniLight3D` 能量 / 半径 | `1.00× / 1.00×` | **`1.28× / 1.15×`** | 强化地表霓虹反射色斑，弥补缺失的 SSR |
+| 地板 Shader `compat_boost` | `0.0` | **`1.0`** | 提高水洼模拟霓虹倒影与镜面高光锐度 |
+| 雨丝 `MultiMesh` 实例数 | `96` | `64` | 降低集显/浏览器顶点开销 |

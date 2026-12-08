@@ -265,6 +265,9 @@ func _on_dev_action(action: String, arg: Variant) -> void:
 		"toggle_web":
 			var web_on: bool = arena.dev_toggle_web_preview()
 			overlay.set_dev_web_label(web_on)
+		"toggle_san_floor":
+			var sf_on: bool = arena.dev_toggle_floor_san()
+			overlay.set_dev_san_floor_label(sf_on)
 		"set_san":
 			arena.dev_set_san(float(arg))
 		"switch_stage":

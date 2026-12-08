@@ -1,7 +1,7 @@
 class_name HazardZone
 extends Node3D
 
-## Telegraphed 3D ground attack zone (bomber blast / eldritch eruption / boss barrage warning).
+## Telegraphed 3D Cyber-Eldritch Ground Hazard Zone (shader-driven tactical reticle + charge wave).
 
 signal detonated(zone: HazardZone)
 
@@ -19,13 +19,23 @@ var hurts_enemies: bool = false
 var _triggered: bool = false
 var _fade_after: float = 0.25
 
-var _outer_ring: MeshInstance3D = null
-var _fill_disc: MeshInstance3D = null
-var _fill_mat: StandardMaterial3D = null
-var _ring_mat: StandardMaterial3D = null
+var _zone_mesh: MeshInstance3D = null
+var _zone_mat: ShaderMaterial = null
+
+static var _shared_shader: Shader = null
+static var _shared_quad: QuadMesh = null
+
+
+func _ensure_shared() -> void:
+	if _shared_shader == null and ResourceLoader.exists("res://shaders/hazard_zone_3d.gdshader"):
+		_shared_shader = load("res://shaders/hazard_zone_3d.gdshader") as Shader
+	if _shared_quad == null:
+		_shared_quad = QuadMesh.new()
+		_shared_quad.size = Vector2(1.0, 1.0)
 
 
 func setup(pos: Vector2, p_radius: float, p_damage: float, p_delay: float, p_color: Color = GameData.COLOR_ABYSS_CRIMSON) -> void:
+	_ensure_shared()
 	pos2d = pos
 	radius = p_radius
 	damage = p_damage
@@ -33,42 +43,26 @@ func setup(pos: Vector2, p_radius: float, p_damage: float, p_delay: float, p_col
 	elapsed = 0.0
 	color = p_color
 	_triggered = false
-	position = Arena3DStage.to_world(pos2d, 0.03)
+	position = Arena3DStage.to_world(pos2d, 0.032)
 
-	var r3: float = radius * S
-	var t_mesh := TorusMesh.new()
-	t_mesh.inner_radius = maxf(r3 - 0.06, 0.05)
-	t_mesh.outer_radius = r3
-	t_mesh.rings = 36
-	t_mesh.ring_segments = 6
-	_outer_ring = MeshInstance3D.new()
-	_outer_ring.mesh = t_mesh
-	_outer_ring.scale = Vector3(1.0, 0.12, 1.0)
-	_ring_mat = StandardMaterial3D.new()
-	_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_ring_mat.albedo_color = color * 2.2
-	_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_ring_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_outer_ring.material_override = _ring_mat
-	_outer_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_outer_ring)
+	var d3: float = radius * S * 2.08
+	_zone_mesh = MeshInstance3D.new()
+	_zone_mesh.mesh = _shared_quad
+	_zone_mesh.rotation_degrees.x = -90.0
+	_zone_mesh.scale = Vector3(d3, d3, 1.0)
+	_zone_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-	var c_mesh := CylinderMesh.new()
-	c_mesh.top_radius = r3
-	c_mesh.bottom_radius = r3
-	c_mesh.height = 0.02
-	c_mesh.radial_segments = 32
-	_fill_disc = MeshInstance3D.new()
-	_fill_disc.mesh = c_mesh
-	_fill_disc.scale = Vector3(0.05, 1.0, 0.05)
-	_fill_mat = StandardMaterial3D.new()
-	_fill_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_fill_mat.albedo_color = Color(color.r, color.g, color.b, 0.28)
-	_fill_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_fill_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_fill_disc.material_override = _fill_mat
-	_fill_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_fill_disc)
+	if _shared_shader != null:
+		_zone_mat = ShaderMaterial.new()
+		_zone_mat.shader = _shared_shader
+		_zone_mat.set_shader_parameter("zone_color", color)
+		var acc_c: Color = Color(1.0, 0.22, 0.42, 1.0) if color == GameData.COLOR_ABYSS_PURPLE else Color(1.0, 0.84, 0.24, 1.0)
+		_zone_mat.set_shader_parameter("accent_color", acc_c)
+		_zone_mat.set_shader_parameter("progress", 0.0)
+		_zone_mat.set_shader_parameter("fade_out", 0.0)
+		_zone_mat.set_shader_parameter("time_sec", 0.0)
+		_zone_mesh.material_override = _zone_mat
+	add_child(_zone_mesh)
 
 
 func step_zone(delta: float) -> bool:
@@ -79,18 +73,18 @@ func step_zone(delta: float) -> bool:
 	if _triggered and elapsed >= delay + _fade_after:
 		return false
 
-	if not _triggered:
-		var p: float = clampf(elapsed / delay, 0.0, 1.0)
-		_fill_disc.scale = Vector3(maxf(0.05, p), 1.0, maxf(0.05, p))
-		_fill_mat.albedo_color = Color(color.r * 1.4, color.g * 1.4, color.b * 1.4, 0.14 + p * 0.34)
-		var pulse: float = 1.0 + 0.06 * sin(elapsed * 24.0)
-		_outer_ring.scale = Vector3(pulse, 0.12, pulse)
-	else:
-		var t: float = clampf((elapsed - delay) / _fade_after, 0.0, 1.0)
-		var alpha: float = 1.0 - t
-		_fill_disc.scale = Vector3(1.0 + t * 0.18, 1.0, 1.0 + t * 0.18)
-		_fill_mat.albedo_color = Color(color.r * 2.5, color.g * 2.5, color.b * 2.5, 0.55 * alpha)
-		_ring_mat.albedo_color = Color(accent.r * 2.5, accent.g * 2.5, accent.b * 2.5, alpha)
+	if _zone_mat != null:
+		_zone_mat.set_shader_parameter("time_sec", elapsed)
+		if not _triggered:
+			var p: float = clampf(elapsed / delay, 0.0, 1.0)
+			_zone_mat.set_shader_parameter("progress", p)
+			_zone_mat.set_shader_parameter("fade_out", 0.0)
+		else:
+			var t: float = clampf((elapsed - delay) / _fade_after, 0.0, 1.0)
+			_zone_mat.set_shader_parameter("progress", 1.0)
+			_zone_mat.set_shader_parameter("fade_out", t)
+			var expand: float = radius * S * 2.08 * (1.0 + t * 0.22)
+			_zone_mesh.scale = Vector3(expand, expand, 1.0)
 	return true
 
 
