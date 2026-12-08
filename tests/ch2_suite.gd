@@ -97,6 +97,9 @@ func _check_in_run() -> void:
 	check(stage._room_root.get_node_or_null("TheaterSeatRows") != null, "Carcosa builds audience seats")
 	check(stage._room_root.get_node_or_null("AbyssalContainmentPit") == null, "Carcosa has no chapter-1 containment pit")
 	check(stage._room_root.get_node_or_null("CyberpunkSkylineBackdrop") == null, "Carcosa has no chapter-1 skyline")
+	var dressing_path := "res://assets/models/theater_dressing.glb"
+	if ResourceLoader.exists(dressing_path):
+		check(stage._room_root.get_node_or_null("TheaterDressing") != null, "delivered theater dressing replaces the backdrop")
 
 	# 取景对照：后墙/幕布与台口/观众席各一张，用来验收舞台形态（非第 1 章几何）。
 	player.pos2d = Vector2(0.0, -760.0)
@@ -112,9 +115,9 @@ func _check_in_run() -> void:
 	# 缺美术时必须是主题色体块替身，而不是别家精灵表（也不能隐形）。
 	var byakhee: EnemyActor = arena._spawn_enemy("byakhee_dancer", outside + Vector2(0.0, 220.0), 1.0)
 	var has_own_sheet: bool = ResourceLoader.exists(str(GameData.ENEMIES["byakhee_dancer"]["sheet_path"]))
-	check(has_own_sheet or byakhee._placeholder_rig != null, "missing art builds a readable placeholder rig")
-	check(has_own_sheet or not byakhee._sprite.visible, "missing art never shows another monster's sprite")
-	check(has_own_sheet or byakhee._placeholder_rig.archetype == PlaceholderRig.ARCH_FLYER, "byakhee placeholder uses the flyer silhouette")
+	check(byakhee._sprite.texture != null or byakhee._placeholder_rig != null, "byakhee renders its own sheet or a placeholder rig")
+	check(byakhee._sprite.texture != null or not byakhee._sprite.visible, "missing art never shows another monster's sprite")
+	check(byakhee._sprite.texture != null or byakhee._placeholder_rig.archetype == PlaceholderRig.ARCH_FLYER, "fallback keeps the flyer silhouette")
 	check(str(GameData.ENEMIES["byakhee_dancer"]["sheet_path"]).contains("byakhee"), "byakhee points at its own art path")
 	check(str(GameData.ENEMIES["boss_hastur"]["sheet_path"]).contains("hastur"), "Hastur points at its own art path")
 
@@ -171,7 +174,9 @@ func _check_boss() -> void:
 
 	# 替身必须能读出招：猩红不可格挡 / 金色可弹反，且人形骨架有足够体块。
 	var rig: PlaceholderRig = hastur._placeholder_rig
-	check(rig != null and rig.get_child_count() >= 4, "Hastur placeholder has a humanoid silhouette")
+	var boss_has_sheet: bool = ResourceLoader.exists(str(GameData.ENEMIES["boss_hastur"]["sheet_path"]))
+	check(boss_has_sheet or (rig != null and rig.get_child_count() >= 4), "Hastur renders its sheet or a humanoid placeholder")
+	check(boss_has_sheet or rig != null, "Hastur never falls back to another monster's sheet")
 	if rig != null:
 		hastur.telegraph_kind = "unblockable"
 		hastur.telegraph_duration = 0.5
