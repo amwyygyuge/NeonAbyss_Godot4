@@ -7,7 +7,7 @@
 - `[J]` 仅赛博高频太刀 `cyber_katana`，三段连斩，无蓄力；保留现行延迟命中与 1 秒共享金光反击截止时间。
 - `[I]` 仅 `pulse_rifle` / `neon_shotgun` / `rail_cannon`，新局全部可用，`1-3 / Q·E` 切枪；数值来自原 `GameData.PRIMARY_WEAPONS`。
 - 无近战选择、无副手配装、无 Mk 等级或分支、无第 2/4/6 波武器核心。已删除军械库与升阶界面。
-- 原遗物、羁绊、动作模组、局内黑市和第 1 章机关继续保留。
+- 原遗物、动作模组、局内黑市和第 1 章机关继续保留（流派羁绊层已于 2026-12 整体删除，见包 `03`）。
 - 旧存档中的扩展武器及副手配置安全忽略；战绩、章节与遗物记录保留。磁轨炮不再作为首通新增奖励。
 
 ## 古神遗物（独立标题页入口 `[G]`）
@@ -27,5 +27,5 @@
 
 - `scripts/data/relic_catalog.gd` 只维护四枚遗物；`scripts/ui/relic_modal.gd` 只选择或卸下遗物，不提供任何武器配置。
 - `SaveManager.equipped_relic` 保留；`equipped_melee` 仅兼容旧档并归一到太刀；不再保存副手配置。
-- `tests/m2_suite.tscn` 验证原太刀伤害/三枪/旧档迁移/无武器核心、四遗物及完整 CH1 流程；`tests/m1_suite.tscn` 验证局内黑市与羁绊。
-- 最新验证与截图见 `validation_weapon_rollback/README.md`；`validation_m2/` 是取消之前的历史记录。
+- `tests/m2_suite.tscn` 验证原太刀伤害/三枪/旧档迁移/无武器核心、四遗物及完整 CH1 流程；`tests/m1_suite.tscn` 验证局内黑市、底盘与动作模组。
+- 未保留截图与验证目录（已在 `c416fb4` 清理）；回归以 `tests/m1_suite.tscn`、`tests/m2_suite.tscn`、`tests/combat_feel_suite.tscn` 三套无头套件为准。

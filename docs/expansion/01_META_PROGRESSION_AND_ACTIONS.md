@@ -52,14 +52,13 @@ var endless_best_wave: int = 0            # reserved for M5 endless leaderboard
 - 每次货架随机上架 **6 件不重复商品**（2 件动作战术模组 + 2 件底盘强化插件 + 2 件战地即时补给；若某类买空则由其余未满级类补位），且每轮随机挑选 **1 件商品享受 7.5 折「黑市特惠 -25%」**；
 - 支持 **`↻ 刷新货架 [R]`**：本波首次刷新 `25` 币，同波每多刷新 1 次 `+15` 币，换波重置刷新费。
 
-### 1. 5 项底盘强化插件（本局内可叠加至上限，购买立即生效）
+### 1. 4 项底盘强化插件（本局内可叠加至上限，购买立即生效）
 
 | ID | 名称 | 单局上限 | 阶梯价格（深渊币） | 每层效果 |
 | :--- | :--- | :---: | :--- | :--- |
 | `max_hp` | 纳米骨骼强化 | 5 层 | `35 / 50 / 70 / 95 / 125` | 最大生命值 `+12 HP` 并立即回复 `+12 HP` |
 | `max_guard` | 神经弧盾电容 | 4 层 | `40 / 60 / 85 / 110` | 护盾上限 `+15` 且回复速率 `+8%`（并补 `+15` 当前护盾） |
 | `max_ammo` | 压弹矩阵弹匣 | 4 层 | `40 / 60 / 85 / 110` | 副手弹药上限 `+15` 且太刀命中回弹 `+1.5`（并补 `+15` 当前弹药） |
-| `reroll_charges` | 黑市芯片刷新权 | 3 层 | `35 / 55 / 80` | 立即获得 `+1` 次升级选卡 `[R]` 重骰机会（含每章重置保底） |
 | `revive_core` | 紧急备用义心 | 1 层 | `140` | 本局首次受到致命伤触发「神经重启」：无敌 `1.4s`、震飞周围敌人并回复 `40% HP` |
 
 ### 2. 6 项基础动作战术模组（本局买断，复用现有 7 键，绝不新增按键）
@@ -73,14 +72,13 @@ var endless_best_wave: int = 0            # reserved for M5 endless leaderboard
 | `act_chain_exec` | **链式瞬闪三连斩** | `115` 币 | `[U]` 瞬闪斩杀完成后 `1.1s` 内，斩杀索敌半径扩大至 `540px`，连续按 `[U]` 最多可连续弹射处决 3 名破防/残血目标，第 3 链触发大范围金色震荡波 |
 | `act_san_preset` | **SAN 神经校准仪** | `90` 币 | 买断后本局在黑市商店底部解锁即时三档 SAN 校准开关：`60（均衡）` / `80（切换至精密义体）` / `25（切换至深渊狂化）`，随时按本局构筑一键转线 |
 
-### 3. 4 项战地即时补给（每次上架 2 件，单波限购，次波刷新）
+### 3. 3 项战地即时补给（每次上架 2 件，单波限购，次波刷新）
 
 | ID | 补给名称 | 价格（深渊币） | 即时效果 |
 | :--- | :--- | :---: | :--- |
 | `supply_medkit` | **纳米急救凝胶** | `35` 币 | 立即回复 `+35 HP` |
 | `supply_san_cyber` | **神经稳定剂** | `30` 币 | 立即 `SAN +22`（快速冲向精密义体） |
 | `supply_san_abyss` | **古神低语安瓿** | `30` 币 | 立即 `SAN -22` 并充能 `+30%` 超载槽（快速冲向深渊狂化） |
-| `supply_reroll_ticket` | **黑市单次重骰券** | `25` 币 | 立即 `+1` 次本局选卡 `[R]` 重骰次数 |
 
 ---
 
@@ -92,7 +90,7 @@ var endless_best_wave: int = 0            # reserved for M5 endless leaderboard
    - 顶部：标题 `BLACK MARKET // 局内黑市义体商栈` + 当前深渊币余额高亮 + **`↻ 刷新货架 [R] (¢费用)`** + 关闭 `[ESC]` 按钮；
    - 主体：双栏/网格卡片展示当期 6 件商品，清晰标示分类标签（动作模组 / 底盘强化 / 战地补给）、当前层数、特惠 `-25%` 霓虹金角标、效果说明与购买按钮（已售罄亮青框 / 可买高亮金框 / 余额不足暗灰框）；
    - 底部：若本局已购入 `act_san_preset`，显示即时三档 SAN 校准胶囊按钮（`60 均衡` / `80 精密` / `25 狂化`）；
-   - 购买反馈：播放 `level_up` 音效 + 卡片闪光 + 即时扣币并应用到 `PlayerActor` / `main.reroll_charges`。
+   - 购买反馈：播放 `level_up` 音效 + 卡片闪光 + 即时扣币并应用到 `PlayerActor`。
 
 ---
 
@@ -105,19 +103,19 @@ var endless_best_wave: int = 0            # reserved for M5 endless leaderboard
 - **修改**：
   - `scripts/autoload/save_manager.gd`（收敛为纯横向解锁 + 战绩存档，保留旧档兼容读取）
   - `scripts/autoload/game_data.gd`（定义 `CHASSIS_UPGRADES`、`ACTION_UNLOCKS`、`SHOP_SUPPLIES` 的局内售价与配置）
-  - `scripts/entities/player.gd`（改为本局动态购入底盘与动作模组，新局全部重置，保留 5 底盘 + 6 动作完整战斗机制）
+  - `scripts/entities/player.gd`（改为本局动态购入底盘与动作模组，新局全部重置，保留 4 底盘 + 6 动作完整战斗机制）
   - `scripts/weapons/weapon_mount_3d.gd`（保持金光反击大剑气、闪避突刺斩与枪刀瞬切冷却清零）
   - `scripts/core/arena.gd`（管理 `abyss_credits` 产出、波次间生成独立 `black_market_shop` 交互体、触发商店打开信号）
-  - `scripts/core/main.gd`（管理商店弹窗打开/暂停状态、`reroll_charges` 增购、移除局外改造台逻辑）
+  - `scripts/core/main.gd`（管理商店弹窗打开/暂停状态、移除局外改造台逻辑）
   - `scripts/ui/hud.gd`（顶部栏展示 `¢ 深渊币`、移除标题/结算改造台入口、结算页展示本局深渊币产出与战绩）
 
 ---
 
 ## 六、 Godot 无头验收标准
 
-1. 新开局 `arena.abyss_credits == 0`、`player.max_hp == 100.0`、`player.unlocked_run_actions` 为空、`main.reroll_charges == 1`；
+1. 新开局 `arena.abyss_credits == 0`、`player.max_hp == 100.0`、`player.unlocked_run_actions` 为空；
 2. 战斗击杀/弹反/处决/清波正确发放 `abyss_credits`；波次清场后场内同时存在常规路线终端与 `black_market_shop` 终端，交互商店**不消耗**路线终端；
-3. 在商店购买 `max_hp` Lv.2、`revive_core`、`act_double_dash`、`act_riposte_wave`、`supply_reroll_ticket` 与 `act_san_preset` 后当场生效：
+3. 在商店购买 `max_hp` Lv.2、`revive_core`、`act_double_dash`、`act_riposte_wave` 与 `act_san_preset` 后当场生效：
    - `player.max_hp == 124.0`；
    - 致命伤触发一次复活保留 `40% HP`，第二次致命伤死亡；
    - 连续冲刺触发二段并扣 14 护盾；弹反后斩击生成金色新月剑气；

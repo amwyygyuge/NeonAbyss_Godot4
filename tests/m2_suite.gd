@@ -23,6 +23,13 @@ func target(pos: Vector2, id: String = "cyber_husk", health: float = 10000.0) ->
 	e.hp = health
 	return e
 
+func step_boss(boss: EnemyActor, seconds: float, player_pos: Vector2) -> void:
+	var remaining: float = seconds
+	while remaining > 0.0:
+		var slice: float = minf(0.02, remaining)
+		boss.step_enemy(slice, player_pos, 0.0, arena)
+		remaining -= slice
+
 func clean() -> void:
 	arena._clear_entities()
 	player.reset_for_run()
@@ -243,6 +250,63 @@ func _run() -> void:
 	boss.stagger = 0
 	arena.on_player_parry_melee(player.pos2d, boss, Vector2.LEFT)
 	check(boss.stagger == 135 and boss._shoot_timer >= 2, "tentacle parry135 + next barrage interrupt")
+
+	# Phase 2 「深渊核心激光扫射」: crimson unblockable sweep, phase-1 locked, pillar-occluded.
+	clean()
+	arena._boss_triggered = false
+	arena.force_spawn_boss()
+	boss = arena._boss_ref
+	player.reset_for_run()
+	boss.pos2d = Vector2(0.0, -760.0)
+	player.pos2d = Vector2(0.0, -160.0)
+	boss.reset_laser_state()
+	boss._boss_phase = 1
+	boss._laser_armed = true
+	boss._laser_cd = 0.0
+	boss.step_enemy(0.02, player.pos2d, 0.0, arena)
+	check(not boss.is_laser_active(), "phase1 never opens the abyss laser")
+	boss.reset_laser_state()
+	boss._boss_phase = 2
+	boss._laser_armed = true
+	boss._laser_cd = 0.0
+	boss.step_enemy(0.02, player.pos2d, 0.0, arena)
+	check(boss.is_laser_charging() and not boss.is_laser_lethal(), "phase2 crimson telegraph before the sweep")
+	var hp_laser: float = player.hp
+	step_boss(boss, boss.LASER_TELEGRAPH + 0.04, player.pos2d)
+	check(boss.is_laser_lethal(), "telegraph escalates into a lethal beam")
+	check(player.hp == hp_laser, "telegraph alone deals no damage")
+	var beam_ang: float = boss.laser_angle()
+	step_boss(boss, 0.2, player.pos2d)
+	check(absf(angle_difference(beam_ang, boss.laser_angle())) > 0.1, "beam sweeps across its arc")
+	player.invuln_timer = 0.0
+	player._parry_window_timer = 0.3
+	player.pos2d = boss.pos2d + Vector2.from_angle(boss.laser_angle()) * 320.0
+	hp_laser = player.hp
+	boss.step_enemy(0.02, player.pos2d, 0.0, arena)
+	check(player.hp < hp_laser, "crimson laser ignores the parry window (unblockable)")
+	player.reset_for_run()
+	player.pos2d = boss.pos2d + Vector2.from_angle(boss.laser_angle()) * 320.0
+	player._dash_timer = 0.2
+	hp_laser = player.hp
+	boss.step_enemy(0.02, player.pos2d, 0.0, arena)
+	check(player.hp == hp_laser, "phase dash crosses the beam safely")
+	player.reset_for_run()
+	boss.reset_laser_state()
+	boss._laser_armed = true
+	boss._laser_cd = 0.0
+	boss.pos2d = Vector2(440.0, -760.0)
+	player.pos2d = Vector2(440.0, 60.0)
+	boss.step_enemy(0.02, player.pos2d, 0.0, arena)
+	step_boss(boss, boss.LASER_TELEGRAPH + 0.04, player.pos2d)
+	check(boss.is_laser_lethal(), "pillar line fires the beam")
+	hp_laser = player.hp
+	boss.step_enemy(0.02, player.pos2d, 0.0, arena)
+	check(player.hp == hp_laser, "anchor pillar occludes the laser")
+	step_boss(boss, boss.LASER_SWEEP_TIME + 0.1, player.pos2d)
+	check(not boss.is_laser_active() and boss.laser_cooldown() > 0.0, "sweep ends and re-arms the cooldown")
+	boss.tentacle_cooldown = 0.0
+	arena.on_player_parry_melee(player.pos2d, boss, Vector2.LEFT)
+	check(boss.tentacle_cooldown > 0.0, "parrying the tentacle re-arms its sweep cooldown")
 
 	# Entire six normal waves + boss via real director/spawn/death/terminal APIs.
 	SaveManager.equipped_melee = "cyber_katana"

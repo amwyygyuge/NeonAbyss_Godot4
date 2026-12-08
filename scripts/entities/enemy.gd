@@ -424,6 +424,13 @@ func is_attacking_parryable() -> bool:
 	return (lunge_timer > 0.0 and not lunge_hit_done and lunge_parryable) or (telegraph_timer > 0.0 and telegraph_kind == "parryable" and telegraph_timer <= 0.15)
 
 
+## Posture-only reward: a perfect parry never deals lethal damage, but it must visibly
+## disrupt the attacker's own pattern. Subclasses extend this for signature moves.
+func on_player_parried() -> void:
+	if is_boss:
+		_shoot_timer = maxf(_shoot_timer, 2.0)
+
+
 func add_stagger(amount: float) -> bool:
 	if amount <= 0.0 or hp <= 0.0 or staggered_timer > 0.0:
 		return false
