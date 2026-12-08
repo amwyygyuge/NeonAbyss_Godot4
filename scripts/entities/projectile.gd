@@ -27,6 +27,10 @@ var grazed: bool = false
 var parryable: bool = true
 var is_reflected: bool = false
 var launches_bomber: bool = false
+var explosion_radius: float = 0.0
+var arc_bounce: int = 0
+var ignores_armor: bool = false
+var speed_scale: float = 1.0
 var hit_ids: Dictionary = {}
 var style: String = "pulse"
 
@@ -87,6 +91,10 @@ func setup(
 	grazed = false
 	parryable = not p_is_player
 	is_reflected = false
+	explosion_radius = 0.0
+	arc_bounce = 0
+	ignores_armor = false
+	speed_scale = 1.0
 	hit_ids.clear()
 	_time = randf() * TAU
 
@@ -170,6 +178,16 @@ func _build_visual() -> void:
 			use_cross = true
 			glow_alpha = 0.22
 			glow_rad_mult = 5.2
+		"crescent":
+			shape_mode = 3.0
+			em_str = 2.5
+			glow_col = GameData.COLOR_GOLD
+			core_col = Color(1.0, 0.99, 0.85)
+			acc_col = GameData.COLOR_GOLD
+			w_scale = radius * S * 6.4
+			h_scale = radius * S * 8.4
+			use_cross = false
+			glow_rad_mult = 6.2
 		"reaper_crescent":
 			shape_mode = 3.0
 			em_str = 1.78
@@ -288,7 +306,7 @@ func step(delta: float, homing_target: Node3D = null, room_half_size: Vector2 = 
 		var new_dir: Vector2 = velocity.normalized().lerp(desired, clampf(homing_strength * delta, 0.0, 1.0)).normalized()
 		velocity = new_dir * speed
 
-	pos2d += velocity * delta
+	pos2d += velocity * speed_scale * delta
 	lifetime -= delta
 	_sync_transform()
 

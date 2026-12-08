@@ -1,0 +1,576 @@
+class_name Ch1CthulhuMechanics
+extends Node3D
+
+## Chapter 1 (CTHULHU-OS) Dedicated Battlefield Mechanics (Package 04):
+## 1. Abyssal Dream Tide (Wave 3+, every 16s from central pit, blocked by pillars, dashable for bullet-time)
+## 2. Kickable Abyssal Canisters (2 per wave, launched at 760px/s by heavy/shotgun/rail, 155px 85 dmg + 75 stagger)
+## 3. Star-Spawn Egg Sacs (30 HP, 4.2s hatch timer -> 2 spawn_larva unless destroyed for +15 ammo/+15 XP)
+## 4. Boss Phase 2 R'lyeh Gaze / Slumbering Eye (420 HP weakpoint, -7 SAN/s when facing Boss, shatter -> -10% HP & 4.5s stagger)
+
+const S: float = Arena3DStage.WORLD_SCALE
+
+var tide_cooldown: float = 14.8
+var tide_telegraph_timer: float = 0.0
+var tide_rings: Array[Dictionary] = []
+
+var canisters: Array[Dictionary] = []
+var egg_sacs: Array[Dictionary] = []
+
+var eye_active: bool = false
+var eye_hp: float = 0.0
+var eye_max_hp: float = 420.0
+var eye_timer: float = 0.0
+var eye_reopen_timer: float = 0.0
+var eye_pos2d: Vector2 = Vector2.ZERO
+var _eye_boss_ref: WeakRef = null
+var _eye_mesh: MeshInstance3D = null
+var _eye_ring: MeshInstance3D = null
+var _san_drain_accum: float = 0.0
+var _time: float = 0.0
+
+
+func reset() -> void:
+	tide_cooldown = 14.8
+	tide_telegraph_timer = 0.0
+	for r in tide_rings:
+		if is_instance_valid(r.get("mesh")):
+			r["mesh"].queue_free()
+	tide_rings.clear()
+	for c in canisters:
+		if is_instance_valid(c.get("node")):
+			c["node"].queue_free()
+	canisters.clear()
+	for s in egg_sacs:
+		if is_instance_valid(s.get("node")):
+			s["node"].queue_free()
+	egg_sacs.clear()
+	_clear_eye_visual()
+	eye_active = false
+	eye_hp = 0.0
+	eye_timer = 0.0
+	eye_reopen_timer = 0.0
+	_eye_boss_ref = null
+	_san_drain_accum = 0.0
+
+
+func on_wave_start(wave_num: int, arena: CombatArena) -> void:
+	# Refresh 2 kickable canisters at the start of every wave (keep total capped at 2)
+	for c in canisters:
+		if is_instance_valid(c.get("node")):
+			c["node"].queue_free()
+	canisters.clear()
+	var spots: Array[Vector2] = [
+		Vector2(-320.0 + randf_range(-40.0, 40.0), 150.0 + randf_range(-40.0, 40.0)),
+		Vector2(320.0 + randf_range(-40.0, 40.0), -150.0 + randf_range(-40.0, 40.0)),
+	]
+	for sp in spots:
+		var safe_p: Vector2 = arena.stage.resolve_obstacle_push(sp, 28.0) if arena.stage != null else sp
+		spawn_canister(safe_p)
+	if wave_num == 3:
+		tide_cooldown = 14.8
+
+
+func spawn_canister(pos: Vector2) -> Dictionary:
+	var root := Node3D.new()
+	root.position = Arena3DStage.to_world(pos, 0.0)
+	var body := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.22
+	cyl.bottom_radius = 0.24
+	cyl.height = 0.68
+	body.mesh = cyl
+	body.position = Vector3(0.0, 0.34, 0.0)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.65, 0.26, 0.08, 1.0)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.52, 0.14, 1.0)
+	mat.emission_energy_multiplier = 0.3
+	mat.metallic = 0.6
+	mat.roughness = 0.3
+	body.material_override = mat
+	root.add_child(body)
+
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.30
+	tm.outer_radius = 0.38
+	ring.mesh = tm
+	ring.scale = Vector3(1.0, 0.14, 1.0)
+	ring.position = Vector3(0.0, 0.05, 0.0)
+	var rmat := StandardMaterial3D.new()
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rmat.albedo_color = Color(0.0, 0.96, 1.0, 0.88) * 2.2
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	ring.material_override = rmat
+	root.add_child(ring)
+	add_child(root)
+
+	var entry: Dictionary = {
+		"pos2d": pos,
+		"radius": 22.0,
+		"launched": false,
+		"vel": Vector2.ZERO,
+		"launch_timer": 0.0,
+		"node": root,
+		"body": body,
+	}
+	canisters.append(entry)
+	return entry
+
+
+func spawn_egg_sac(pos: Vector2) -> Dictionary:
+	var root := Node3D.new()
+	root.position = Arena3DStage.to_world(pos, 0.0)
+	var orb := MeshInstance3D.new()
+	var sp := SphereMesh.new()
+	sp.radius = 0.32
+	sp.height = 0.56
+	orb.mesh = sp
+	orb.position = Vector3(0.0, 0.28, 0.0)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.12, 0.52, 0.2, 1.0)
+	mat.emission_enabled = true
+	mat.emission = GameData.COLOR_ABYSS_GREEN
+	mat.emission_energy_multiplier = 0.3
+	mat.roughness = 0.35
+	orb.material_override = mat
+	root.add_child(orb)
+	add_child(root)
+
+	var sac: Dictionary = {
+		"pos2d": pos,
+		"radius": 22.0,
+		"hp": 30.0,
+		"max_hp": 30.0,
+		"timer": 4.2,
+		"node": root,
+		"orb": orb,
+	}
+	egg_sacs.append(sac)
+	return sac
+
+
+func on_boss_phase_2(boss: EnemyActor, arena: CombatArena) -> void:
+	_eye_boss_ref = weakref(boss)
+	_open_slumbering_eye(boss, arena)
+
+
+func _open_slumbering_eye(boss: EnemyActor, arena: CombatArena) -> void:
+	if not is_instance_valid(boss) or boss.hp <= 0.0:
+		return
+	eye_active = true
+	eye_max_hp = 420.0
+	eye_hp = eye_max_hp
+	eye_timer = 12.0
+	eye_reopen_timer = 26.0
+	eye_pos2d = boss.pos2d + Vector2(0.0, -44.0)
+	_build_eye_visual()
+	if arena != null:
+		arena.banner_requested.emit("👁 拉莱耶凝视开启：背身规避精神侵蚀 · 击破「沉眠之眼」重创 BOSS！", GameData.COLOR_ABYSS_GREEN)
+		if arena.vfx != null:
+			arena.vfx.spawn_ring(eye_pos2d, 14.0, 140.0, GameData.COLOR_ABYSS_GREEN, 0.38, 4.5)
+
+
+func _build_eye_visual() -> void:
+	_clear_eye_visual()
+	_eye_mesh = MeshInstance3D.new()
+	var sp := SphereMesh.new()
+	sp.radius = 0.46
+	sp.height = 0.92
+	_eye_mesh.mesh = sp
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.3, 0.7, 0.12, 1.0)
+	mat.emission_enabled = true
+	mat.emission = Color(0.55, 1.0, 0.18, 1.0)
+	mat.emission_energy_multiplier = 0.3
+	_eye_mesh.material_override = mat
+	_eye_mesh.position = Arena3DStage.to_world(eye_pos2d, 3.2)
+	add_child(_eye_mesh)
+	var pupil := MeshInstance3D.new()
+	var pupil_shape := SphereMesh.new()
+	pupil_shape.radius = 0.19
+	pupil_shape.height = 0.65
+	pupil.mesh = pupil_shape
+	pupil.position = Vector3(0.0, 0.05, 0.34)
+	var pupil_mat := StandardMaterial3D.new()
+	pupil_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pupil_mat.albedo_color = Color(0.02, 0.01, 0.04)
+	pupil.material_override = pupil_mat
+	_eye_mesh.add_child(pupil)
+
+	_eye_ring = MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.62
+	tm.outer_radius = 0.72
+	_eye_ring.mesh = tm
+	var rmat := StandardMaterial3D.new()
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rmat.albedo_color = Color(0.55, 0.08, 0.65, 0.7)
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_eye_ring.material_override = rmat
+	_eye_ring.position = Arena3DStage.to_world(eye_pos2d, 3.2)
+	add_child(_eye_ring)
+
+
+func _clear_eye_visual() -> void:
+	if is_instance_valid(_eye_mesh):
+		_eye_mesh.queue_free()
+	_eye_mesh = null
+	if is_instance_valid(_eye_ring):
+		_eye_ring.queue_free()
+	_eye_ring = null
+
+
+func trigger_dream_tide(arena: CombatArena) -> Dictionary:
+	var ring_mesh := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.94
+	tm.outer_radius = 1.0
+	tm.rings = 48
+	tm.ring_segments = 6
+	ring_mesh.mesh = tm
+	ring_mesh.position = Vector3(0.0, 0.12, 0.0)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.12, 0.75, 0.42, 0.70)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	ring_mesh.material_override = mat
+	ring_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ring_mesh)
+	var r_entry: Dictionary = {
+		"radius": 80.0,
+		"max_radius": 660.0,
+		"speed": 240.0,
+		"thickness": 24.0,
+		"hit_player": false,
+		"mesh": ring_mesh,
+	}
+	tide_rings.append(r_entry)
+	if arena != null and arena.vfx != null:
+		arena.vfx.spawn_ring(Vector2.ZERO, 60.0, 180.0, Color(0.32, 0.98, 0.66, 1.0), 0.35, 4.0)
+	AudioSfx.play("boss_alarm", 0.05, -4.0)
+	return r_entry
+
+
+func check_tide_dodge_threat(p_pos: Vector2) -> bool:
+	var p_dist: float = p_pos.length()
+	for r in tide_rings:
+		if absf(p_dist - float(r.radius)) <= 56.0:
+			return true
+	return false
+
+
+func step(delta: float, arena: CombatArena) -> void:
+	_time += delta
+	var in_combat: bool = arena.director.state in [RunDirector.StageState.COMBAT, RunDirector.StageState.BOSS_FIGHT]
+
+	# 1. Dream Tide cadence (Wave 3+)
+	if in_combat and arena.director.wave_number >= 3:
+		if tide_telegraph_timer > 0.0:
+			tide_telegraph_timer -= delta
+			if tide_telegraph_timer <= 0.0:
+				trigger_dream_tide(arena)
+				tide_cooldown = 14.8
+		else:
+			tide_cooldown -= delta
+			if tide_cooldown <= 0.0:
+				tide_telegraph_timer = 1.2
+				if arena.vfx != null:
+					arena.vfx.spawn_ring(Vector2.ZERO, 20.0, 140.0, GameData.COLOR_ABYSS_PURPLE, 1.15, 5.0)
+					arena.vfx.spawn_text(Vector2(0.0, -40.0), "🌊 深海梦境潮汐涌动! ([K]穿环 / 掩体规避)", Color(0.36, 1.0, 0.72), true)
+
+	for i in range(tide_rings.size() - 1, -1, -1):
+		var r: Dictionary = tide_rings[i]
+		r.radius = float(r.radius) + float(r.speed) * delta
+		if is_instance_valid(r.get("mesh")):
+			var ring_shape: TorusMesh = r["mesh"].mesh as TorusMesh
+			ring_shape.inner_radius = maxf(0.01, (float(r.radius) - 12.0) * S)
+			ring_shape.outer_radius = (float(r.radius) + 12.0) * S
+			r["mesh"].scale = Vector3(1.0, 0.16, 1.0)
+		if not bool(r.hit_player) and arena.player != null and not arena.player.is_dead():
+			var p_pos: Vector2 = arena.player.pos2d
+			var p_dist: float = p_pos.length()
+			if absf(p_dist - float(r.radius)) <= float(r.thickness) * 0.5 + arena.player.radius:
+				var shielded: bool = arena.stage != null and bool(arena.stage.raycast_walls(Vector2.ZERO, p_pos, 8.0).get("hit", false))
+				if not shielded:
+					if arena.player.is_dashing():
+						r.hit_player = true
+					else:
+						r.hit_player = true
+						var push_d: Vector2 = p_pos.normalized() if p_dist > 1.0 else Vector2.DOWN
+						var prior_san: float = arena.player.san
+						if arena.player.take_damage(16.0, arena, false, null, push_d):
+							arena.player.modify_san(prior_san - 8.0 - arena.player.san)
+						arena.player.pos2d += push_d * 28.0
+						if arena.vfx != null:
+							arena.vfx.spawn_text(p_pos + Vector2(0, -32), "梦境潮汐 -8 SAN!", Color(0.36, 1.0, 0.72), true)
+		if float(r.radius) >= float(r.max_radius):
+			if is_instance_valid(r.get("mesh")):
+				r["mesh"].queue_free()
+			tide_rings.remove_at(i)
+
+	# 2. Launched Canisters
+	for i in range(canisters.size() - 1, -1, -1):
+		var c: Dictionary = canisters[i]
+		if not bool(c.launched):
+			if is_instance_valid(c.get("node")):
+				c["node"].rotation.y += delta * 1.4
+			continue
+		c.launch_timer = float(c.launch_timer) - delta
+		c.pos2d = (c.pos2d as Vector2) + (c.vel as Vector2) * delta
+		if is_instance_valid(c.get("node")):
+			c["node"].position = Arena3DStage.to_world(c.pos2d, 0.0)
+			c["node"].rotation.y += delta * 16.0
+		var hit_something: bool = float(c.launch_timer) <= 0.0
+		var cur_half: Vector2 = arena.stage.current_half_size if arena.stage != null else GameData.ARENA_HALF_SIZE
+		if absf(c.pos2d.x) >= cur_half.x - 24.0 or absf(c.pos2d.y) >= cur_half.y - 24.0:
+			hit_something = true
+		elif arena.stage != null and arena.stage.point_in_wall(c.pos2d, 18.0):
+			hit_something = true
+		else:
+			for e in arena._enemies:
+				if is_instance_valid(e) and e.hp > 0.0 and e.pos2d.distance_to(c.pos2d) <= e.radius + 26.0:
+					hit_something = true
+					break
+		if hit_something:
+			_detonate_canister(i, arena)
+
+	# 3. Star-Spawn Egg Sacs
+	for i in range(egg_sacs.size() - 1, -1, -1):
+		var sac: Dictionary = egg_sacs[i]
+		sac.timer = float(sac.timer) - delta
+		if is_instance_valid(sac.get("orb")):
+			var pulse: float = 1.0 + 0.18 * sin(_time * (16.0 if float(sac.timer) < 1.5 else 8.0))
+			sac["orb"].scale = Vector3(pulse, pulse, pulse)
+		if float(sac.timer) <= 0.0:
+			var hatch_pos: Vector2 = sac.pos2d
+			if is_instance_valid(sac.get("node")):
+				sac["node"].queue_free()
+			egg_sacs.remove_at(i)
+			if arena.vfx != null:
+				arena.vfx.spawn_explosion(hatch_pos, 72.0, GameData.COLOR_ABYSS_GREEN, false, 6)
+				arena.vfx.spawn_text(hatch_pos + Vector2(0, -28), "卵囊孵化!", GameData.COLOR_ABYSS_GREEN, true)
+			for k in range(2):
+				var off := Vector2.from_angle(float(k) * PI + randf() * 0.6) * 28.0
+				arena._spawn_enemy("spawn_larva", hatch_pos + off, arena.director.get_wave_difficulty())
+
+	# 4. Boss Phase 2 Slumbering Eye
+	if _eye_boss_ref != null:
+		var boss: EnemyActor = _eye_boss_ref.get_ref() as EnemyActor
+		if boss == null or not is_instance_valid(boss) or boss.hp <= 0.0:
+			eye_active = false
+			_clear_eye_visual()
+			_eye_boss_ref = null
+		elif eye_active:
+			eye_reopen_timer -= delta
+			eye_pos2d = boss.pos2d + Vector2(0.0, -44.0)
+			if is_instance_valid(_eye_mesh):
+				_eye_mesh.position = Arena3DStage.to_world(eye_pos2d, 3.2 + sin(_time * 4.5) * 0.12)
+				_eye_mesh.rotation.y = 0.0
+			if is_instance_valid(_eye_ring):
+				_eye_ring.position = _eye_mesh.position
+				_eye_ring.rotation.x = _time * 2.8
+				_eye_ring.rotation.z = _time * 1.9
+			eye_timer -= delta
+			# Gaze SAN drain if player faces toward Boss
+			if arena.player != null and not arena.player.is_dead():
+				var to_boss: Vector2 = (boss.pos2d - arena.player.pos2d).normalized()
+				if arena.player.aim_dir.normalized().dot(to_boss) > 0.35:
+					arena.player.modify_san(-7.0 * delta)
+					_san_drain_accum += delta
+					if _san_drain_accum >= 0.9:
+						_san_drain_accum = 0.0
+						arena.add_shake(1.8)
+						if arena.vfx != null:
+							arena.vfx.spawn_text(arena.player.pos2d + Vector2(0, -42), "👁 凝视侵蚀 -SAN", GameData.COLOR_ABYSS_GREEN, false)
+			if eye_timer <= 0.0:
+				eye_active = false
+				_clear_eye_visual()
+		else:
+			eye_reopen_timer -= delta
+			if eye_reopen_timer <= 0.0:
+				_open_slumbering_eye(boss, arena)
+
+
+func kick_canister(index: int, dir: Vector2, arena: CombatArena) -> bool:
+	if index < 0 or index >= canisters.size():
+		return false
+	var c: Dictionary = canisters[index]
+	if bool(c.launched):
+		return false
+	var launch_d: Vector2 = dir.normalized() if dir.length_squared() > 0.01 else Vector2.RIGHT
+	# Subtle aim-assist toward enemy pack within +/-24 deg cone
+	var best_d: float = 680.0
+	for e in arena._enemies:
+		if not is_instance_valid(e) or e.hp <= 0.0:
+			continue
+		var rel: Vector2 = e.pos2d - (c.pos2d as Vector2)
+		var dist: float = rel.length()
+		if dist > 16.0 and dist < best_d and launch_d.dot(rel / dist) >= 0.91:
+			best_d = dist
+			launch_d = rel / dist
+	c.launched = true
+	c.vel = launch_d * 760.0
+	c.launch_timer = 0.65
+	AudioSfx.play("shotgun", 0.08, -1.0)
+	if arena.vfx != null:
+		arena.vfx.spawn_ring(c.pos2d, 8.0, 56.0, GameData.COLOR_GOLD, 0.18, 3.0)
+		arena.vfx.spawn_text(c.pos2d + Vector2(0, -30), "💥 压载罐轰飞!", GameData.COLOR_GOLD, true)
+	return true
+
+
+func _detonate_canister(index: int, arena: CombatArena) -> void:
+	var c: Dictionary = canisters[index]
+	var pos: Vector2 = c.pos2d
+	if is_instance_valid(c.get("node")):
+		c["node"].queue_free()
+	canisters.remove_at(index)
+	AudioSfx.play("explosion", 0.05, 1.5)
+	arena.add_shake(12.0)
+	arena.add_zoom_punch(0.032)
+	if arena.vfx != null:
+		arena.vfx.spawn_explosion(pos, 155.0, Color(1.0, 0.52, 0.12, 1.0), true, 12)
+		arena.vfx.spawn_ring(pos, 14.0, 155.0, GameData.COLOR_GOLD, 0.32, 4.5)
+		arena.vfx.spawn_text(pos + Vector2(0, -34), "压载爆破! +75 失衡", GameData.COLOR_GOLD, true)
+	for j in range(arena._enemies.size() - 1, -1, -1):
+		var e: EnemyActor = arena._enemies[j]
+		if not is_instance_valid(e) or e.hp <= 0.0:
+			continue
+		if e.pos2d.distance_to(pos) <= 155.0 + e.radius:
+			var push_d: Vector2 = (e.pos2d - pos).normalized() if e.pos2d.distance_squared_to(pos) > 1.0 else Vector2.RIGHT
+			arena._apply_damage_to_enemy(e, 85.0, push_d, true, GameData.COLOR_GOLD, 75.0, 420.0, 0.35, true)
+
+
+func damage_egg_sac(index: int, dmg: float, arena: CombatArena) -> bool:
+	if index < 0 or index >= egg_sacs.size():
+		return false
+	var sac: Dictionary = egg_sacs[index]
+	sac.hp = float(sac.hp) - dmg
+	if float(sac.hp) <= 0.0:
+		var pos: Vector2 = sac.pos2d
+		if is_instance_valid(sac.get("node")):
+			sac["node"].queue_free()
+		egg_sacs.remove_at(index)
+		if arena.player != null:
+			arena.player.add_sidearm_ammo(15.0)
+			arena.player.add_xp(15)
+		AudioSfx.play("kill", 0.1, -1.0)
+		if arena.vfx != null:
+			arena.vfx.spawn_burst(pos, GameData.COLOR_ABYSS_GREEN, 12, 120.0, 320.0, 4.0)
+			arena.vfx.spawn_text(pos + Vector2(0, -26), "斩碎卵囊! +15弹药", GameData.COLOR_CYBER_CYAN, false)
+		return true
+	return false
+
+
+func damage_slumbering_eye(dmg: float, arena: CombatArena) -> bool:
+	if not eye_active or eye_hp <= 0.0:
+		return false
+	eye_hp -= dmg
+	if arena.vfx != null:
+		arena.vfx.spawn_impact_star(eye_pos2d, GameData.COLOR_GOLD, 1.1, 0.08, 1.55)
+		arena.vfx.spawn_text(eye_pos2d, "👁 -%d" % int(round(dmg)), GameData.COLOR_GOLD, false)
+	if eye_hp <= 0.0:
+		eye_active = false
+		_clear_eye_visual()
+		var boss: EnemyActor = _eye_boss_ref.get_ref() as EnemyActor if _eye_boss_ref != null else null
+		if boss != null and is_instance_valid(boss) and boss.hp > 0.0:
+			var chunk: float = boss.max_hp * 0.10
+			boss.hp = maxf(0.0, boss.hp - chunk)
+			arena.boss_hp_updated.emit(boss.hp, boss.max_hp, boss._boss_phase)
+			if boss.hp <= 0.0:
+				arena._on_enemy_killed(boss)
+			if is_instance_valid(boss) and boss.hp > 0.0:
+				boss.force_stagger(4.5)
+			AudioSfx.play("stagger_break", 0.04, 2.0)
+			arena.add_shake(18.0)
+			arena.add_zoom_punch(0.05)
+			arena.banner_requested.emit("★ 沉眠之眼击破！BOSS -10% 生命并倒地 4.5s ★", GameData.COLOR_GOLD)
+			if arena.vfx != null:
+				arena.vfx.spawn_explosion(boss.pos2d, 175.0, GameData.COLOR_GOLD, true, 14)
+		return true
+	return false
+
+
+func handle_melee_hit(origin: Vector2, dir: Vector2, radius: float, arc_rad: float, dmg: float, can_kick: bool, arena: CombatArena) -> int:
+	var hits: int = 0
+	var base_ang: float = dir.normalized().angle()
+	var half_arc: float = arc_rad * 0.5
+	if can_kick:
+		for i in range(canisters.size() - 1, -1, -1):
+			var c: Dictionary = canisters[i]
+			if bool(c.launched):
+				continue
+			var rel: Vector2 = (c.pos2d as Vector2) - origin
+			var d: float = rel.length()
+			if d <= radius + float(c.radius):
+				var ad: float = absf(wrapf(rel.angle() - base_ang, -PI, PI))
+				if ad <= half_arc + 0.25 or d <= 44.0:
+					kick_canister(i, dir, arena)
+					hits += 1
+	for i in range(egg_sacs.size() - 1, -1, -1):
+		var sac: Dictionary = egg_sacs[i]
+		var rel: Vector2 = (sac.pos2d as Vector2) - origin
+		var d: float = rel.length()
+		if d <= radius + float(sac.radius):
+			var ad: float = absf(wrapf(rel.angle() - base_ang, -PI, PI))
+			if ad <= half_arc + 0.25 or d <= 44.0:
+				damage_egg_sac(i, dmg, arena)
+				hits += 1
+	if eye_active:
+		var rel_e: Vector2 = eye_pos2d - origin
+		if rel_e.length() <= radius + 64.0 and absf(wrapf(rel_e.angle() - base_ang, -PI, PI)) <= half_arc + 0.25:
+			damage_slumbering_eye(dmg, arena)
+			hits += 1
+	return hits
+
+
+func handle_point_hit(pos: Vector2, hit_r: float, dmg: float, dir: Vector2, can_kick: bool, arena: CombatArena) -> bool:
+	if can_kick:
+		for i in range(canisters.size() - 1, -1, -1):
+			var c: Dictionary = canisters[i]
+			if not bool(c.launched) and (c.pos2d as Vector2).distance_to(pos) <= float(c.radius) + hit_r:
+				kick_canister(i, dir, arena)
+				return true
+	for i in range(egg_sacs.size() - 1, -1, -1):
+		var sac: Dictionary = egg_sacs[i]
+		if (sac.pos2d as Vector2).distance_to(pos) <= float(sac.radius) + hit_r:
+			damage_egg_sac(i, dmg, arena)
+			return true
+	if eye_active and eye_pos2d.distance_to(pos) <= 46.0 + hit_r:
+		damage_slumbering_eye(dmg, arena)
+		return true
+	return false
+
+
+func handle_beam_hit(origin: Vector2, dir: Vector2, length: float, width: float, dmg: float, can_kick: bool, arena: CombatArena) -> int:
+	var end: Vector2 = origin + dir.normalized() * length
+	var hits: int = 0
+	var pad: float = width * 0.5
+	if can_kick:
+		for i in range(canisters.size() - 1, -1, -1):
+			var c: Dictionary = canisters[i]
+			if bool(c.launched):
+				continue
+			var closest: Vector2 = Geometry2D.get_closest_point_to_segment(c.pos2d, origin, end)
+			if (c.pos2d as Vector2).distance_to(closest) <= float(c.radius) + pad:
+				kick_canister(i, dir, arena)
+				hits += 1
+	for i in range(egg_sacs.size() - 1, -1, -1):
+		var sac: Dictionary = egg_sacs[i]
+		var closest: Vector2 = Geometry2D.get_closest_point_to_segment(sac.pos2d, origin, end)
+		if (sac.pos2d as Vector2).distance_to(closest) <= float(sac.radius) + pad:
+			damage_egg_sac(i, dmg, arena)
+			hits += 1
+	if eye_active:
+		var closest_e: Vector2 = Geometry2D.get_closest_point_to_segment(eye_pos2d, origin, end)
+		if eye_pos2d.distance_to(closest_e) <= 48.0 + pad:
+			damage_slumbering_eye(dmg, arena)
+			hits += 1
+	return hits

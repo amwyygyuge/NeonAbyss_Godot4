@@ -1,0 +1,332 @@
+extends Node
+
+## Original-weapons rollback + CH1 permanent regression: isolated profile, real combat APIs, deterministic seed.
+var checks: int = 0
+var failures: Array[String] = []
+var game: Node
+var arena: CombatArena
+var player: PlayerActor
+const SAVE := "user://m2_regression_isolated.cfg"
+
+func _ready() -> void:
+	call_deferred("_run")
+
+func check(ok: bool, label: String) -> void:
+	checks += 1
+	if not ok:
+		failures.append(label)
+		print("FAIL: " + label)
+
+func target(pos: Vector2, id: String = "cyber_husk", health: float = 10000.0) -> EnemyActor:
+	var e: EnemyActor = arena._spawn_enemy(id, pos, 1.0)
+	e.max_hp = health
+	e.hp = health
+	return e
+
+func clean() -> void:
+	arena._clear_entities()
+	player.reset_for_run()
+	player.pos2d = Vector2.ZERO
+	player.position = Vector3.ZERO
+	player.invuln_timer = 0.0
+	player.crit_chance = 0.0
+	arena._hitstop_timer = 0.0
+	arena._slowmo_timer = 0.0
+
+func _run() -> void:
+	seed(2204)
+	SaveManager.profile_path = SAVE
+	SaveManager.unlocked_weapons = {"cyber_katana": true, "pulse_rifle": true, "neon_shotgun": true, "rail_cannon": true}
+	SaveManager.equipped_melee = "cyber_katana"
+	SaveManager.equipped_relic = ""
+	SaveManager.stage_cleared.clear()
+	SaveManager.total_kills = 0
+	SaveManager.total_parries = 0
+	SaveManager.total_executions = 0
+	SaveManager.active_protocols.clear()
+	SaveManager.save_profile()
+	SaveManager.load_profile()
+	check(SaveManager.is_weapon_unlocked("rail_cannon"), "fresh profile rail available immediately")
+	check(not SaveManager.set_equipped_melee("yellow_twinblades"), "removed melee rejected")
+	check(not SaveManager.is_weapon_unlocked("cryo_beam"), "removed sidearm not available")
+	var legacy := ConfigFile.new()
+	legacy.set_value("stats", "best_score", 123)
+	legacy.set_value("meta", "equipped_melee", "chronos_lance")
+	legacy.set_value("meta", "equipped_sidearms", ["cryo_beam", "void_swarm"])
+	legacy.set_value("meta", "unlocked_weapons", {"chronos_lance": true, "void_swarm": true})
+	legacy.save(SAVE)
+	SaveManager.load_profile()
+	check(SaveManager.equipped_melee == "cyber_katana" and SaveManager.best_score == 123, "legacy equipment normalized without losing records")
+	check(SaveManager.unlocked_weapons.size() == 4 and not SaveManager.unlocked_weapons.has("void_swarm"), "legacy weapon unlocks trimmed to originals")
+	SaveManager.save_profile()
+	legacy.clear() # ConfigFile.load merges keys; inspect the new file, not the old fixture.
+	legacy.load(SAVE)
+	check(not legacy.has_section_key("meta", "equipped_sidearms"), "old loadout preferences no longer saved")
+	for rid in RelicCatalog.RELIC_ORDER:
+		SaveManager.unlock_relic(rid)
+	game = load("res://scenes/main.tscn").instantiate()
+	add_child(game)
+	arena = game.arena
+	player = arena.player
+	game.set_process(false)
+	arena.set_process(false)
+	game._start_run()
+	arena.set_process(false)
+	check(player.sidearm_loadout == GameData.SIDEARM_ORDER, "all three original guns equipped every run")
+	check(not arena.has_method("claim_overclock") and not player.has_method("upgrade_weapon_tier"), "weapon overclock APIs removed")
+	check(not FileAccess.file_exists("res://scripts/ui/armory_modal.gd") and not FileAccess.file_exists("res://scripts/ui/overclock_modal.gd"), "weapon configuration modals removed")
+	check(player.RIPOSTE_DURATION == 1.0, "current shared one-second riposte deadline preserved")
+	var e: EnemyActor
+	for sid_idx in range(3):
+		clean()
+		player.equip_primary_by_index(sid_idx, arena)
+		var sid: String = GameData.SIDEARM_ORDER[sid_idx]
+		check(player.active_primary_id == sid and game.hud._weapon_slot_buttons.has(sid), sid + " switches and appears in HUD")
+		e = target(Vector2(180, 0))
+		check(player.weapon_mount.trigger_sidearm_fire(Vector2.RIGHT, player, arena), sid + " original fire succeeds")
+		if sid == "rail_cannon":
+			check(e.hp < e.max_hp, "rail original beam hits")
+		else:
+			check(arena._projectiles.size() == (2 if sid == "pulse_rifle" else 6), sid + " original projectile count")
+	clean()
+	e = target(Vector2(60, 0))
+	check(player.active_melee_id == "cyber_katana" and player.get_melee_combo_max() == 3, "fixed original katana three-hit combo")
+	check(player.weapon_mount.trigger_katana_combo(1, false, false, false, Vector2.RIGHT, player, arena), "original katana starts swing")
+	check(e.hp == e.max_hp, "current delayed melee hit preserved")
+	player.weapon_mount.step_pending_melee(0.1)
+	check(is_equal_approx(e.max_hp - e.hp, 22.0), "katana original22 damage with no Mk multiplier")
+	check(is_equal_approx(player.weapon_mount.melee_cooldown, 0.28), "katana original cadence")
+	player.weapon_mount.melee_cooldown = 0
+	var pr: Projectile = arena.spawn_projectile(Vector2(55, 0), Vector2.LEFT, 1, 1, Color.RED, false, 4, 0, 3, false, 0)
+	player.weapon_mount.trigger_katana_combo(3, false, false, false, Vector2.RIGHT, player, arena)
+	player.weapon_mount.step_pending_melee(0.1)
+	check(pr not in arena._projectiles, "katana third hit still cuts bullets")
+	check(not player.weapon_mount.trigger_katana_combo(1, true, false, false, Vector2.RIGHT, player, arena), "charge slash remains disabled")
+
+	# Relics
+	clean()
+	player.active_relic_id = "relic_cthulhu_eye"
+	e = target(Vector2(80, 0))
+	player.on_parry_success()
+	check(is_equal_approx(e.stagger, 22) and e.hp == e.max_hp, "cthulhu relic nonlethal +22 water ring")
+	player.active_relic_id = "relic_pale_mask"
+	player.set_style_bonuses(GameData.get_style_rank(120))
+	check(player.is_pale_mask_active(), "pale mask S rank condition")
+	player.set_style_bonuses(GameData.get_style_rank(50))
+	check(not player.is_pale_mask_active(), "pale mask below S inactive")
+	player.active_relic_id = "relic_fertile_gland"
+	player.hp = player.max_hp
+	player.heal(50)
+	check(player.temp_shield == 25, "gland overflow shield cap25")
+	player.invuln_timer = 0
+	player.take_damage(10, arena, false)
+	check(player.hp == player.max_hp and player.temp_shield == 15, "shield absorbs damage first")
+	clean()
+	player.active_relic_id = "relic_chronos_shard"
+	arena.on_player_perfect_dodge(Vector2.ZERO, Vector2.RIGHT)
+	var bullet: Projectile = arena.spawn_projectile(Vector2(20, 0), Vector2.RIGHT, 100, 1, Color.RED, false, 4, 0, 4, false, 0)
+	arena._step_time_bubbles(0.1)
+	check(arena.time_bubbles.size() == 1 and bullet.speed_scale == 0.35, "chronos 3.5s bubble slows enemy bullets65%")
+	arena._step_time_bubbles(3.5)
+	check(arena.time_bubbles.is_empty() and bullet.speed_scale == 1.0, "bubble expires cleanly")
+
+	# Chapter mechanics: wave canisters and collisions
+	clean()
+	var m: Ch1CthulhuMechanics = arena.ch1_mechanics
+	m.on_wave_start(1, arena)
+	check(m.canisters.size() == 2, "two canisters each wave")
+	m.on_wave_start(2, arena)
+	check(m.canisters.size() == 2, "canister refresh capped2")
+	m.reset()
+	m.spawn_canister(Vector2(50, 0))
+	e = target(Vector2(145, 0))
+	check(m.handle_melee_hit(Vector2.ZERO, Vector2.RIGHT, 100, 2.0, 10, true, arena) == 1, "heavy kicks canister")
+	check(m.canisters[0].launched and is_equal_approx(m.canisters[0].vel.length(), 760), "canister 760px/s")
+	m.step(0.1, arena)
+	check(m.canisters.is_empty() and is_equal_approx(e.max_hp - e.hp, 85) and e.is_staggered(), "canister explosion85/posture75")
+	clean()
+	m.spawn_canister(Vector2(50, 0))
+	m.handle_point_hit(Vector2(50, 0), 6, 20, Vector2.RIGHT, true, arena)
+	check(m.canisters[0].launched, "shotgun projectile kicks canister")
+	clean()
+	m.spawn_canister(Vector2(50, 0))
+	arena.fire_rail_laser(Vector2.ZERO, Vector2.RIGHT, 600, 30, 100, false)
+	check(m.canisters[0].launched, "rail kicks canister")
+
+	# New AI + brood eggs, wave cannot clear before egg resolution
+	clean()
+	var deep: EnemyActor = target(Vector2(300, 0), "deep_one_raider")
+	deep.step_enemy(0.01, Vector2.ZERO, 0, arena)
+	check(deep._deep_one_stealthed, "deep one stealth>190")
+	deep.pos2d = Vector2(120, 0)
+	deep._melee_cd = 0
+	deep.step_enemy(0.01, Vector2.ZERO, 0, arena)
+	check(deep.telegraph_kind == "parryable" and deep._deep_one_combo_left == 1, "deep one two-hit gold lunge")
+	arena.on_player_parry_melee(Vector2.ZERO, deep, Vector2.RIGHT)
+	check(deep.is_staggered(), "deep one one parry full break")
+	clean()
+	var brood: EnemyActor = target(Vector2(150, 0), "star_spawn_brood")
+	arena._on_enemy_killed(brood)
+	check(m.egg_sacs.size() == 1 and m.egg_sacs[0].hp == 30, "brood death spawns30hp egg")
+	arena.director.state = RunDirector.StageState.COMBAT
+	arena.director.all_batches_spawned = true
+	arena._step_director(0)
+	check(arena.director.state == RunDirector.StageState.COMBAT, "egg blocks premature wave clear")
+	m.step(4.21, arena)
+	check(m.egg_sacs.is_empty() and arena._enemies.size() == 2, "4.2s egg hatches2 larvae")
+	for larva in arena._enemies:
+		check(larva.enemy_id == "spawn_larva", "hatch larva identity")
+	clean()
+	m.spawn_egg_sac(Vector2(50, 0))
+	player.sidearm_ammo = 0
+	m.damage_egg_sac(0, 30, arena)
+	m.step(4.3, arena)
+	check(arena._enemies.is_empty() and player.sidearm_ammo == 15 and player.xp == 15, "destroy egg +15ammo/XP no hatch")
+
+	# Tide: telegraph, threat, damage, dash, pillars
+	clean()
+	arena.director.state = RunDirector.StageState.COMBAT
+	arena.director.wave_number = 3
+	m.tide_cooldown = 0.01
+	m.step(0.02, arena)
+	check(m.tide_telegraph_timer > 0, "tide1.2s telegraph")
+	m.step(1.21, arena)
+	check(m.tide_rings.size() == 1, "telegraph emits tide ring")
+	m.reset()
+	m.trigger_dream_tide(arena)
+	player.pos2d = Vector2(100, 0)
+	check(arena.check_perfect_dodge_threat(player.pos2d), "tide perfect-dodge threat")
+	var san0: float = player.san
+	m.step(0.01, arena)
+	check(player.hp == 84 and is_equal_approx(player.san, san0 - 8), "tide damage16/SAN8")
+	m.reset()
+	player.reset_for_run()
+	player.pos2d = Vector2(100, 0)
+	player._dash_timer = 0.2
+	m.trigger_dream_tide(arena)
+	m.step(0.01, arena)
+	check(player.hp == 100, "dash crosses tide safely")
+
+	m.reset()
+	player.reset_for_run()
+	player.pos2d = Vector2(510, 348)
+	var shield_ring: Dictionary = m.trigger_dream_tide(arena)
+	shield_ring.radius = player.pos2d.length()
+	m.step(0.001, arena)
+	check(player.hp == 100, "anchor pillar shields real tide")
+
+	# Boss eye and tentacle
+	clean()
+	arena.force_spawn_boss()
+	var boss: EnemyActor = arena._boss_ref
+	check(boss is CthulhuBoss, "dedicated boss subclass")
+	arena._apply_damage_to_enemy(boss, boss.max_hp * 0.51, Vector2.RIGHT, false, Color.WHITE, 0)
+	check(m.eye_active and m.eye_hp == 420, "HP50 opens420HP eye")
+	player.aim_dir = (boss.pos2d - player.pos2d).normalized()
+	player.pos2d = Vector2(200, 0)
+	player.aim_dir = (boss.pos2d - player.pos2d).normalized()
+	san0 = player.san
+	m.step(0.5, arena)
+	check(is_equal_approx(san0 - player.san, 3.5), "facing boss drains7SAN/s")
+	player.aim_dir = -player.aim_dir
+	san0 = player.san
+	m.step(0.5, arena)
+	check(player.san == san0, "back-facing avoids gaze")
+	var hp0: float = boss.hp
+	m.damage_slumbering_eye(420, arena)
+	check(is_equal_approx(hp0 - boss.hp, boss.max_hp * 0.1) and boss.staggered_timer >= 4.5, "eye shatter exact10%/4.5stagger")
+	boss.staggered_timer = 0
+	boss.stagger = 0
+	arena.on_player_parry_melee(player.pos2d, boss, Vector2.LEFT)
+	check(boss.stagger == 135 and boss._shoot_timer >= 2, "tentacle parry135 + next barrage interrupt")
+
+	# Entire six normal waves + boss via real director/spawn/death/terminal APIs.
+	SaveManager.equipped_melee = "cyber_katana"
+	game._start_run()
+	arena.set_process(false)
+	for wave_no in range(1, 7):
+		check(arena.director.wave_number == wave_no, "full flow wave " + str(wave_no))
+		arena.director.state = RunDirector.StageState.COMBAT
+		var loops: int = 0
+		while arena.director.state == RunDirector.StageState.COMBAT and loops < 100:
+			arena._step_director(1.0)
+			for victim in arena._enemies.duplicate():
+				arena._apply_damage_to_enemy(victim, 100000, Vector2.RIGHT, false, Color.WHITE, 0)
+			while not m.egg_sacs.is_empty():
+				m.damage_egg_sac(0, 30, arena)
+			loops += 1
+		check(arena.director.state == RunDirector.StageState.TERMINAL_CHOICE, "full flow clear " + str(wave_no))
+		var shop_found: bool = false
+		for it in arena._interactables:
+			check(it.kind != "weapon_overclock_core", "no weapon core wave " + str(wave_no))
+			shop_found = shop_found or it.kind == "black_market_shop"
+		check(shop_found, "black market retained wave " + str(wave_no))
+		arena.advance_after_terminal_reward()
+	check(arena.director.state == RunDirector.StageState.BOSS_FIGHT and arena.director.wave_number == 7, "6 normal plus boss wave7")
+	boss = arena._boss_ref
+	arena._apply_damage_to_enemy(boss, 100000, Vector2.RIGHT, false, Color.WHITE, 0)
+	check(game.state == game.GameState.GAME_OVER, "boss defeat actual result screen")
+	check(SaveManager.is_stage_unlocked("stage_ch2_hastur") and SaveManager.is_relic_unlocked("relic_cthulhu_eye") and SaveManager.is_weapon_unlocked("rail_cannon"), "CH1 clear horizontal rewards")
+	player.reset_for_run()
+	check(player.sidearm_loadout == GameData.SIDEARM_ORDER and player.temp_shield == 0, "new run keeps originals and resets relic shield")
+
+	# Live combat simulation through actual player/enemy/projectile frame loop.
+	game._start_run()
+	arena.set_process(false)
+	player.god_mode = true
+	Input.action_press("attack")
+	Input.action_press("sidearm")
+	for tick in range(240):
+		arena._process(1.0 / 60.0)
+	Input.action_release("attack")
+	Input.action_release("sidearm")
+	check(arena.elapsed > 0.0 and not player.is_dead(), "live combat 240 frames attack/fire smoke")
+	player.god_mode = false
+
+	# Rendered UI and chapter views; screenshots are never used as combat proof.
+	get_tree().paused = false
+	game.hud.show_title()
+	await capture("title")
+	game.hud.relic_modal.open()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(game.hud.relic_modal.content.get_combined_minimum_size().y <= 660, "relic-only UI viewport height")
+	await capture("relics")
+	game.hud.relic_modal.close()
+	game.hud.show_gameplay()
+	clean()
+	arena.active = true
+	arena.vfx.clear_all()
+	arena.stage.reset_camera(Vector2.ZERO)
+	arena.director.state = RunDirector.StageState.BOSS_FIGHT
+	arena._boss_triggered = false
+	arena.force_spawn_boss()
+	boss = arena._boss_ref
+	boss.hp = boss.max_hp * 0.49
+	m.on_boss_phase_2(boss, arena)
+	m.on_wave_start(7, arena)
+	m.spawn_egg_sac(Vector2(180, 80))
+	target(Vector2(-130, 60), "deep_one_raider")
+	target(Vector2(170, -80), "star_spawn_brood")
+	m.trigger_dream_tide(arena)
+	m.step(1.5, arena)
+	for actor in arena._enemies:
+		actor._clamp_and_sync_visuals(0.016, Vector2.RIGHT, arena)
+	game.hud.update_wave("CH1 // 深海协议 · Boss 机制展示", 0, 0, 0)
+	game.hud.update_chain(0, 0)
+	game.hud.update_boss_bar(boss.hp, boss.max_hp, 2)
+	await capture("chapter1")
+	game.queue_free()
+	await get_tree().process_frame
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE + ".tmp"))
+	print("WEAPON ROLLBACK / CH1 REGRESSION: %d checks / %d failures" % [checks, failures.size()])
+	get_tree().quit(0 if failures.is_empty() else 1)
+
+func capture(label: String) -> void:
+	if DisplayServer.get_name() == "headless" or "--capture-m2" not in OS.get_cmdline_user_args():
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("res://docs/expansion/validation_weapon_rollback/" + label + ".png")

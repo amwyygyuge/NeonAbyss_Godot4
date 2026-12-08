@@ -321,6 +321,11 @@ func show_build_inspector(summary: Dictionary) -> void:
 	)
 	for c in _build_list_box.get_children():
 		c.queue_free()
+	var build_header := Label.new()
+	build_header.text = BuildSummaryFormatter.format_summary(summary).split("已选芯片与层数")[0]
+	build_header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_style_lbl(build_header, 12, GameData.COLOR_GOLD)
+	_build_list_box.add_child(build_header)
 	var stacks: Dictionary = summary.get("upgrade_stacks", {})
 	if stacks.is_empty():
 		var empty_l := Label.new()

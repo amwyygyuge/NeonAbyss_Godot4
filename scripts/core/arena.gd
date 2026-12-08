@@ -18,6 +18,8 @@ signal style_updated(rank_id: String, rank_title: String, rank_color: Color, ran
 signal radar_updated(player_pos: Vector2, player_angle: float, enemy_points: Array, hostiles_count: int)
 signal radar_layout_updated(half_size: Vector2, solid_walls: Array[Rect2], interactable_points: Array)
 signal room_reward_triggered(reward_type: String, pool_mode: String)
+signal shop_requested()
+signal credits_updated(credits: int)
 signal interact_prompt_changed(is_visible: bool, title: String, subtitle: String, color: Color)
 signal room_transition_updated(alpha: float)
 
@@ -25,6 +27,9 @@ var stage: Arena3DStage = null
 var vfx: Vfx3DLayer = null
 var player: PlayerActor = null
 var director: RunDirector = RunDirector.new()
+var shop_mgr: InRunShopManager = InRunShopManager.new()
+var ch1_mechanics: Ch1CthulhuMechanics = null
+var time_bubbles: Array[Dictionary] = []
 
 var _enemies: Array[EnemyActor] = []
 var _projectiles: Array[Projectile] = []
@@ -58,6 +63,12 @@ var _gimmick_timer: float = 5.5
 var _boss_add_timer: float = 11.0
 var _last_prompt_key: String = ""
 var selected_stage_id: String = RoomLibrary.DEFAULT_STAGE_ID
+var waves_cleared: int = 0
+var elite_waves_cleared: int = 0
+var survived_seconds: float = 0.0
+var dimension_marks: DimensionMarkQueue = DimensionMarkQueue.new()
+var _reaper_window: float = 0.0
+var _reaper_consumed: bool = false
 
 # Synapse Style Rank state
 var _style_pts: float = 0.0
@@ -78,9 +89,25 @@ func _ready() -> void:
 	vfx.camera_ref = stage.camera
 	add_child(vfx)
 
+	ch1_mechanics = Ch1CthulhuMechanics.new()
+	add_child(ch1_mechanics)
 	player = PlayerActor.new()
 	_entity_root.add_child(player)
+	shop_mgr.credits_changed.connect(_on_credits_changed)
 	player.san_route_changed.connect(_on_player_san_route_changed)
+	player.clean_parry.connect(func() -> void:
+		if player.has_relic("relic_cthulhu_eye"):
+			_emit_relic_water_ring(player.pos2d)
+		if player.synergy_mgr.is_awakened("syn_parry"):
+			_emit_parry_shock_ring(player.pos2d)
+	)
+	player.synergy_awakened.connect(func(sid: String) -> void:
+		var def: Dictionary = GameData.SYNERGY_DEFS[sid]
+		banner_requested.emit("★ 流派觉醒：%s ★" % def.name, def.color)
+		vfx.spawn_ring(player.pos2d, 12.0, 420.0, def.color, 0.5, 5.0)
+		impact_flash_requested.emit(0.75)
+		AudioSfx.play("level_up", 0.04)
+	)
 
 
 func preview_stage(stage_id: String) -> void:
@@ -96,12 +123,19 @@ func start_new_run(stage_id: String = "") -> void:
 	_clear_entities()
 	vfx.clear_all()
 	player.reset_for_run()
+	shop_mgr.reset_for_run()
+	time_bubbles.clear()
 	elapsed = 0.0
 	kills = 0
 	score = 0
 	grazes = 0
 	parries = 0
 	executions = 0
+	waves_cleared = 0
+	elite_waves_cleared = 0
+	survived_seconds = 0.0
+	_reaper_window = 0.0
+	_reaper_consumed = false
 	_boss_ref = null
 	_boss_triggered = false
 	_shake_strength = 0.0
@@ -138,6 +172,7 @@ func start_new_run(stage_id: String = "") -> void:
 	player.set_room_spawn(safe_spawn)
 	stage.reset_camera(safe_spawn)
 	stage.nav.update_flow_to(safe_spawn, true)
+	ch1_mechanics.on_wave_start(1, self)
 
 	var theme: Dictionary = RoomLibrary.get_theme(st_data.theme_id)
 	var col: Color = theme.get("neon_primary", GameData.COLOR_CYBER_CYAN)
@@ -152,6 +187,7 @@ func _spawn_inter_wave_terminals() -> void:
 	var st: RoomData = director.current_stage
 	if st == null:
 		return
+	shop_mgr.ensure_wave_stock(director.wave_number, player)
 	var choices: Array[Dictionary] = director.generate_inter_wave_terminals()
 	var positions: Array[Vector2] = st.get_terminal_positions(choices.size())
 	for i in range(choices.size()):
@@ -172,7 +208,30 @@ func _spawn_inter_wave_terminals() -> void:
 		_interactables.append(term)
 		vfx.spawn_ring(pos, 12.0, 125.0, term.accent_color, 0.40, 4.2)
 		vfx.spawn_glow(pos, term.accent_color, 115.0, 0.34, 0.85)
+	# Independent non-consuming Black Market Shop terminal beside inter-wave choice terminals
+	var shop_pos: Vector2 = stage.resolve_obstacle_push(st.terminal_anchor + Vector2(0.0, 148.0), 44.0)
+	var shop_term := RoomInteractable.new()
+	shop_term.setup(
+		"black_market_shop",
+		shop_pos,
+		Color(1.0, 0.72, 0.16, 1.0),
+		"[F] 黑市义体商栈 (持有 ¢%d)" % shop_mgr.abyss_credits,
+		"购买本局动作模组、底盘强化与补给 · 不消耗波次路线终端",
+		{"terminal_id": "black_market_shop"},
+		112.0
+	)
+	_entity_root.add_child(shop_term)
+	_interactables.append(shop_term)
+	vfx.spawn_ring(shop_pos, 12.0, 130.0, shop_term.accent_color, 0.40, 4.2)
+	vfx.spawn_glow(shop_pos, shop_term.accent_color, 120.0, 0.34, 0.85)
 	_emit_radar_layout()
+
+
+func _on_credits_changed(val: int) -> void:
+	credits_updated.emit(val)
+	for it in _interactables:
+		if is_instance_valid(it) and it.kind == "black_market_shop" and not it.consumed:
+			it.title = "[F] 黑市义体商栈 (持有 ¢%d)" % val
 
 
 func _clear_interactables() -> void:
@@ -192,6 +251,7 @@ func advance_after_terminal_reward() -> void:
 	if not director.advance_to_next_wave():
 		return
 	stage.set_stage_intensity(director.get_atmosphere_level())
+	ch1_mechanics.on_wave_start(director.wave_number, self)
 	if director.state == RunDirector.StageState.BOSS_FIGHT:
 		_trigger_boss()
 	else:
@@ -207,6 +267,9 @@ func try_interact() -> bool:
 		return false
 
 	var item: RoomInteractable = _nearest_interactable
+	if item.kind == "black_market_shop":
+		shop_requested.emit()
+		return true
 	if item.kind == "reward_terminal":
 		var term_id: String = str(item.payload.get("terminal_id", "cyber_chip"))
 		var pool_mode: String = str(item.payload.get("pool_mode", "cyber"))
@@ -260,6 +323,10 @@ func stop_run() -> void:
 
 
 func _clear_entities() -> void:
+	dimension_marks.reset()
+	if ch1_mechanics != null:
+		ch1_mechanics.reset()
+	time_bubbles.clear()
 	for e in _enemies:
 		if is_instance_valid(e):
 			e.queue_free()
@@ -371,6 +438,9 @@ func _process(delta: float) -> void:
 		stage.step_stage(delta, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, 0.0, 0.0)
 		return
 
+	if not player.is_dead():
+		survived_seconds += delta
+	_reaper_window = maxf(0.0, _reaper_window - delta)
 	var madness: float = player.get_madness_ratio()
 	vfx.step_vfx(delta, player.pos2d)
 	_step_camera(delta, madness)
@@ -392,7 +462,11 @@ func _process(delta: float) -> void:
 			_style_pts = maxf(0.0, _style_pts - decay_rate * delta)
 			_emit_style_rank()
 
+	player.tick_riposte(delta, self)
 	if _hitstop_timer > 0.0:
+		# Preserve a discrete J press during impact freeze, especially after parry.
+		if Input.is_action_just_pressed("attack") and not player.is_dead():
+			player.queue_melee_attack()
 		_hitstop_timer = maxf(0.0, _hitstop_timer - delta)
 		return
 
@@ -421,6 +495,7 @@ func _process(delta: float) -> void:
 	else:
 		_phantom_spawn_timer = minf(_phantom_spawn_timer, 4.5)
 
+	dimension_marks.step(delta, self)
 	# 1. Step Player
 	player.step_player(player_dt, self)
 
@@ -435,6 +510,10 @@ func _process(delta: float) -> void:
 	if in_combat:
 		_step_map_gimmick(world_dt)
 
+	_step_time_bubbles(world_dt)
+	if in_combat:
+		ch1_mechanics.step(world_dt, self)
+
 	# 3. Step Enemies & contact checks
 	var p_pos: Vector2 = player.pos2d
 	for i in range(_enemies.size() - 1, -1, -1):
@@ -444,7 +523,7 @@ func _process(delta: float) -> void:
 			continue
 		var alive: bool = e.step_enemy(world_dt, p_pos, madness, self)
 		if not alive:
-			_enemies.remove_at(i)
+			_enemies.erase(e)
 			e.queue_free()
 			continue
 		if not e.is_staggered() and not e.is_launched_bomb and e.pos2d.distance_to(p_pos) <= e.radius + player.radius:
@@ -486,6 +565,14 @@ func _process(delta: float) -> void:
 			pr.queue_free()
 			continue
 
+		if pr.is_player and ch1_mechanics.handle_point_hit(pr.pos2d, pr.radius, pr.damage, pr.velocity.normalized(), pr.launches_bomber, self):
+			if pr.pierce_left > 0:
+				pr.pierce_left -= 1
+			else:
+				_projectiles.remove_at(i)
+				pr.queue_free()
+				continue
+
 		if stage != null and stage.has_method("damage_prop_at") and stage.damage_prop_at(pr.pos2d, pr.radius, pr.damage * (0.9 if pr.is_player else 0.55), vfx):
 			if pr.pierce_left > 0:
 				pr.pierce_left -= 1
@@ -496,8 +583,7 @@ func _process(delta: float) -> void:
 
 		if pr.is_player:
 			var consumed: bool = false
-			for j in range(_enemies.size() - 1, -1, -1):
-				var e: EnemyActor = _enemies[j]
+			for e in _enemies.duplicate():
 				if not is_instance_valid(e):
 					continue
 				var eid: int = e.get_instance_id()
@@ -508,7 +594,9 @@ func _process(delta: float) -> void:
 					if pr.launches_bomber and e.ai_type == "bomber" and not e.is_launched_bomb:
 						_launch_bomber_into_pack(e, pr.velocity.normalized())
 					else:
-						_apply_damage_to_enemy(e, pr.damage, pr.velocity, pr.is_crit, pr.color, pr.stagger_damage)
+						var impact_pos: Vector2 = e.pos2d
+						_apply_damage_to_enemy(e, pr.damage, pr.velocity, pr.is_crit, pr.color, pr.stagger_damage, -1.0, 0.0, false, pr.ignores_armor)
+						_apply_projectile_special(pr, impact_pos, eid)
 					if pr.pierce_left > 0:
 						pr.pierce_left -= 1
 					else:
@@ -520,10 +608,10 @@ func _process(delta: float) -> void:
 		else:
 			var d_player: float = pr.pos2d.distance_to(p_pos)
 			if d_player <= player.radius + pr.radius - 2.0:
-				if player.is_parry_active() and pr.parryable:
+				if player.is_parry_window_active() and pr.parryable and player.is_in_front_guard_arc(pr.pos2d - p_pos):
 					_reflect_projectile_by_parry(pr, p_pos)
 					player.on_parry_success()
-				elif player.take_damage(pr.damage, self, true, null, pr.velocity.normalized()):
+				elif player.take_damage(pr.damage, self, pr.parryable, null, pr.velocity.normalized()):
 					_projectiles.remove_at(i)
 					pr.queue_free()
 			elif not pr.grazed and d_player <= player.graze_radius + pr.radius and not player.is_dashing():
@@ -680,7 +768,7 @@ func _step_director(delta: float) -> void:
 	if not next_batch.is_empty():
 		_spawn_scripted_batch(st, next_batch)
 
-	if director.all_batches_spawned and _count_non_phantom_enemies() <= 0:
+	if director.all_batches_spawned and _count_non_phantom_enemies() <= 0 and ch1_mechanics.egg_sacs.is_empty():
 		_on_wave_cleared()
 
 
@@ -713,6 +801,15 @@ func _spawn_scripted_batch(st: RoomData, batch_cfg: Dictionary) -> void:
 
 
 func _on_wave_cleared() -> void:
+	if director.state == RunDirector.StageState.TERMINAL_CHOICE:
+		return
+	waves_cleared += 1
+	var wave_credit_base: int = 50 if director.current_wave_is_elite else 30
+	if director.current_wave_is_elite:
+		elite_waves_cleared += 1
+	var wave_credits: int = shop_mgr.add_credits(wave_credit_base)
+	if wave_credits > 0 and vfx != null:
+		vfx.spawn_text(player.pos2d + Vector2(0, -56), "+¢%d 清波赏金" % wave_credits, GameData.COLOR_GOLD, true)
 	for i in range(_enemies.size() - 1, -1, -1):
 		var e: EnemyActor = _enemies[i]
 		if is_instance_valid(e):
@@ -763,6 +860,8 @@ func _on_boss_phase_changed(phase: int) -> void:
 	trigger_hitstop(0.11)
 	banner_requested.emit("⚠ CTHULHU-OS 二阶段：深渊核心过载 ⚠", GameData.COLOR_ABYSS_PURPLE)
 	if _boss_ref != null and is_instance_valid(_boss_ref):
+		if phase == 2:
+			ch1_mechanics.on_boss_phase_2(_boss_ref, self)
 		vfx.spawn_explosion(_boss_ref.pos2d, 160.0, GameData.COLOR_ABYSS_CRIMSON, true, 12)
 		vfx.spawn_glitch_cubes(_boss_ref.pos2d, GameData.COLOR_ABYSS_GREEN, 18)
 		boss_hp_updated.emit(_boss_ref.hp, _boss_ref.max_hp, phase)
@@ -783,7 +882,7 @@ func _pick_spawn_position() -> Vector2:
 
 
 func _spawn_enemy(eid: String, pos: Vector2, diff_scale: float) -> EnemyActor:
-	var e := EnemyActor.new()
+	var e: EnemyActor = CthulhuBoss.new() if eid == "boss_cthulhu_os" else EnemyActor.new()
 	e.setup(eid, pos, diff_scale)
 	_entity_root.add_child(e)
 	_enemies.append(e)
@@ -879,7 +978,7 @@ func find_executable_target(from_pos: Vector2, move_dir: Vector2, max_range: flo
 	var best_score: float = INF
 	var r_sq: float = max_range * max_range
 	for e in _enemies:
-		if not is_instance_valid(e) or not e.is_executable():
+		if not is_instance_valid(e) or (not e.is_executable() and not is_reaper_target(e)):
 			continue
 		var rel: Vector2 = e.pos2d - from_pos
 		var d_sq: float = rel.length_squared()
@@ -897,6 +996,8 @@ func find_executable_target(from_pos: Vector2, move_dir: Vector2, max_range: flo
 # --- Sekiro-Style Parry, Perfect Dodge, Flash Execution & Bomber Bowling ---
 
 func check_perfect_dodge_threat(p_pos: Vector2) -> bool:
+	if ch1_mechanics.check_tide_dodge_threat(p_pos):
+		return true
 	# 1. Enemy bullet within tight evasion radius
 	for pr in _projectiles:
 		if is_instance_valid(pr) and not pr.is_player:
@@ -916,7 +1017,16 @@ func check_perfect_dodge_threat(p_pos: Vector2) -> bool:
 
 
 func on_player_perfect_dodge(pos: Vector2, dir: Vector2) -> void:
-	_slowmo_timer = maxf(_slowmo_timer, 0.40 + player.slowmo_bonus)
+	if player.has_relic("relic_chronos_shard"):
+		time_bubbles.append({"pos": pos, "timer": 3.5, "radius": 135.0})
+		vfx.spawn_ring(pos, 12.0, 135.0, GameData.COLOR_CYBER_CYAN, 3.5, 4.0)
+	_slowmo_timer = maxf(_slowmo_timer, (1.2 if player.synergy_mgr.is_awakened("syn_dodge_exec") else 0.40) + player.slowmo_bonus)
+	if player.synergy_mgr.is_awakened("syn_dodge_exec"):
+		_reaper_window = 1.2
+		_reaper_consumed = false
+		for enemy in _enemies:
+			if is_reaper_target(enemy):
+				vfx.spawn_text(enemy.pos2d + Vector2(0, -58), "▼ [U] 幻影斩杀", GameData.COLOR_ABYSS_CRIMSON, true)
 	add_shake(4.5)
 	add_zoom_punch(0.036)
 	impact_flash_requested.emit(0.55)
@@ -1032,6 +1142,8 @@ func sweep_active_parry(p_pos: Vector2, aim_dir: Vector2, parry_radius: float) -
 			if e.ai_type == "bomber":
 				var launch_d: Vector2 = rel_e.normalized() if d > 2.0 else aim_dir
 				_launch_bomber_into_pack(e, launch_d)
+				parries += 1
+				shop_mgr.add_credits(4)
 				parried_total += 1
 				break
 			elif e.lunge_timer > 0.0 and e.lunge_parryable:
@@ -1045,6 +1157,7 @@ func sweep_active_parry(p_pos: Vector2, aim_dir: Vector2, parry_radius: float) -
 func _reflect_projectile_by_parry(pr: Projectile, p_pos: Vector2) -> void:
 	parries += 1
 	score += 80
+	shop_mgr.add_credits(4)
 	# Aimed directional reflection with gentle +/-24 deg forward cone aim-assist (feels crisp, no 360 auto-aim!)
 	var fwd: Vector2 = player.aim_dir.normalized() if player.aim_dir.length_squared() > 0.01 else -pr.velocity.normalized()
 	var reflect_dir: Vector2 = fwd
@@ -1101,6 +1214,7 @@ func _reflect_projectile_by_parry(pr: Projectile, p_pos: Vector2) -> void:
 func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> void:
 	parries += 1
 	score += 100
+	shop_mgr.add_credits(4)
 	var dir_out: Vector2 = hit_dir.normalized() if hit_dir.length_squared() > 0.01 else player.aim_dir
 	AudioSfx.play("parry", 0.04, 2.0)
 	trigger_hitstop(0.068)
@@ -1146,7 +1260,9 @@ func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> 
 			# Regular mob -> instant 100% Stagger ([U] Execute ready!) | Elite -> 55% Stagger | Boss -> +115 Stagger!
 			var push_dir: Vector2 = (e.pos2d - p_pos).normalized() if e.pos2d.distance_squared_to(p_pos) > 1.0 else dir_out
 			var was_staggered: bool = e.is_staggered()
-			var stag_hit: float = 115.0 if e.is_boss else (e.max_stagger * 0.55 if e.ai_type == "elite_reaper" else e.max_stagger * 1.05)
+			var stag_hit: float = 135.0 if e.is_boss else (e.max_stagger * 0.55 if e.ai_type == "elite_reaper" else e.max_stagger * 1.05)
+			if e.is_boss:
+				e._shoot_timer = maxf(e._shoot_timer, 2.0)
 			e.lunge_timer = 0.0
 			e.telegraph_timer = 0.0
 			e.take_damage(0.0, push_dir, 320.0, stag_hit, 0.72, true)
@@ -1190,6 +1306,7 @@ func resolve_enemy_melee_attack(attacker: EnemyActor, dmg: float, hit_dir: Vecto
 func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: Vector2, target: Node3D, chain_idx: int) -> void:
 	executions += 1
 	score += 150 + chain_idx * 60
+	shop_mgr.add_credits(5)
 	AudioSfx.play("execute", 0.05, 1.5)
 	trigger_hitstop(0.085)
 	_slowmo_timer = maxf(_slowmo_timer, 0.28)
@@ -1216,14 +1333,19 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 		if e.is_boss:
 			e.stagger = 0.0
 			e.staggered_timer = 0.0
-			var boss_exec_dmg: float = e.max_hp * 0.11 * (1.0 + player.staggered_dmg_bonus)
+			var boss_exec_dmg: float = e.max_hp * 0.11 * (1.0 + player.staggered_dmg_bonus) * (2.0 if _reaper_window > 0.0 and player.synergy_mgr.is_awakened("syn_dodge_exec") else 1.0)
 			_apply_damage_to_enemy(e, boss_exec_dmg, slash_dir, true, GameData.COLOR_GOLD, 0.0)
 		else:
+			if is_reaper_target(e):
+				_reaper_consumed = true
 			_on_enemy_killed(e, slash_dir, true)
 
 	# Balanced Execution Shockwave (30 stagger): primes weakened enemies for Chain Execute
 	# without auto-staggering full-health packs into an infinite invuln loop!
-	var wave_r: float = 155.0
+	var third_chain: bool = chain_idx == 3 and player.has_run_action("act_chain_exec")
+	var wave_r: float = 280.0 if third_chain else 155.0
+	if third_chain:
+		vfx.spawn_ring(target_pos, 14.0, wave_r, GameData.COLOR_GOLD, 0.4, 5.0)
 	for i in range(_enemies.size() - 1, -1, -1):
 		var other: EnemyActor = _enemies[i]
 		if not is_instance_valid(other) or other == target:
@@ -1231,7 +1353,7 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 		var d: float = other.pos2d.distance_to(target_pos)
 		if d <= wave_r + other.radius:
 			var push_d: Vector2 = (other.pos2d - target_pos).normalized() if d > 1.0 else slash_dir
-			_apply_damage_to_enemy(other, 20.0 * player.get_effective_damage_mult(), push_d * 1.8, false, exec_col, 30.0)
+			_apply_damage_to_enemy(other, (48.0 if third_chain else 20.0) * player.get_effective_damage_mult(), push_d * 1.8, false, GameData.COLOR_GOLD if third_chain else exec_col, 48.0 if third_chain else 30.0)
 
 
 func _launch_bomber_into_pack(bomber: EnemyActor, dir: Vector2) -> void:
@@ -1307,7 +1429,8 @@ func _apply_damage_to_enemy(
 	stagger_dmg: float = 12.0,
 	kb_override: float = -1.0,
 	hitstun_dur: float = 0.0,
-	is_heavy_melee: bool = false
+	is_heavy_melee: bool = false,
+	ignores_armor: bool = false
 ) -> void:
 	if not is_instance_valid(e):
 		return
@@ -1317,7 +1440,7 @@ func _apply_damage_to_enemy(
 		final_amount *= (1.0 + player.staggered_dmg_bonus)
 	var shot_dir: Vector2 = kb_dir.normalized() if kb_dir.length_squared() > 0.01 else Vector2.RIGHT
 	var kb_val: float = kb_override if kb_override >= 0.0 else (190.0 if is_crit else 108.0)
-	var died_now: bool = e.take_damage(final_amount, shot_dir, kb_val, stagger_dmg, hitstun_dur, is_heavy_melee)
+	var died_now: bool = e.take_damage(final_amount, shot_dir, kb_val, stagger_dmg, hitstun_dur, is_heavy_melee, ignores_armor)
 
 	vfx.spawn_directional_sparks(e.pos2d, shot_dir, hit_color, 13 if (is_crit or is_heavy_melee) else 7, 0.72, 190.0, 500.0 if (is_crit or is_heavy_melee) else 360.0)
 	vfx.spawn_glow(e.pos2d, GameData.COLOR_GOLD if is_crit else hit_color, 76.0 if is_crit else 48.0, 0.14, 0.68 if is_crit else 0.38)
@@ -1354,7 +1477,11 @@ func _apply_damage_to_enemy(
 
 
 func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_executed: bool = false) -> void:
+	if not is_instance_valid(e) or e not in _enemies:
+		return
 	var pos: Vector2 = e.pos2d
+	if e.enemy_id == "star_spawn_brood":
+		ch1_mechanics.spawn_egg_sac(pos)
 	if e.is_phantom:
 		vfx.spawn_ring(pos, 6.0, 62.0, GameData.COLOR_ABYSS_PURPLE, 0.24, 2.8)
 		vfx.spawn_text(pos + Vector2(0, -28), "幻影消散", GameData.COLOR_ABYSS_PURPLE, false)
@@ -1366,6 +1493,7 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 	var was_bomber: bool = e.ai_type == "bomber"
 	kills += 1
 	score += e.score_value * (2 if was_executed else 1)
+	shop_mgr.add_credits(80 if was_boss else (24 if was_elite else 8))
 	_combo_count += 1
 	_combo_timer = 2.8
 	chain_updated.emit(_combo_count, 1.0)
@@ -1530,15 +1658,17 @@ func perform_melee_slash(
 	var base_ang: float = norm_dir.angle()
 	var half_arc: float = arc_rad * 0.5
 	vfx.spawn_slash_arc(from_pos, base_ang, slash_radius, arc_rad, swing_sign, col, accent, 0.24)
+	if slash_kind == "riposte":
+		vfx.spawn_slash_arc(from_pos, base_ang, slash_radius * 0.90, arc_rad, swing_sign, Color(1.0, 0.96, 0.72), GameData.COLOR_GOLD, 0.18)
 	vfx.spawn_directional_sparks(from_pos + norm_dir * (slash_radius * 0.55), norm_dir, col, 14, half_arc, 180.0, 480.0)
-	add_shake(5.5 if slash_kind == "iai" else (4.2 if is_crit else 2.5))
-	add_cam_kick(norm_dir * (7.5 if slash_kind == "iai" else 5.0))
+	add_shake(0.6) # Empty swings stay light; impact feedback belongs to confirmed hits.
+	add_cam_kick(norm_dir * 1.0)
 
-	var is_heavy_slash: bool = slash_kind in ["heavy", "iai", "dash_counter"]
-	var melee_kb: float = 540.0 if slash_kind in ["iai", "dash_counter"] else (445.0 if slash_kind == "heavy" else 265.0)
-	var melee_hitstun: float = 0.36 if slash_kind in ["iai", "dash_counter"] else (0.28 if slash_kind == "heavy" else 0.17)
+	var is_heavy_slash: bool = slash_kind in ["heavy", "iai", "dash_counter", "riposte"]
+	var melee_kb: float = 540.0 if slash_kind in ["iai", "dash_counter", "riposte"] else (445.0 if slash_kind == "heavy" else 265.0)
+	var melee_hitstun: float = 0.36 if slash_kind in ["iai", "dash_counter", "riposte"] else (0.28 if slash_kind == "heavy" else 0.17)
 
-	var hits_count: int = 0
+	var hits_count: int = ch1_mechanics.handle_melee_hit(from_pos, dir, slash_radius, arc_rad, dmg, launches_bomber, self)
 	for i in range(_enemies.size() - 1, -1, -1):
 		var e: EnemyActor = _enemies[i]
 		if not is_instance_valid(e) or e.is_launched_bomb:
@@ -1562,15 +1692,22 @@ func perform_melee_slash(
 				if launches_bomber and e.ai_type == "bomber":
 					_launch_bomber_into_pack(e, hit_dir)
 				else:
+					var before_hp: float = e.hp
 					_apply_damage_to_enemy(e, dmg, hit_dir, is_crit, col, stagger_dmg, melee_kb, melee_hitstun, is_heavy_slash)
+					if slash_kind == "heavy" and player.synergy_mgr.is_awakened("syn_katana") and e.hp > 0.0:
+						dimension_marks.add(e, before_hp - e.hp)
+						vfx.spawn_cross_cut(e.pos2d, base_ang, GameData.COLOR_ABYSS_PURPLE, 78.0, 0.42)
 
 	if hits_count > 0:
+		add_shake(7.0 if slash_kind == "riposte" else (4.0 if is_heavy_slash else 2.0))
+		AudioSfx.play("katana_deflect" if is_heavy_slash else "hit", 0.02, 1.0 if is_heavy_slash else 0.0)
+		player.on_melee_hit(self)
 		# Melee hits fuel sidearm ammo, overdrive & style rank!
 		var ammo_per_hit: float = 14.0 + player.melee_ammo_bonus
 		player.add_sidearm_ammo(minf(float(hits_count) * ammo_per_hit, 34.0 + player.melee_ammo_bonus * 2.0))
 		player.add_overdrive(minf(float(hits_count) * 4.5, 12.0))
 		add_style_points("melee_" + slash_kind, (18.0 if slash_kind == "iai" else (14.0 if slash_kind == "heavy" else 8.5)) + float(hits_count - 1) * 3.0)
-		trigger_hitstop(0.048 if slash_kind == "iai" else (0.036 if is_crit else 0.022))
+		trigger_hitstop(0.065 if slash_kind == "riposte" else (0.045 if is_heavy_slash else (0.030 if is_crit else 0.022)))
 		add_zoom_punch(0.028 if slash_kind == "iai" else (0.020 if is_crit else 0.012))
 		impact_flash_requested.emit(0.80 if slash_kind == "iai" else (0.70 if is_crit else 0.42))
 		if slash_kind == "iai":
@@ -1623,13 +1760,14 @@ func spawn_projectile(
 	stagger_dmg: float = 12.0,
 	launches_bomber: bool = false,
 	p_style: String = ""
-) -> void:
+) -> Projectile:
 	if _projectiles.size() > 420:
-		return
+		return null
 	var pr := Projectile.new()
 	pr.setup(start_pos, dir, speed, dmg, color, is_player, rad, pierce, life, is_crit, homing, stagger_dmg, launches_bomber, p_style)
 	_entity_root.add_child(pr)
 	_projectiles.append(pr)
+	return pr
 
 
 func spawn_hazard_zone(pos: Vector2, rad: float, dmg: float, delay: float, col: Color, hurts_enemies: bool = false) -> void:
@@ -1697,6 +1835,7 @@ func fire_rail_laser(
 	add_cam_kick(-norm_dir * 10.5)
 	add_zoom_punch(0.032)
 	impact_flash_requested.emit(0.85 if is_crit else 0.65)
+	ch1_mechanics.handle_beam_hit(from_pos, norm_dir, eff_length, width, dmg, true, self)
 	var half_w: float = width * 0.6
 	var rail_hit_any: bool = false
 	for i in range(_enemies.size() - 1, -1, -1):
@@ -1758,3 +1897,79 @@ func fire_graze_retaliation(from_pos: Vector2, lv: int) -> void:
 	for i in range(count):
 		var ang: float = randf() * TAU
 		spawn_projectile(from_pos, Vector2.from_angle(ang), 620.0, dmg, GameData.COLOR_ABYSS_GREEN, true, 6.0, 0, 1.4, true, 8.5, 18.0, false)
+
+
+func is_reaper_target(enemy: EnemyActor) -> bool:
+	return _reaper_window > 0.0 and not _reaper_consumed and is_instance_valid(enemy) and enemy.hp > 0.0 and not enemy.is_boss and not enemy.is_phantom and not enemy.is_launched_bomb and enemy.pos2d.distance_to(player.pos2d) <= 340.0
+
+func _emit_parry_shock_ring(origin: Vector2) -> void:
+	vfx.spawn_ring(origin, 8.0, 150.0, GameData.COLOR_GOLD, 0.24, 4.0)
+	for enemy in _enemies:
+		if is_instance_valid(enemy) and enemy.pos2d.distance_to(origin) <= 150.0 + enemy.radius:
+			enemy.telegraph_timer = 0.0
+			enemy.lunge_timer = 0.0
+			enemy.lunge_hit_done = true
+			enemy.take_damage(0.0, (enemy.pos2d - origin).normalized(), 150.0, 20.0, 0.18, true)
+
+func on_player_neural_restart(origin: Vector2) -> void:
+	vfx.spawn_ring(origin, 8.0, 220.0, GameData.COLOR_CYBER_CYAN, 0.4, 5.0)
+	vfx.spawn_text(origin + Vector2(0, -52), "⚡ 神经重启!", GameData.COLOR_GOLD, true)
+	for enemy in _enemies:
+		if is_instance_valid(enemy) and enemy.pos2d.distance_to(origin) <= 220.0:
+			enemy.take_damage(0.0, (enemy.pos2d - origin).normalized(), 560.0, 30.0, 0.5, true)
+
+func perform_dash_thrust(origin: Vector2, dir: Vector2, damage: float, is_crit: bool, stagger_damage: float) -> void:
+	var end: Vector2 = stage.get_safe_landing_pos(origin, origin + dir * 120.0, player.radius)
+	vfx.spawn_beam(origin, end, GameData.COLOR_CYBER_CYAN, 26.0, 0.18)
+	var hits: int = 0
+	for i in range(_enemies.size() - 1, -1, -1):
+		var enemy: EnemyActor = _enemies[i]
+		if not is_instance_valid(enemy) or enemy.is_launched_bomb:
+			continue
+		var closest: Vector2 = Geometry2D.get_closest_point_to_segment(enemy.pos2d, origin, end)
+		if enemy.pos2d.distance_to(closest) <= enemy.radius + 22.0:
+			hits += 1
+			_apply_damage_to_enemy(enemy, damage, dir, is_crit, GameData.COLOR_CYBER_CYAN, stagger_damage, 540.0, 0.36, true)
+	player.pos2d = end
+	player.position = Arena3DStage.to_world(end)
+	if hits > 0:
+		player.add_sidearm_ammo(minf(hits * (14.0 + player.melee_ammo_bonus), 34.0 + player.melee_ammo_bonus * 2.0))
+		player.on_melee_hit(self)
+		player.add_overdrive(6.0)
+		add_style_points("dash_thrust", 16.0)
+
+
+
+func _emit_relic_water_ring(origin: Vector2) -> void:
+	vfx.spawn_ring(origin, 8.0, 170.0, GameData.COLOR_CYBER_CYAN, 0.30, 4.0)
+	for e in _enemies:
+		if is_instance_valid(e) and e.pos2d.distance_to(origin) <= 170.0 + e.radius:
+			e.take_damage(0.0, (e.pos2d - origin).normalized(), 220.0, 22.0)
+
+func _step_time_bubbles(delta: float) -> void:
+	for i in range(time_bubbles.size() - 1, -1, -1):
+		time_bubbles[i].timer -= delta
+		if time_bubbles[i].timer <= 0.0:
+			time_bubbles.remove_at(i)
+	for pr in _projectiles:
+		pr.speed_scale = 1.0
+		if not pr.is_player:
+			for bubble in time_bubbles:
+				if pr.pos2d.distance_to(bubble.pos) <= float(bubble.radius):
+					pr.speed_scale = 0.35
+
+func _apply_projectile_special(pr: Projectile, origin: Vector2, exclude_id: int) -> void:
+	if pr.explosion_radius > 0.0:
+		vfx.spawn_explosion(origin, pr.explosion_radius, pr.color, false, 5)
+		for e in _enemies.duplicate():
+			if is_instance_valid(e) and e.get_instance_id() != exclude_id and e.pos2d.distance_to(origin) <= pr.explosion_radius + e.radius:
+				_apply_damage_to_enemy(e, pr.damage * 0.55, (e.pos2d - origin).normalized(), false, pr.color, pr.stagger_damage * 0.65)
+	if pr.arc_bounce > 0:
+		var count: int = 0
+		for e in _enemies.duplicate():
+			if is_instance_valid(e) and e.get_instance_id() != exclude_id and e.pos2d.distance_to(origin) <= 180.0:
+				vfx.spawn_arc_lightning(origin, e.pos2d, pr.color, 5, 12.0, 0.18)
+				_apply_damage_to_enemy(e, pr.damage * 0.6, (e.pos2d - origin).normalized(), false, pr.color, 12.0)
+				count += 1
+				if count >= pr.arc_bounce:
+					break

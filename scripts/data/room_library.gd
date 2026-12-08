@@ -103,10 +103,10 @@ const STAGE_BLUEPRINTS: Dictionary = {
 		"boss_adds": ["cyber_husk", "neon_bomber", "eyeball_drone"],
 		# 4 Heavy 3D Cyber Energy Anchor Pillars with generous wide high-speed combat corridors
 		"solid_walls": [
-			{"pos": Vector2(-740.0, -470.0), "size": Vector2(148.0, 148.0), "height": 3.35, "kind": "anchor_pillar"},
-			{"pos": Vector2(740.0, -470.0),  "size": Vector2(148.0, 148.0), "height": 3.35, "kind": "anchor_pillar"},
-			{"pos": Vector2(-740.0, 470.0),  "size": Vector2(148.0, 148.0), "height": 3.35, "kind": "anchor_pillar"},
-			{"pos": Vector2(740.0, 470.0),   "size": Vector2(148.0, 148.0), "height": 3.35, "kind": "anchor_pillar"},
+			{"pos": Vector2(-440.0, -300.0), "size": Vector2(148.0, 148.0), "height": 3.35, "kind": "anchor_pillar"},
+			{"pos": Vector2(440.0, -300.0),  "size": Vector2(148.0, 148.0), "height": 3.35, "kind": "anchor_pillar"},
+			{"pos": Vector2(-440.0, 300.0),  "size": Vector2(148.0, 148.0), "height": 3.35, "kind": "anchor_pillar"},
+			{"pos": Vector2(440.0, 300.0),   "size": Vector2(148.0, 148.0), "height": 3.35, "kind": "anchor_pillar"},
 		],
 		# Destructible 3D tactical cover props clustered in natural helipad service bays
 		"props": [
@@ -158,8 +158,8 @@ const STAGE_BLUEPRINTS: Dictionary = {
 						{"id": "eyeball_drone", "count": 2, "sp": 1},
 					]},
 					{"delay": 0.55, "trigger_remaining": 3, "spawns": [
-						{"id": "tentacle_host", "count": 1, "sp": 1},
-						{"id": "cyber_husk", "count": 3, "sp": 5},
+						{"id": "deep_one_raider", "count": 2, "sp": 1},
+						{"id": "cyber_husk", "count": 2, "sp": 5},
 						{"id": "eyeball_drone", "count": 2, "sp": 6},
 					]},
 				],
@@ -169,8 +169,8 @@ const STAGE_BLUEPRINTS: Dictionary = {
 				"is_elite": false,
 				"batches": [
 					{"delay": 0.40, "trigger_remaining": 0, "spawns": [
-						{"id": "tentacle_host", "count": 2, "sp": 2},
-						{"id": "cyber_husk", "count": 3, "sp": 4},
+						{"id": "star_spawn_brood", "count": 2, "sp": 2},
+						{"id": "deep_one_raider", "count": 2, "sp": 4},
 						{"id": "eyeball_drone", "count": 3, "sp": 3},
 					]},
 					{"delay": 0.55, "trigger_remaining": 3, "spawns": [
@@ -190,8 +190,8 @@ const STAGE_BLUEPRINTS: Dictionary = {
 						{"id": "cyber_husk", "count": 2, "sp": 3},
 					]},
 					{"delay": 0.60, "trigger_remaining": 2, "spawns": [
-						{"id": "neon_bomber", "count": 4, "sp": 4},
-						{"id": "tentacle_host", "count": 2, "sp": 5},
+						{"id": "deep_one_raider", "count": 2, "sp": 4},
+						{"id": "star_spawn_brood", "count": 2, "sp": 5},
 					]},
 				],
 			},

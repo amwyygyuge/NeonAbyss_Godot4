@@ -3,7 +3,7 @@ extends Node3D
 
 ## 2.5D Pure-Keyboard Hardcore Action Roguelite Protagonist (Gun-Blade Integrated):
 ## - WASD: 8-way high-mobility movement + Directional Smart Soft-Lock
-## - J: Cyber Katana 3-Hit Combo / Hold-J Iai Breaker / 3rd-hit & Iai Bullet-Slice Wave
+## - J: Cyber Katana Point-Press Combo (no hold repeat) / 3rd-hit & Iai Bullet-Slice Wave
 ## - K (or Space): Phase Dash Cancel + Perfect Dodge Bullet-Time + Dash-Counter
 ## - L: Directional Holographic Hex Aegis Guard + Tight 0.18s Sekiro-style Perfect Parry
 ## - U: Flash Chain Execution (Balanced Heal CD + Ammo/Guard/Overdrive Fountain)
@@ -19,6 +19,9 @@ signal aim_mode_changed(is_auto: bool)
 signal primary_weapon_changed(active_id: String, weapon_order: Array[String])
 signal combat_meters_changed(ammo: float, max_ammo: float, guard: float, max_guard: float, overdrive: float, od_active: bool, waves: int, exec_ready: bool)
 signal died()
+signal synergy_awakened(synergy_id: String)
+signal synergy_changed(counts: Dictionary)
+signal clean_parry()
 
 enum AnimState { IDLE, RUN, DASH, HIT, DEATH, BRACE, SLASH }
 enum SanRoute { CYBER_SYNC, LIMINAL, ABYSS_FRENZY }
@@ -93,18 +96,38 @@ var weapon_levels: Dictionary = {
 	"abyss_tentacle": 0,
 }
 var upgrade_stacks: Dictionary = {}
+var synergy_mgr: SynergyManager = SynergyManager.new()
+var chassis_levels: Dictionary = {}
+var unlocked_run_actions: Dictionary = {}
+var revive_available: bool = false
+var revive_used: bool = false
+var guard_chassis_regen: float = 1.0
+var _second_dash_window: float = 0.0
+var _second_dash_available: bool = false
+var _dash_thrust_timer: float = 0.0
+var _quick_reload_timer: float = 0.0
+var _gunblade_switch_cd: float = 0.0
+var _double_volley_timer: float = 0.0
+var parry_counter_charges: int = 0
 
-# Gun-Blade Rig
+# Gun-Blade Rig & Package 02 Armory/Overclock/Relic State
 var weapon_mount: WeaponMount3D = null
+var active_melee_id: String = "cyber_katana"
+var active_relic_id: String = ""
+var sidearm_loadout: Array[String] = ["pulse_rifle", "neon_shotgun", "rail_cannon"]
 var active_primary_id: String = "pulse_rifle"
 var _primary_index: int = 0
+var temp_shield: float = 0.0
+var temp_shield_max: float = 25.0
+var _melee_swing_counter: int = 0
+var _style_rank_id: String = "D"
 
 var auto_aim: bool = true
 var aim_dir: Vector2 = Vector2.RIGHT
 var facing_angle: float = 0.0
 var _move_facing: Vector2 = Vector2.RIGHT
 
-# Melee Combo, Hold-J Iai Charge & Dash-Counter
+# Discrete melee combo input & dash counter (legacy charge fields stay inert)
 var _combo_step: int = 0
 var _combo_reset_timer: float = 0.0
 var _attack_buffer_timer: float = 0.0
@@ -127,7 +150,12 @@ var _parry_whiff_stun_timer: float = 0.0
 var _parry_succeeded_this_window: bool = false
 var _parry_spam_count: int = 0
 var _parry_spam_decay_timer: float = 0.0
-var parry_counter_timer: float = 0.0 # 2.2s Golden Riposte Buff after clean parry: next [J]/[I] deals 1.65x crit + 35 stagger!
+const RIPOSTE_DURATION: float = 1.0
+var parry_counter_timer: float = 0.0 # One shared 1s deadline for J/I, including royal parry.
+var _riposte_ring: MeshInstance3D
+var _riposte_mat: ShaderMaterial
+var _riposte_spark_timer: float = 0.0
+var _parry_success_flash: float = 0.0
 var _is_guarding: bool = false
 var _guard_break_timer: float = 0.0
 
@@ -198,6 +226,8 @@ var _body_tilt_z: float = 0.0
 
 
 func _ready() -> void:
+	synergy_mgr.awakened.connect(func(sid: String) -> void: synergy_awakened.emit(sid))
+	synergy_mgr.changed.connect(func(counts: Dictionary) -> void: synergy_changed.emit(counts))
 	_load_animation_bank()
 	_build_3d_visuals()
 	reset_for_run()
@@ -329,6 +359,22 @@ func _build_3d_visuals() -> void:
 	_overdrive_ring.visible = false
 	add_child(_overdrive_ring)
 
+	_riposte_ring = MeshInstance3D.new()
+	var rip_mesh := TorusMesh.new()
+	rip_mesh.inner_radius = 0.78
+	rip_mesh.outer_radius = 0.83
+	rip_mesh.rings = 64
+	rip_mesh.ring_segments = 6
+	_riposte_ring.mesh = rip_mesh
+	_riposte_ring.position.y = 0.09
+	_riposte_ring.scale.y = 0.18
+	_riposte_mat = ShaderMaterial.new()
+	_riposte_mat.shader = load("res://shaders/riposte_countdown.gdshader")
+	_riposte_ring.material_override = _riposte_mat
+	_riposte_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_riposte_ring.visible = false
+	add_child(_riposte_ring)
+
 	_hero_light = OmniLight3D.new()
 	_hero_light.position = Vector3(0.0, 0.32, 0.55)
 	_hero_light.light_color = _hero_light_color
@@ -451,15 +497,15 @@ func on_weapon_action(action_type: String, intensity: float, dir: Vector2, weapo
 		"melee_slash":
 			_slash_anim_timer = 0.20
 			_apply_anim_state(AnimState.SLASH, true)
-			_slash_lunge_vel = dir.normalized() * 220.0
+			_slash_lunge_vel = dir.normalized() * (145.0 if intensity > 0.0 else 65.0)
 			_recoil_offset = dir * 7.5
-			_body_tilt_z = -0.16 * flip_sign
+			_body_tilt_z = -0.16 * flip_sign * intensity
 			_hero_light_color = weapon_col
 			_hero_light_boost = 1.8
 		"melee_heavy":
 			_slash_anim_timer = 0.26
 			_apply_anim_state(AnimState.SLASH, true)
-			_slash_lunge_vel = dir.normalized() * 310.0
+			_slash_lunge_vel = dir.normalized() * 220.0
 			_recoil_offset = dir * 11.0
 			_body_tilt_z = -0.22 * flip_sign
 			_hero_light_color = weapon_col
@@ -476,6 +522,9 @@ func on_weapon_action(action_type: String, intensity: float, dir: Vector2, weapo
 
 
 func reset_for_run() -> void:
+	_parry_success_flash = 0.0
+	_riposte_ring.visible = false
+	weapon_mount.riposte_ratio = 0.0
 	pos2d = Vector2.ZERO
 	position = Vector3.ZERO
 	max_hp = 100.0
@@ -585,21 +634,47 @@ func reset_for_run() -> void:
 		"abyss_tentacle": 0,
 	}
 	upgrade_stacks.clear()
+	synergy_mgr.reset()
+	chassis_levels.clear()
+	unlocked_run_actions.clear()
+	guard_chassis_regen = 1.0
+	san = 60.0
+	_last_san_tier = get_san_route()
+	revive_available = false
+	revive_used = false
+	_second_dash_window = 0.0
+	_second_dash_available = false
+	_dash_thrust_timer = 0.0
+	_quick_reload_timer = 0.0
+	_gunblade_switch_cd = 0.0
+	_double_volley_timer = 0.0
+	parry_counter_charges = 0
 	auto_aim = true
 	aim_dir = Vector2.RIGHT
 	_move_facing = Vector2.RIGHT
 	facing_angle = 0.0
+	active_melee_id = "cyber_katana"
+	active_relic_id = SaveManager.equipped_relic
+	sidearm_loadout = GameData.SIDEARM_ORDER.duplicate()
+	temp_shield = 0.0
+	_melee_swing_counter = 0
+	_style_rank_id = "D"
 	_primary_index = 0
-	active_primary_id = GameData.SIDEARM_ORDER[0]
+	active_primary_id = sidearm_loadout[0]
 	if weapon_mount != null:
 		weapon_mount.reset_weapon_state()
 		weapon_mount.sidearm_id = active_primary_id
+		weapon_mount.set_active_melee(active_melee_id)
 	_apply_anim_state(AnimState.IDLE, true)
 	_sync_drone_meshes()
 	emit_all_hud_signals()
 
 
 func set_room_spawn(spawn_pos: Vector2) -> void:
+	_attack_buffer_timer = 0.0
+	parry_counter_timer = 0.0
+	parry_counter_charges = 0
+	weapon_mount.cancel_pending_melee()
 	pos2d = spawn_pos
 	position = Arena3DStage.to_world(pos2d, 0.0)
 	_dash_timer = 0.0
@@ -636,6 +711,12 @@ func get_build_summary() -> Dictionary:
 		"dash_cd": dash_cooldown,
 		"upgrade_stacks": upgrade_stacks.duplicate(),
 		"weapon_levels": weapon_levels.duplicate(),
+		"equipped_melee": active_melee_id,
+		"equipped_relic": active_relic_id,
+		"temp_shield": temp_shield,
+		"synergies": synergy_mgr.counts.duplicate(),
+		"chassis_levels": chassis_levels.duplicate(),
+		"actions": unlocked_run_actions.duplicate(),
 	}
 
 
@@ -644,7 +725,7 @@ func emit_all_hud_signals() -> void:
 	san_changed.emit(san, max_san, get_san_state_label())
 	xp_changed.emit(xp, xp_next, level)
 	aim_mode_changed.emit(auto_aim)
-	primary_weapon_changed.emit(active_primary_id, GameData.SIDEARM_ORDER)
+	primary_weapon_changed.emit(active_primary_id, sidearm_loadout)
 	combat_meters_changed.emit(
 		sidearm_ammo, max_sidearm_ammo,
 		guard_energy, max_guard_energy,
@@ -662,13 +743,17 @@ func toggle_aim_mode() -> void:
 func equip_primary_by_index(idx: int, arena: Node = null) -> void:
 	if _is_dead:
 		return
-	var order: Array[String] = GameData.SIDEARM_ORDER
+	var order: Array[String] = sidearm_loadout
 	if idx < 0 or idx >= order.size():
 		return
 	if idx == _primary_index and active_primary_id == order[idx]:
 		return
 	_primary_index = idx
 	active_primary_id = order[idx]
+	if synergy_mgr.is_awakened("syn_gunblade") and _gunblade_switch_cd <= 0.0:
+		add_sidearm_ammo(25.0)
+		_double_volley_timer = 1.2
+		_gunblade_switch_cd = 2.2
 	trigger_quickdraw_buff()
 	if weapon_mount != null:
 		weapon_mount.equip_sidearm(active_primary_id)
@@ -682,13 +767,14 @@ func equip_primary_by_index(idx: int, arena: Node = null) -> void:
 
 
 func cycle_primary_weapon(delta_step: int, arena: Node = null) -> void:
-	var n: int = GameData.SIDEARM_ORDER.size()
+	var n: int = sidearm_loadout.size()
 	if n <= 0:
 		return
 	equip_primary_by_index(posmod(_primary_index + delta_step, n), arena)
 
 
 func set_style_bonuses(rank_cfg: Dictionary) -> void:
+	_style_rank_id = str(rank_cfg.get("id", "D"))
 	style_dmg_bonus = float(rank_cfg.get("dmg_bonus", 0.0))
 	style_crit_bonus = float(rank_cfg.get("crit_bonus", 0.0))
 	style_speed_bonus = float(rank_cfg.get("speed_bonus", 0.0))
@@ -894,10 +980,24 @@ func consume_wave_slash() -> bool:
 
 
 func consume_parry_counter() -> bool:
-	if parry_counter_timer > 0.0:
-		parry_counter_timer = 0.0
+	if parry_counter_timer > 0.0 and parry_counter_charges > 0:
+		parry_counter_charges = maxi(0, parry_counter_charges - 1)
+		if parry_counter_charges <= 0:
+			parry_counter_timer = 0.0
 		return true
 	return false
+
+
+func tick_riposte(delta: float, arena: Node) -> void:
+	if parry_counter_timer <= 0.0:
+		return
+	parry_counter_timer = maxf(0.0, parry_counter_timer - delta)
+	if parry_counter_timer <= 0.0:
+		parry_counter_charges = 0
+		AudioSfx.play("katana_deflect", 0.0, -8.0)
+		if arena.get("vfx") != null:
+			arena.get("vfx").spawn_ring(pos2d, 45.0, 68.0, GameData.COLOR_GOLD, 0.16, 1.2)
+			arena.get("vfx").spawn_text(pos2d + Vector2(0, -30), "反击消散", GameData.COLOR_GOLD, false)
 
 
 func on_parry_success() -> void:
@@ -908,7 +1008,11 @@ func on_parry_success() -> void:
 	_parry_whiff_stun_timer = 0.0
 	_parry_spam_count = 0
 	_parry_spam_decay_timer = 0.0
-	parry_counter_timer = 2.20 # Next [J] Katana or [I] Sidearm deals 1.65x Guaranteed Crit + 35 Stagger!
+	parry_counter_timer = RIPOSTE_DURATION
+	_parry_success_flash = 0.18
+	_riposte_spark_timer = 0.0
+	parry_counter_charges = 2 if synergy_mgr.is_awakened("syn_parry") else 1
+	clean_parry.emit()
 	_dash_cd_timer = 0.0 # Instantly resets Phase Dash for fluid counter-reposition!
 	_guard_hit_ripple = 1.0
 	invuln_timer = maxf(invuln_timer, 0.12)
@@ -925,7 +1029,7 @@ func on_parry_success() -> void:
 
 
 func roll_damage(base_dmg: float, force_crit: bool = false) -> Dictionary:
-	var is_crit: bool = force_crit or (randf() < get_effective_crit_chance())
+	var is_crit: bool = force_crit or (randf() < clampf(get_effective_crit_chance(), 0.0, 1.0))
 	var dmg: float = base_dmg * (crit_mult if is_crit else 1.0)
 	return {"damage": dmg, "crit": is_crit}
 
@@ -951,7 +1055,10 @@ func modify_san(delta_san: float) -> void:
 func heal(amount: float) -> void:
 	if _is_dead:
 		return
+	var overflow: float = maxf(0.0, (hp + amount) - max_hp)
 	hp = minf(hp + amount, max_hp)
+	if overflow > 0.0 and has_relic("relic_fertile_gland"):
+		temp_shield = minf(temp_shield_max, temp_shield + overflow)
 	hp_changed.emit(hp, max_hp)
 
 
@@ -983,6 +1090,7 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 		hp_changed.emit(hp, max_hp)
 		invuln_timer = 0.24
 		_guard_hit_ripple = 1.0
+		weapon_mount.trigger_guard_impact()
 		var block_dir: Vector2 = -hit_dir.normalized() if hit_dir.length_squared() > 0.01 else aim_dir
 		_guard_facing_ang = block_dir.angle()
 		_recoil_offset = (_recoil_offset + hit_dir.normalized() * 12.0).limit_length(16.0)
@@ -992,7 +1100,7 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 		if arena.has_method("add_shake"):
 			arena.call("add_shake", 4.2)
 		if arena.has_method("trigger_hitstop"):
-			arena.call("trigger_hitstop", 0.024)
+			arena.call("trigger_hitstop", 0.04)
 		if arena.get("vfx") != null:
 			var shield_pos: Vector2 = pos2d + block_dir * 26.0
 			arena.get("vfx").spawn_vertical_ring(shield_pos, block_dir, 10.0, 48.0, GameData.COLOR_CYBER_CYAN, 0.18)
@@ -1009,10 +1117,16 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 
 	# 3. Direct Hit! (Dual-Route Real Risk: Abyss Frenzy takes +20% damage; Cyber Sync loses extra -8 SAN shock!)
 	var dmg_taken: float = amount * (1.20 if is_abyss_frenzy() else 1.0)
+	if temp_shield > 0.0:
+		var absorbed: float = minf(temp_shield, dmg_taken)
+		temp_shield -= absorbed
+		dmg_taken -= absorbed
 	var was_cyber_sync: bool = (san >= 75.0)
 	hp = maxf(hp - dmg_taken, 0.0)
 	invuln_timer = 0.50 + invuln_bonus
 	_hit_flash = 0.22
+	_attack_buffer_timer = 0.0
+	weapon_mount.cancel_pending_melee()
 	_hit_anim_timer = 0.24
 	_brace_timer = 0.0
 	_slash_anim_timer = 0.0
@@ -1025,6 +1139,17 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 	hp_changed.emit(hp, max_hp)
 	if arena.has_method("on_player_damaged"):
 		arena.call("on_player_damaged", dmg_taken)
+	if hp <= 0.0 and revive_available and not revive_used:
+		revive_used = true
+		hp = max_hp * 0.4
+		invuln_timer = 1.4
+		_hit_anim_timer = 0.0
+		hp_changed.emit(hp, max_hp)
+		AudioSfx.play("level_up", 0.04)
+		if arena.has_method("on_player_neural_restart"):
+			arena.call("on_player_neural_restart", pos2d)
+		_apply_anim_state(AnimState.IDLE, true)
+		return true
 	if hp <= 0.0:
 		_is_dead = true
 		_death_timer = 0.88
@@ -1059,6 +1184,9 @@ func add_xp(amount: int) -> void:
 
 func apply_upgrade(upg: Dictionary) -> void:
 	var id: String = str(upg["id"])
+	if int(upgrade_stacks.get(id, 0)) >= int(upg.get("max_stacks", 1)):
+		return
+	synergy_mgr.add_upgrade(upg)
 	upgrade_stacks[id] = int(upgrade_stacks.get(id, 0)) + 1
 	var san_delta: float = float(upg.get("san_delta", 0.0))
 	if san_delta != 0.0:
@@ -1180,11 +1308,18 @@ func on_graze(arena: Node) -> void:
 		arena.call("fire_graze_retaliation", pos2d, graze_retaliate_level)
 
 
+func queue_melee_attack() -> void:
+	# One-slot request; holding the key never calls this again.
+	_attack_buffer_timer = 0.18
+	_is_guarding = false
+
+
 func step_player(delta: float, arena: Node) -> void:
 	_time += delta
 	_drone_orbit_angle += delta * 2.8
 
 	if _is_dead:
+		_riposte_ring.visible = false
 		_step_animation(delta)
 		if weapon_mount != null:
 			weapon_mount.step_mount(delta, aim_dir, false, false, false, false, true, _time, Vector3.ZERO, 0.0, false, false)
@@ -1198,6 +1333,11 @@ func step_player(delta: float, arena: Node) -> void:
 			died.emit()
 		return
 
+	_second_dash_window = maxf(0.0, _second_dash_window - delta)
+	_dash_thrust_timer = maxf(0.0, _dash_thrust_timer - delta)
+	_quick_reload_timer = maxf(0.0, _quick_reload_timer - delta)
+	_gunblade_switch_cd = maxf(0.0, _gunblade_switch_cd - delta)
+	_double_volley_timer = maxf(0.0, _double_volley_timer - delta)
 	# Tick timers & lean passive regen
 	if invuln_timer > 0.0: invuln_timer -= delta
 	if _hit_flash > 0.0: _hit_flash -= delta
@@ -1211,7 +1351,9 @@ func step_player(delta: float, arena: Node) -> void:
 		if _combo_reset_timer <= 0.0:
 			_combo_step = 0
 	if _dash_counter_timer > 0.0: _dash_counter_timer -= delta
-	if parry_counter_timer > 0.0: parry_counter_timer = maxf(0.0, parry_counter_timer - delta)
+	_parry_success_flash = maxf(0.0, _parry_success_flash - delta)
+	if weapon_mount != null:
+		weapon_mount.step_pending_melee(delta)
 	if _parry_cooldown_timer > 0.0: _parry_cooldown_timer -= delta
 	if _parry_whiff_stun_timer > 0.0: _parry_whiff_stun_timer -= delta
 	if _parry_spam_decay_timer > 0.0:
@@ -1249,7 +1391,7 @@ func step_player(delta: float, arena: Node) -> void:
 	add_sidearm_ammo(delta * (12.0 if is_hyperclock() else (10.0 if is_overdrive() else 4.5)))
 	var guard_regen_mult: float = 1.30 if is_cyber_sync() else 1.0
 	if not _is_guarding and _parry_window_timer <= 0.0:
-		add_guard_energy(delta * (20.0 if _guard_break_timer <= 0.0 else 12.0) * guard_regen_mult)
+		add_guard_energy(delta * (20.0 if _guard_break_timer <= 0.0 else 12.0) * guard_regen_mult * guard_chassis_regen)
 	elif _is_guarding:
 		guard_energy = maxf(0.0, guard_energy - delta * 8.0)
 
@@ -1303,50 +1445,16 @@ func step_player(delta: float, arena: Node) -> void:
 	# 4. [U] FLASH EXECUTION (Instant blink-kill on Staggered / Low-HP targets!)
 	var exec_target: Node3D = null
 	if arena.has_method("find_executable_target"):
-		exec_target = arena.call("find_executable_target", pos2d, _move_facing, 420.0)
+		exec_target = arena.call("find_executable_target", pos2d, _move_facing, 540.0 if has_run_action("act_chain_exec") and _chain_exec_timer > 0.0 and _exec_chain_count < 3 else 420.0)
+	if has_run_action("act_chain_exec") and _exec_chain_count >= 3 and _chain_exec_timer > 0.0:
+		exec_target = null
 	_exec_available_now = (exec_target != null and is_instance_valid(exec_target))
 	if Input.is_action_just_pressed("execute") and _exec_available_now and _exec_anim_timer <= 0.0:
 		_perform_flash_execute(exec_target, arena)
 
 	# 5. [K / Space] PHASE DASH + Perfect Dodge Bullet-Time (blocked during parry whiff recovery!)
-	if Input.is_action_just_pressed("dash") and _dash_cd_timer <= 0.0 and _dash_timer <= 0.0 and _parry_whiff_stun_timer <= 0.0:
-		_dash_dir = move_vec.normalized() if has_move_input else aim_dir.normalized()
-		if _dash_dir.length() < 0.1:
-			_dash_dir = Vector2.RIGHT
-		_dash_timer = 0.18
-		_dash_cd_timer = dash_cooldown
-		_hit_anim_timer = 0.0
-		_slash_anim_timer = 0.0
-		_brace_timer = 0.0
-		_iai_charging = false
-		_j_hold_time = 0.0
-		_is_guarding = false
-		_parry_window_timer = 0.0
-		_slash_lunge_vel = Vector2.ZERO
-		if weapon_mount != null:
-			weapon_mount.cancel_charge()
-		_afterimage_timer = 0.0
-		_apply_anim_state(AnimState.DASH, true)
-		AudioSfx.play("dash", 0.08)
-
-		var perfect_dodge: bool = false
-		if arena.has_method("check_perfect_dodge_threat"):
-			perfect_dodge = bool(arena.call("check_perfect_dodge_threat", pos2d))
-		if perfect_dodge:
-			_dash_cd_timer = 0.14
-			_dash_counter_timer = 1.65
-			add_sidearm_ammo(22.0 + float(graze_retaliate_level) * 8.0)
-			add_overdrive(16.0 + float(graze_retaliate_level) * 4.0)
-			modify_san(2.0)
-			if graze_retaliate_level > 0 and arena.has_method("fire_graze_retaliation"):
-				arena.call("fire_graze_retaliation", pos2d, graze_retaliate_level)
-			if arena.has_method("on_player_perfect_dodge"):
-				arena.call("on_player_perfect_dodge", pos2d, _dash_dir)
-		else:
-			if arena.has_method("on_player_dash_start"):
-				arena.call("on_player_dash_start", pos2d, _dash_dir)
-		if dash_nova_level > 0 and arena.has_method("fire_dash_nova"):
-			arena.call("fire_dash_nova", pos2d, dash_nova_level)
+	if Input.is_action_just_pressed("dash"):
+		try_phase_dash(move_vec if has_move_input else aim_dir, arena)
 
 	# 6. [L] DIRECTIONAL NEURAL GUARD & SEKIIRO-STYLE ANTI-SPAM PARRY (145 deg front arc + whiff stun!)
 	var guard_held: bool = Input.is_action_pressed("guard")
@@ -1363,7 +1471,13 @@ func step_player(delta: float, arena: Node) -> void:
 			if weapon_mount != null:
 				weapon_mount.cancel_charge()
 			_brace_timer = maxf(_brace_timer, 0.22)
-			AudioSfx.play("guard_block", 0.12, -5.0)
+			_attack_buffer_timer = 0.0
+			_slash_anim_timer = 0.0
+			_slash_lunge_vel = Vector2.ZERO
+			_guard_deploy_t = 1.0
+			_guard_facing_ang = facing_angle
+			weapon_mount.cancel_pending_melee()
+			AudioSfx.play("guard_block", 0.04, 0.5)
 			if arena.get("vfx") != null:
 				arena.get("vfx").spawn_ring(pos2d, 10.0, 48.0, GameData.COLOR_GOLD, 0.14, 2.4)
 
@@ -1374,23 +1488,25 @@ func step_player(delta: float, arena: Node) -> void:
 
 	_is_guarding = guard_held and _parry_window_timer <= 0.0 and _parry_whiff_stun_timer <= 0.0 and _guard_break_timer <= 0.0 and guard_energy > 0.0 and _dash_timer <= 0.0 and _exec_anim_timer <= 0.0
 
-	# 7. [J] KATANA 3-HIT COMBO (tap or hold for crisp continuous 3-hit combo, zero charge pause!)
+	# 7. [J] KATANA 3-HIT COMBO (one press = one swing, one-slot 0.18s buffer, no hold repeat!)
 	var j_just_pressed: bool = Input.is_action_just_pressed("attack")
-	var j_held: bool = Input.is_action_pressed("attack")
 
 	if j_just_pressed:
-		_attack_buffer_timer = 0.18
-		_is_guarding = false
+		queue_melee_attack()
 
 	if _dash_timer <= 0.0 and _exec_anim_timer <= 0.0 and _parry_whiff_stun_timer <= 0.0 and not _is_guarding:
-		if (_attack_buffer_timer > 0.0 or j_held) and weapon_mount != null and weapon_mount.melee_cooldown <= 0.0:
+		if _attack_buffer_timer > 0.0 and weapon_mount != null and weapon_mount.melee_cooldown <= 0.0:
 			_attack_buffer_timer = 0.0
-			_combo_step = (_combo_step % 3) + 1
+			_combo_step = (_combo_step % get_melee_combo_max()) + 1
 			_combo_reset_timer = 0.62
 			var use_counter: bool = _dash_counter_timer > 0.0
 			if use_counter:
 				_dash_counter_timer = 0.0
-			weapon_mount.trigger_katana_combo(_combo_step, false, use_counter, is_overdrive(), aim_dir, self, arena)
+			if has_run_action("act_dash_thrust") and _dash_thrust_timer > 0.0:
+				_dash_thrust_timer = 0.0
+				weapon_mount.trigger_dash_thrust(aim_dir, self, arena)
+			else:
+				weapon_mount.trigger_katana_combo(_combo_step, false, use_counter, is_overdrive(), aim_dir, self, arena)
 
 	# 8. [I] SIDEARM QUICK-FIRE
 	var sidearm_intent: bool = Input.is_action_pressed("sidearm")
@@ -1410,13 +1526,15 @@ func step_player(delta: float, arena: Node) -> void:
 
 	if is_dashing_now:
 		_dash_timer -= delta
+		if _dash_timer <= 0.0 and has_run_action("act_dash_thrust"):
+			_dash_thrust_timer = 0.35
 		pos2d += _dash_dir * (get_effective_speed() * 3.10) * delta
 		_afterimage_timer -= delta
 		if _afterimage_timer <= 0.0:
 			_afterimage_timer = 0.028
 			_emit_afterimage(arena, GameData.COLOR_GOLD if _dash_counter_timer > 0.0 else GameData.COLOR_CYBER_CYAN)
 	elif slash_active:
-		pos2d += (_slash_lunge_vel + move_vec * get_effective_speed() * 0.22) * delta
+		pos2d += (_slash_lunge_vel + move_vec * get_effective_speed() * 0.48) * delta
 	else:
 		pos2d += move_vec * get_effective_speed() * delta
 		pos2d += _slash_lunge_vel * delta
@@ -1480,10 +1598,10 @@ func step_player(delta: float, arena: Node) -> void:
 		)
 
 	# 12. Visual Overlays: Directional Holographic Curved Aegis Shield & Overdrive Aura
-	var guard_active: bool = _parry_window_timer > 0.0 or _is_guarding
+	var guard_active: bool = _parry_window_timer > 0.0 or _is_guarding or _parry_success_flash > 0.0
 	_guard_hit_ripple = maxf(0.0, _guard_hit_ripple - delta * 3.8)
 	if guard_active:
-		_guard_deploy_t = minf(1.0, _guard_deploy_t + delta * 11.5)
+		_guard_deploy_t = minf(1.0, _guard_deploy_t + delta * 35.0)
 		_guard_facing_ang = lerp_angle(_guard_facing_ang, facing_angle, minf(delta * 20.0, 1.0))
 	else:
 		_guard_deploy_t = maxf(0.0, _guard_deploy_t - delta * 10.0)
@@ -1494,6 +1612,7 @@ func step_player(delta: float, arena: Node) -> void:
 		if show_sh:
 			var is_p: bool = _parry_window_timer > 0.0
 			var parry_f: float = clampf(_parry_window_timer / maxf(0.18 + parry_window_bonus, 0.05), 0.0, 1.0) if is_p else 0.0
+			parry_f = maxf(parry_f, _parry_success_flash / 0.18)
 			_guard_shield_root.rotation.y = -_guard_facing_ang
 			var sc_pop: float = 1.0 + parry_f * 0.14 + _guard_hit_ripple * 0.10
 			_guard_shield_root.scale = Vector3(sc_pop, sc_pop, sc_pop)
@@ -1507,18 +1626,19 @@ func step_player(delta: float, arena: Node) -> void:
 				_guard_arc_mat.albedo_color = Color(arc_col.r * (3.2 if is_p else 2.0), arc_col.g * (3.2 if is_p else 2.0), arc_col.b * (3.2 if is_p else 2.0), _guard_deploy_t * 0.85)
 
 	if _overdrive_ring != null:
-		_overdrive_ring.visible = is_overdrive() or _dash_counter_timer > 0.0 or parry_counter_timer > 0.0 or wave_charges >= 3 or neural_mark_charges > 0
+		_overdrive_ring.visible = is_overdrive() or _dash_counter_timer > 0.0 or wave_charges >= 3 or neural_mark_charges > 0
 		if _overdrive_ring.visible:
-			var c_od: Color = GameData.COLOR_CYBER_CYAN if is_hyperclock() else (GameData.COLOR_ABYSS_PURPLE if is_abyss_overdrive() else (GameData.COLOR_GOLD if (_dash_counter_timer > 0.0 or parry_counter_timer > 0.0) else GameData.COLOR_CYBER_CYAN))
+			var c_od: Color = GameData.COLOR_CYBER_CYAN if is_hyperclock() else (GameData.COLOR_ABYSS_PURPLE if is_abyss_overdrive() else (GameData.COLOR_GOLD if (_dash_counter_timer > 0.0) else GameData.COLOR_CYBER_CYAN))
 			_overdrive_ring_mat.albedo_color = c_od * 2.8
 			_overdrive_ring.rotation.y = -_time * (6.2 if is_overdrive() else 4.5)
 			var s_od: float = 1.05 + 0.10 * sin(_time * 14.0)
 			_overdrive_ring.scale = Vector3(s_od, 0.14, s_od)
 
+	_update_riposte_visuals(delta, arena)
 	if _hero_light != null:
 		var base_col: Color = GameData.COLOR_CYBER_CYAN if is_cyber_sync() else (GameData.COLOR_ABYSS_PURPLE if is_abyss_frenzy() else Color(0.28, 0.88, 1.0))
-		_hero_light.light_color = _hero_light_color.lerp(base_col, 0.35)
-		_hero_light.light_energy = (1.15 if is_overdrive() else 0.48) + _hero_light_boost * 0.48
+		_hero_light.light_color = GameData.COLOR_GOLD if parry_counter_timer > 0.0 else _hero_light_color.lerp(base_col, 0.35)
+		_hero_light.light_energy = (2.4 if is_pale_mask_active() else (1.15 if is_overdrive() else 0.48)) + _hero_light_boost * 0.48 + (1.4 if parry_counter_timer > 0.0 else 0.0)
 
 	# On-character one-shot pop alert when Overdrive hits 100% (announces route-specific Ultimate!)
 	if overdrive_meter >= 100.0 and not is_overdrive() and not _overdrive_ready_announced:
@@ -1549,17 +1669,26 @@ func step_player(delta: float, arena: Node) -> void:
 		)
 
 
-func _release_iai_breaker(arena: Node) -> void:
-	_iai_charging = false
-	_j_hold_time = 0.0
-	if weapon_mount != null:
-		weapon_mount.cancel_charge()
-		weapon_mount.trigger_katana_combo(3, true, false, is_overdrive(), aim_dir, self, arena)
-	for k in range(3):
-		_emit_afterimage(arena, GameData.COLOR_GOLD)
+func _update_riposte_visuals(delta: float, arena: Node) -> void:
+	var ready: bool = parry_counter_timer > 0.0 and not _is_dead
+	_riposte_ring.visible = ready
+	weapon_mount.riposte_ratio = parry_counter_timer / RIPOSTE_DURATION if ready else 0.0
+	if _sprite_mat != null:
+		_sprite_mat.set_shader_parameter("telegraph_color", GameData.COLOR_GOLD)
+		_sprite_mat.set_shader_parameter("telegraph_amount", 0.85 if ready else 0.0)
+	if ready:
+		_riposte_mat.set_shader_parameter("remaining", parry_counter_timer / RIPOSTE_DURATION)
+		_riposte_spark_timer -= delta
+		if _riposte_spark_timer <= 0.0:
+			_riposte_spark_timer = 0.10
+			arena.get("vfx").spawn_directional_sparks(pos2d + aim_dir * 22.0, aim_dir, GameData.COLOR_GOLD, 3, 0.5, 45.0, 100.0)
 
 
 func _perform_flash_execute(target: Node3D, arena: Node) -> void:
+	if has_run_action("act_chain_exec") and _exec_chain_count >= 3 and _chain_exec_timer > 0.0:
+		return
+	_attack_buffer_timer = 0.0
+	weapon_mount.cancel_pending_melee()
 	var start_pos: Vector2 = pos2d
 	var t_pos: Vector2 = target.get("pos2d")
 	var dir: Vector2 = (t_pos - start_pos).normalized() if start_pos.distance_squared_to(t_pos) > 4.0 else aim_dir
@@ -1598,7 +1727,7 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 	_j_hold_time = 0.0
 	_is_guarding = false
 	_exec_chain_count += 1
-	_chain_exec_timer = 0.90
+	_chain_exec_timer = 1.1 if has_run_action("act_chain_exec") else 0.90
 	_apply_anim_state(AnimState.SLASH, true)
 
 	# Balanced Resource Fountain: HP heal obeys 6.5s cooldown!
@@ -1608,7 +1737,8 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 	elif _exec_heal_cd_timer <= 0.0:
 		var heal_amt: float = 5.0 + exec_heal_bonus
 		heal(heal_amt)
-		_exec_heal_cd_timer = maxf(1.8, 6.5 - exec_heal_cd_reduction)
+		var gland_sub: float = 2.0 if has_relic("relic_fertile_gland") else 0.0
+		_exec_heal_cd_timer = maxf(1.2, 6.5 - exec_heal_cd_reduction - gland_sub)
 		if arena.get("vfx") != null:
 			arena.get("vfx").spawn_text(pos2d + Vector2(0, -18), "+%d HP" % int(round(heal_amt)), Color(0.28, 1.0, 0.56, 1.0), false)
 	add_sidearm_ammo(42.0)
@@ -1680,6 +1810,8 @@ func _step_animation(delta: float) -> void:
 		_sprite.modulate = Color(3.6, 0.45, 0.65, 1.0)
 	elif _parry_window_timer > 0.0:
 		_sprite.modulate = Color(1.8, 1.55, 0.85, 1.0)
+	elif parry_counter_timer > 0.0:
+		_sprite.modulate = Color(2.2, 1.7, 0.55, 1.0)
 	elif is_overdrive():
 		_sprite.modulate = Color(1.45, 0.82, 1.65, 1.0)
 	elif _dash_counter_timer > 0.0:
@@ -1739,3 +1871,140 @@ func _step_support_weapons(delta: float, arena: Node, nearest: Node3D) -> void:
 				AudioSfx.play("tentacle", 0.10, -2.0)
 			else:
 				_tentacle_timer = 0.25
+
+
+func has_run_action(action_id: String) -> bool:
+	return bool(unlocked_run_actions.get(action_id, false))
+
+func has_relic(relic_id: String) -> bool:
+	return active_relic_id == relic_id and relic_id != ""
+
+func get_melee_combo_max() -> int:
+	return 3
+
+func is_pale_mask_active() -> bool:
+	return has_relic("relic_pale_mask") and _style_rank_id in ["S", "SS", "ABYSS"]
+
+func get_chassis_level(chassis_id: String) -> int:
+	return int(chassis_levels.get(chassis_id, 0))
+
+func unlock_run_action(action_id: String) -> bool:
+	if not GameData.ACTION_UNLOCKS.has(action_id) or has_run_action(action_id):
+		return false
+	unlocked_run_actions[action_id] = true
+	return true
+
+func apply_chassis_upgrade(chassis_id: String) -> bool:
+	if not GameData.CHASSIS_UPGRADES.has(chassis_id):
+		return false
+	var max_lv: int = GameData.CHASSIS_UPGRADES[chassis_id]["prices"].size()
+	var lv: int = get_chassis_level(chassis_id)
+	if lv >= max_lv:
+		return false
+	lv += 1
+	chassis_levels[chassis_id] = lv
+	match chassis_id:
+		"max_hp":
+			max_hp += 12.0
+			hp = minf(hp + 12.0, max_hp)
+			hp_changed.emit(hp, max_hp)
+		"max_guard":
+			max_guard_energy += 15.0
+			guard_energy = minf(guard_energy + 15.0, max_guard_energy)
+			guard_chassis_regen = 1.0 + float(lv) * 0.08
+		"max_ammo":
+			max_sidearm_ammo += 15.0
+			sidearm_ammo = minf(sidearm_ammo + 15.0, max_sidearm_ammo)
+			melee_ammo_bonus += 1.5
+		"revive_core":
+			revive_available = true
+	emit_all_hud_signals()
+	return true
+
+func apply_san_calibration(target_san: float) -> bool:
+	if not has_run_action("act_san_preset") or target_san not in [60.0, 80.0, 25.0]:
+		return false
+	san = target_san
+	var new_route: int = get_san_route()
+	_last_san_tier = new_route
+	san_changed.emit(san, max_san, get_san_state_label())
+	if new_route == SanRoute.CYBER_SYNC:
+		san_route_changed.emit("🔵 精密义体协议校准 // CYBER SYNC (SAN 80)", GameData.COLOR_CYBER_CYAN, true)
+	elif new_route == SanRoute.ABYSS_FRENZY:
+		san_route_changed.emit("🟣 深渊狂化校准 // ABYSS FRENZY (SAN 25)", GameData.COLOR_ABYSS_PURPLE, false)
+	return true
+
+func consume_double_volley() -> bool:
+	if _double_volley_timer <= 0.0:
+		return false
+	_double_volley_timer = 0.0
+	return true
+
+func on_sidearm_fired() -> void:
+	_quick_reload_timer = 0.45
+
+func on_melee_hit(arena: Node) -> void:
+	if has_run_action("act_quick_reload") and _quick_reload_timer > 0.0:
+		_quick_reload_timer = 0.0
+		add_sidearm_ammo(18.0)
+		if weapon_mount != null:
+			weapon_mount.sidearm_cooldown = 0.0
+		if arena.get("vfx") != null:
+			arena.get("vfx").spawn_text(pos2d + Vector2(0, -40), "⚡ 瞬切装填!", GameData.COLOR_GOLD, true)
+
+func try_phase_dash(direction: Vector2, arena: Node) -> bool:
+	var second_dash: bool = has_run_action("act_double_dash") and _second_dash_available and _second_dash_window > 0.0
+	if _is_dead or _dash_timer > 0.0 or _exec_anim_timer > 0.0 or _parry_whiff_stun_timer > 0.0:
+		return false
+	if second_dash and guard_energy < 14.0:
+		return false
+	if not second_dash and _dash_cd_timer > 0.0:
+		return false
+	_dash_dir = direction.normalized()
+	if _dash_dir.length() < 0.1:
+		_dash_dir = Vector2.RIGHT
+	if second_dash:
+		guard_energy -= 14.0
+		_second_dash_available = false
+		_second_dash_window = 0.0
+	else:
+		_second_dash_available = has_run_action("act_double_dash")
+		_second_dash_window = 0.63
+	_attack_buffer_timer = 0.0
+	weapon_mount.cancel_pending_melee()
+	_dash_timer = 0.18
+	_dash_cd_timer = dash_cooldown
+	_hit_anim_timer = 0.0
+	_slash_anim_timer = 0.0
+	_brace_timer = 0.0
+	_iai_charging = false
+	_j_hold_time = 0.0
+	_is_guarding = false
+	_parry_window_timer = 0.0
+	_slash_lunge_vel = Vector2.ZERO
+	if weapon_mount != null:
+		weapon_mount.cancel_charge()
+	_afterimage_timer = 0.0
+	_apply_anim_state(AnimState.DASH, true)
+	AudioSfx.play("dash", 0.08)
+
+	var perfect_dodge: bool = false
+	if arena.has_method("check_perfect_dodge_threat"):
+		perfect_dodge = bool(arena.call("check_perfect_dodge_threat", pos2d))
+	if perfect_dodge:
+		_dash_cd_timer = 0.14
+		_dash_counter_timer = 1.65
+		add_sidearm_ammo(22.0 + float(graze_retaliate_level) * 8.0)
+		add_overdrive(16.0 + float(graze_retaliate_level) * 4.0)
+		modify_san(2.0)
+		if graze_retaliate_level > 0 and arena.has_method("fire_graze_retaliation"):
+			arena.call("fire_graze_retaliation", pos2d, graze_retaliate_level)
+		if arena.has_method("on_player_perfect_dodge"):
+			arena.call("on_player_perfect_dodge", pos2d, _dash_dir)
+	else:
+		if arena.has_method("on_player_dash_start"):
+			arena.call("on_player_dash_start", pos2d, _dash_dir)
+	if dash_nova_level > 0 and arena.has_method("fire_dash_nova"):
+		arena.call("fire_dash_nova", pos2d, dash_nova_level)
+
+	return true

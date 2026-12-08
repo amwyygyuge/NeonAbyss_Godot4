@@ -76,7 +76,7 @@ const PLAYER_ANIM_SHEETS: Dictionary = {
 const CYBER_HAND_TEXTURE := "res://assets/weapons/cyber_grip_hand.png"
 
 ## Gun-Blade Integrated Combat Arsenal:
-## - Primary Melee (J): Cyber High-Frequency Katana (3-hit combo + Hold-J Iai Breaker + Bullet-Harvest Wave)
+## - Primary Melee (J): Cyber High-Frequency Katana (3-hit combo + 点按连斩（长按不连发） + Bullet-Harvest Wave)
 ## - Sidearm Firearms (I): Quick-fire using Kinetic Ammo charged by Katana hits / Parries / Executions (1-3 or Q/E switch)
 const SIDEARM_ORDER: Array[String] = [
 	"pulse_rifle",
@@ -365,6 +365,65 @@ const ENEMIES: Dictionary = {
 		"sheet_rows": 3,
 		"anim_fps": 14.0,
 	},
+	"deep_one_raider": {
+		"id": "deep_one_raider",
+		"name": "深潜者突击兵",
+		"hp": 96.0,
+		"stagger_max": 64.0,
+		"speed": 215.0,
+		"radius": 17.0,
+		"contact_damage": 16.0,
+		"xp": 26,
+		"score": 105,
+		"color": Color(0.14, 0.86, 0.68, 1.0),
+		"accent": Color(0.49, 1.0, 0.0, 1.0),
+		"ai": "deep_one",
+		"sprite_path": "res://assets/sprites/enemy_husk.png",
+		"sheet_path": "res://assets/sprites/enemy_husk_sheet.png",
+		"sheet_cols": 4,
+		"sheet_rows": 3,
+		"anim_fps": 20.0,
+	},
+	"star_spawn_brood": {
+		"id": "star_spawn_brood",
+		"name": "星之眷属卵囊体",
+		"hp": 175.0,
+		"stagger_max": 95.0,
+		"speed": 92.0,
+		"radius": 23.0,
+		"contact_damage": 15.0,
+		"xp": 44,
+		"score": 165,
+		"color": Color(0.32, 0.88, 0.36, 1.0),
+		"accent": Color(0.62, 0.24, 0.96, 1.0),
+		"ai": "brood_caster",
+		"shoot_cd": 2.1,
+		"preferred_dist": 270.0,
+		"sprite_path": "res://assets/sprites/enemy_tentacle.png",
+		"sheet_path": "res://assets/sprites/enemy_tentacle_sheet.png",
+		"sheet_cols": 4,
+		"sheet_rows": 3,
+		"anim_fps": 12.0,
+	},
+	"spawn_larva": {
+		"id": "spawn_larva",
+		"name": "深渊触手幼体",
+		"hp": 38.0,
+		"stagger_max": 28.0,
+		"speed": 250.0,
+		"radius": 12.0,
+		"contact_damage": 12.0,
+		"xp": 8,
+		"score": 30,
+		"color": Color(0.55, 1.0, 0.22, 1.0),
+		"accent": Color(1.0, 0.16, 0.42, 1.0),
+		"ai": "chaser",
+		"sprite_path": "res://assets/sprites/enemy_bomber.png",
+		"sheet_path": "res://assets/sprites/enemy_bomber_sheet.png",
+		"sheet_cols": 4,
+		"sheet_rows": 3,
+		"anim_fps": 22.0,
+	},
 	"boss_cthulhu_os": {
 		"id": "boss_cthulhu_os",
 		"name": "深渊主机 // CTHULHU-OS",
@@ -387,10 +446,47 @@ const ENEMIES: Dictionary = {
 	},
 }
 
+const CHASSIS_UPGRADES: Dictionary = {
+	"max_hp": {"name": "纳米骨骼强化", "prices": [35, 50, 70, 95, 125], "desc": "本局最大生命 +12 HP 并立即回复 +12 HP"},
+	"max_guard": {"name": "神经弧盾电容", "prices": [40, 60, 85, 110], "desc": "本局护盾上限 +15 / 回复速率 +8%"},
+	"max_ammo": {"name": "压弹矩阵弹匣", "prices": [40, 60, 85, 110], "desc": "本局弹药上限 +15 / 太刀命中回弹 +1.5"},
+	"reroll_charges": {"name": "黑市芯片刷新权", "prices": [35, 55, 80], "desc": "立即 +1 次升级选卡 [R] 重骰机会（含每章保底）"},
+	"revive_core": {"name": "紧急备用义心", "prices": [140], "desc": "本局一次致命伤神经重启：回复40% HP / 1.4s无敌"},
+}
+const ACTION_UNLOCKS: Dictionary = {
+	"act_double_dash": {"name": "二段相位冲刺", "cost": 65, "desc": "[K] 冲刺结束0.45s内可二次冲刺，消耗14护盾"},
+	"act_dash_thrust": {"name": "闪避突刺斩", "cost": 75, "desc": "冲刺结束0.35s内 [J]：120px穿刺 / 1.35倍伤害"},
+	"act_quick_reload": {"name": "枪刀瞬切装填", "cost": 85, "desc": "[I]后0.45s内 [J] 命中：+18弹药 / 清零枪械冷却"},
+	"act_riposte_wave": {"name": "金光反击大剑气", "cost": 105, "desc": "弹反金光态 [J] 额外释放120%伤害穿透新月剑气"},
+	"act_chain_exec": {"name": "链式瞬闪三连斩", "cost": 115, "desc": "[U]后1.1s内540px连锁，最多3链 / 第3链金色震荡"},
+	"act_san_preset": {"name": "SAN 神经校准仪", "cost": 90, "desc": "本局在商店解锁随时三档切换：60均衡 / 80精密 / 25狂化"},
+}
+const SHOP_SUPPLIES: Dictionary = {
+	"supply_medkit": {"name": "纳米急救凝胶", "cost": 35, "desc": "立即回复 +35 HP"},
+	"supply_san_cyber": {"name": "神经稳定剂", "cost": 30, "desc": "立即 SAN +22（快速推进至精密义体）"},
+	"supply_san_abyss": {"name": "古神低语安瓿", "cost": 30, "desc": "立即 SAN -22 并充能 +30% 超载（推向深渊狂化）"},
+	"supply_reroll_ticket": {"name": "黑市单次重骰券", "cost": 25, "desc": "立即 +1 次本局选卡 [R] 重骰次数"},
+}
+const PROTOCOL_HEAT_TABLE: Dictionary = {
+	"proto_haste": 1,
+	"proto_tight_parry": 2,
+	"proto_elite_surge": 2,
+	"proto_san_drift": 1,
+	"proto_glass_hero": 2,
+	"proto_boss_frenzy": 3,
+}
+const SYNERGY_DEFS: Dictionary = {
+	"syn_parry": {"name": "皇家弹反", "short": "⚡", "color": Color("ffd23f"), "desc": "皇家反制协议：1.0s共享金光窗口 / 两次反击 / 150px零伤削韧环"},
+	"syn_katana": {"name": "次元刀术", "short": "刀", "color": Color("00f0ff"), "desc": "次元残影斩：终段重斩刀痕0.42s后爆裂 / 65%必暴伤害"},
+	"syn_gunblade": {"name": "全弹倾泻", "short": "枪", "color": Color("ff9f1c"), "desc": "全弹倾泻回路：切枪+25弹药 / 1.2s内下一枪双倍齐射 / 冷却2.2s"},
+	"syn_dodge_exec": {"name": "幻影死神", "short": "血", "color": Color("ff2a6d"), "desc": "极限闪避1.2s内340px强制处决一名非Boss / Boss斩杀双伤"},
+}
+
 const UPGRADES: Array[Dictionary] = [
 	# --- Cyber Action Modules (Parry / Katana / Gun-Blade / Dodge Archetypes, boosts SAN >= 75 Cyber Sync!) ---
 	{
 		"id": "cyber_parry_arc",
+		"synergy": "syn_parry",
 		"name": "神经反制电弧",
 		"faction": "cyber",
 		"tag": "弹反流派",
@@ -402,6 +498,7 @@ const UPGRADES: Array[Dictionary] = [
 	},
 	{
 		"id": "cyber_parry_prism",
+		"synergy": "syn_parry",
 		"name": "相位折射棱镜",
 		"faction": "cyber",
 		"tag": "弹反流派",
@@ -413,6 +510,7 @@ const UPGRADES: Array[Dictionary] = [
 	},
 	{
 		"id": "cyber_gunblade_core",
+		"synergy": "syn_gunblade",
 		"name": "枪斗磁轨核心",
 		"faction": "cyber",
 		"tag": "枪斗流派",
@@ -424,6 +522,7 @@ const UPGRADES: Array[Dictionary] = [
 	},
 	{
 		"id": "cyber_iai_afterimage",
+		"synergy": "syn_katana",
 		"name": "终结残影剑气",
 		"faction": "cyber",
 		"tag": "太刀流派",
@@ -435,6 +534,7 @@ const UPGRADES: Array[Dictionary] = [
 	},
 	{
 		"id": "cyber_resonance_blade",
+		"synergy": "syn_katana",
 		"name": "高频共振刃",
 		"faction": "cyber",
 		"tag": "太刀流派",
@@ -446,6 +546,7 @@ const UPGRADES: Array[Dictionary] = [
 	},
 	{
 		"id": "cyber_thruster",
+		"synergy": "syn_dodge_exec",
 		"name": "相位推进靴",
 		"faction": "cyber",
 		"tag": "闪避流派",
@@ -457,6 +558,7 @@ const UPGRADES: Array[Dictionary] = [
 	},
 	{
 		"id": "cyber_ammo_capacitor",
+		"synergy": "syn_gunblade",
 		"name": "战术节弹回路",
 		"faction": "cyber",
 		"tag": "枪斗流派",
@@ -468,6 +570,7 @@ const UPGRADES: Array[Dictionary] = [
 	},
 	{
 		"id": "cyber_unlock_drone",
+		"synergy": "syn_parry",
 		"name": "部署：战术拦截无人机",
 		"faction": "cyber",
 		"tag": "战术辅助",
@@ -480,6 +583,7 @@ const UPGRADES: Array[Dictionary] = [
 	# --- Eldritch High-Risk Action Blessings (Drains SAN <= 30 to awaken Abyss Frenzy!) ---
 	{
 		"id": "eldritch_blood_lens",
+		"synergy": "syn_dodge_exec",
 		"name": "血瞳处决镜片",
 		"faction": "eldritch",
 		"tag": "处决流派",
@@ -491,6 +595,7 @@ const UPGRADES: Array[Dictionary] = [
 	},
 	{
 		"id": "eldritch_flesh_siphon",
+		"synergy": "syn_dodge_exec",
 		"name": "血肉吞噬神经",
 		"faction": "eldritch",
 		"tag": "处决流派",
@@ -502,6 +607,7 @@ const UPGRADES: Array[Dictionary] = [
 	},
 	{
 		"id": "eldritch_void_echo",
+		"synergy": "syn_dodge_exec",
 		"name": "虚空爆影闪步",
 		"faction": "eldritch",
 		"tag": "闪避流派",
@@ -513,6 +619,7 @@ const UPGRADES: Array[Dictionary] = [
 	},
 	{
 		"id": "eldritch_whisper_frenzy",
+		"synergy": "syn_gunblade",
 		"name": "深渊超载低语",
 		"faction": "eldritch",
 		"tag": "狂暴流派",
@@ -524,6 +631,7 @@ const UPGRADES: Array[Dictionary] = [
 	},
 	{
 		"id": "eldritch_graze_feast",
+		"synergy": "syn_dodge_exec",
 		"name": "擦弹虚空反噬",
 		"faction": "eldritch",
 		"tag": "闪避流派",
@@ -535,6 +643,7 @@ const UPGRADES: Array[Dictionary] = [
 	},
 	{
 		"id": "eldritch_tentacle",
+		"synergy": "syn_katana",
 		"name": "古神契约：深渊触手鞭",
 		"faction": "eldritch",
 		"tag": "深渊辅助",

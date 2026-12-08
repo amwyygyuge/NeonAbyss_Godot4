@@ -18,6 +18,14 @@ var ai_type: String = "chaser"
 var is_boss: bool = false
 var is_phantom: bool = false
 var _phantom_life: float = 0.0
+var cryo_timer: float = 0.0
+var bleed_timer: float = 0.0
+var bleed_dps: float = 0.0
+var front_armor_ratio: float = 0.0
+var facing_dir: Vector2 = Vector2.RIGHT
+var _deep_one_combo_left: int = 0
+var _deep_one_stealthed: bool = false
+var _deep_one_ripple_cd: float = 0.0
 var max_hp: float = 88.0
 var hp: float = 88.0
 var max_stagger: float = 60.0
@@ -100,6 +108,7 @@ func setup(id: String, spawn_pos: Vector2, difficulty_scale: float = 1.0) -> voi
 	var cfg: Dictionary = GameData.ENEMIES.get(id, GameData.ENEMIES["cyber_husk"])
 	display_name = str(cfg["name"])
 	ai_type = str(cfg["ai"])
+	front_armor_ratio = float(cfg.get("front_armor_ratio", 0.0))
 	is_boss = bool(cfg.get("is_boss", false))
 	max_hp = float(cfg["hp"]) * (1.0 if is_boss else difficulty_scale)
 	hp = max_hp
@@ -464,15 +473,30 @@ func launch_as_bomb(dir: Vector2, launch_speed: float = 740.0) -> void:
 	lunge_timer = 0.0
 
 
+func apply_cryo(duration: float = 4.0) -> void:
+	cryo_timer = maxf(cryo_timer, duration)
+
+
+func apply_bleed(dps: float, duration: float = 3.0) -> void:
+	bleed_dps = maxf(bleed_dps, dps)
+	bleed_timer = maxf(bleed_timer, duration)
+
+
 func take_damage(
 	amount: float,
 	kb_dir: Vector2 = Vector2.ZERO,
 	kb_force: float = 120.0,
 	stagger_dmg: float = 0.0,
 	hitstun_dur: float = 0.0,
-	is_heavy_melee: bool = false
+	is_heavy_melee: bool = false,
+	ignores_armor: bool = false
 ) -> bool:
-	var final_dmg: float = amount * (1.28 if staggered_timer > 0.0 else 1.0)
+	var armor_mult: float = 1.0
+	if front_armor_ratio > 0.0 and not ignores_armor and staggered_timer <= 0.0 and kb_dir.length_squared() > 0.001:
+		var incoming_from_front: bool = facing_dir.normalized().dot(-kb_dir.normalized()) >= 0.50
+		if incoming_from_front:
+			armor_mult = clampf(1.0 - front_armor_ratio, 0.1, 1.0)
+	var final_dmg: float = amount * armor_mult * (1.28 if staggered_timer > 0.0 else 1.0)
 	hp -= final_dmg
 	_hp_trail_delay = 0.14
 	last_hit_interrupted = false
@@ -505,7 +529,8 @@ func take_damage(
 			last_hit_interrupted = true
 
 	if stagger_dmg > 0.0 and hp > 0.0:
-		add_stagger(stagger_dmg)
+		var cryo_stag_mult: float = 1.40 if cryo_timer > 0.0 else 1.0
+		add_stagger(stagger_dmg * cryo_stag_mult)
 	_refresh_bars()
 	if is_boss and _boss_phase == 1 and hp <= max_hp * 0.5:
 		_boss_phase = 2
@@ -540,6 +565,15 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 		_hit_shake_timer = maxf(0.0, _hit_shake_timer - delta)
 	if _melee_cd > 0.0:
 		_melee_cd -= delta
+	if cryo_timer > 0.0:
+		cryo_timer = maxf(0.0, cryo_timer - delta)
+	if bleed_timer > 0.0:
+		bleed_timer = maxf(0.0, bleed_timer - delta)
+		hp -= bleed_dps * delta
+		_refresh_bars()
+		if hp <= 0.0:
+			arena.call("_on_enemy_killed", self, Vector2.RIGHT, false)
+			return false
 	_hit_squash = _hit_squash.lerp(Vector2.ONE, minf(delta * 16.0, 1.0))
 	_hit_tilt_z = lerpf(_hit_tilt_z, 0.0, minf(delta * 13.0, 1.0))
 
@@ -604,12 +638,13 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 	var nav_dir: Vector2 = dir
 	if not is_boss and _hover_height < 0.2 and arena.get("stage") != null and arena.get("stage").nav != null:
 		nav_dir = arena.get("stage").nav.get_flow_dir(pos2d, player_pos)
+	facing_dir = dir
 	var aggro_mult: float = 1.0 + madness_ratio * 0.16
 
 	# Active lunge strike (Gold = Parryable, Crimson = Unblockable)
 	if lunge_timer > 0.0:
 		lunge_timer -= delta
-		pos2d += lunge_dir * (speed * (3.55 if not lunge_parryable else 3.20)) * delta
+		pos2d += lunge_dir * (get_move_speed() * (3.55 if not lunge_parryable else 3.20)) * delta
 		if not lunge_hit_done and dist <= radius + 26.0:
 			lunge_hit_done = true
 			var lunge_dmg: float = contact_damage * (1.55 if not lunge_parryable else 1.25)
@@ -638,7 +673,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 			_begin_telegraph(0.42, "parryable", dir, arena)
 			_melee_cd = 2.0
 		else:
-			pos2d += nav_dir * speed * delta
+			pos2d += nav_dir * get_move_speed() * delta
 		_clamp_and_sync_visuals(delta, dir, arena)
 		return true
 
@@ -650,20 +685,20 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 				_begin_telegraph(0.50 if is_red_unblock else 0.42, "unblockable" if is_red_unblock else "parryable", dir, arena)
 				_melee_cd = 1.45
 			else:
-				pos2d += nav_dir * speed * aggro_mult * delta
+				pos2d += nav_dir * get_move_speed() * aggro_mult * delta
 		"bomber":
-			pos2d += nav_dir * speed * aggro_mult * delta
+			pos2d += nav_dir * get_move_speed() * aggro_mult * delta
 			if dist <= _explosion_radius * 0.56:
 				arena.call("spawn_hazard_zone", pos2d, _explosion_radius, contact_damage * 1.45, 0.52, Color(1.0, 0.45, 0.08, 1.0))
 				return false
 		"shooter":
 			if dist > _preferred_dist + 40.0:
-				pos2d += nav_dir * speed * delta
+				pos2d += nav_dir * get_move_speed() * delta
 			elif dist < _preferred_dist - 60.0:
-				pos2d -= dir * speed * 0.72 * delta
+				pos2d -= dir * get_move_speed() * 0.72 * delta
 			else:
 				var strafe := Vector2(-dir.y, dir.x) * sin(_time * 1.7)
-				pos2d += strafe * speed * 0.75 * delta
+				pos2d += strafe * get_move_speed() * 0.75 * delta
 			_shoot_timer -= delta * aggro_mult
 			if _shoot_timer <= 0.0:
 				_shoot_timer = _shoot_cd
@@ -671,7 +706,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 				_begin_telegraph(0.36, "parryable", dir, arena)
 		"hazard_caster":
 			if dist > _preferred_dist:
-				pos2d += nav_dir * speed * delta
+				pos2d += nav_dir * get_move_speed() * delta
 			_shoot_timer -= delta * aggro_mult
 			if _shoot_timer <= 0.0:
 				_shoot_timer = _shoot_cd
@@ -683,11 +718,39 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 				_begin_telegraph(0.50 if red_cleave else 0.42, "unblockable" if red_cleave else "parryable", dir, arena)
 				_melee_cd = 1.55
 			else:
-				pos2d += nav_dir * speed * aggro_mult * delta
+				pos2d += nav_dir * get_move_speed() * aggro_mult * delta
 				_shoot_timer -= delta * aggro_mult
 				if _shoot_timer <= 0.0:
 					_shoot_timer = _shoot_cd
 					_begin_telegraph(0.46, "unblockable", dir, arena)
+		"deep_one":
+			_deep_one_stealthed = dist > 190.0 and telegraph_timer <= 0.0 and lunge_timer <= 0.0
+			if _deep_one_stealthed:
+				_deep_one_ripple_cd -= delta
+				if _deep_one_ripple_cd <= 0.0 and arena.get("vfx") != null:
+					_deep_one_ripple_cd = 0.34
+					arena.get("vfx").spawn_ring(pos2d, 4.0, 26.0, Color(0.18, 0.96, 0.78, 0.75), 0.35, 2.0)
+			if _deep_one_combo_left > 0 and _melee_cd <= 0.0:
+				_deep_one_combo_left -= 1
+				_deep_one_stealthed = false
+				_begin_telegraph(0.32, "parryable", dir, arena)
+				_melee_cd = 0.42 if _deep_one_combo_left > 0 else 1.65
+			elif dist <= 165.0 and _melee_cd <= 0.0:
+				_deep_one_stealthed = false
+				_deep_one_combo_left = 1
+				_begin_telegraph(0.36, "parryable", dir, arena)
+				_melee_cd = 0.42
+			else:
+				pos2d += nav_dir * get_move_speed() * aggro_mult * delta
+		"brood_caster":
+			if dist > _preferred_dist + 40.0:
+				pos2d += nav_dir * get_move_speed() * delta
+			elif dist < _preferred_dist - 60.0:
+				pos2d -= dir * get_move_speed() * 0.65 * delta
+			_shoot_timer -= delta * aggro_mult
+			if _shoot_timer <= 0.0:
+				_shoot_timer = _shoot_cd
+				_begin_telegraph(0.42, "parryable", dir, arena)
 		"boss":
 			_step_boss(delta, player_pos, dir, dist, arena)
 
@@ -708,8 +771,28 @@ func _begin_telegraph(dur: float, kind: String, dir: Vector2, _arena: Node = nul
 
 func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node) -> void:
 	var kind: String = telegraph_kind
-	telegraph_kind = ""
 	match ai_type:
+		"deep_one":
+			lunge_timer = 0.22
+			lunge_hit_done = false
+			lunge_parryable = true
+			lunge_dir = dir
+		"brood_caster":
+			AudioSfx.play("enemy_shoot", 0.08, -1.0)
+			for bi in range(-1, 2):
+				var bdir: Vector2 = dir.rotated(float(bi) * 0.24)
+				arena.call("spawn_projectile", pos2d + bdir * 26.0, bdir, 215.0, contact_damage, GameData.COLOR_ABYSS_GREEN, false, 8.2, 0, 4.6, false, 0.0, 12.0, false, "eldritch_orb")
+		"boss":
+			if kind == "boss_tentacle_sweep":
+				lunge_timer = 0.26
+				lunge_hit_done = false
+				lunge_parryable = true
+				lunge_dir = dir
+				if arena.get("vfx") != null:
+					arena.get("vfx").spawn_slash_arc(pos2d, dir.angle(), 210.0, deg_to_rad(140.0), 1.0, GameData.COLOR_GOLD, GameData.COLOR_ABYSS_GREEN, 0.26)
+				if pos2d.distance_to(player_pos) <= 215.0:
+					arena.call("resolve_enemy_melee_attack", self, contact_damage * 1.2, dir, true)
+					lunge_hit_done = true
 		"chaser":
 			lunge_timer = 0.24
 			lunge_hit_done = false
@@ -801,6 +884,10 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 			_sprite.modulate = Color(p_blink * 1.15, p_blink * 0.85, p_blink * 0.35, 1.0)
 		elif telegraph_timer > 0.0:
 			_sprite.modulate = Color(1.08, 1.08, 1.10, 0.88 if is_phantom else 1.0)
+		elif cryo_timer > 0.0:
+			_sprite.modulate = Color(0.55, 1.25, 1.75, 0.28 if _deep_one_stealthed else 1.0)
+		elif _deep_one_stealthed:
+			_sprite.modulate = Color(0.32, 0.95, 0.82, 0.28)
 		elif is_phantom:
 			var ph_a: float = 0.56 + 0.14 * sin(_time * 12.0)
 			_sprite.modulate = Color(1.45, 0.42, 1.85, ph_a)
@@ -812,7 +899,7 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 		if _sprite_mat != null:
 			_sprite_mat.set_shader_parameter("flip_x", 1.0 if _sprite.flip_h else 0.0)
 			if telegraph_timer > 0.0:
-				var t_col: Color = GameData.COLOR_GOLD if telegraph_kind == "parryable" else GameData.COLOR_ABYSS_CRIMSON
+				var t_col: Color = GameData.COLOR_GOLD if (telegraph_kind == "parryable" or telegraph_kind == "boss_tentacle_sweep") else GameData.COLOR_ABYSS_CRIMSON
 				var t_prog: float = 1.0 - clampf(telegraph_timer / maxf(telegraph_duration, 0.05), 0.0, 1.0)
 				var t_amt: float = clampf(0.42 + t_prog * 0.58 + 0.14 * sin(_time * 28.0), 0.0, 1.0)
 				_sprite_mat.set_shader_parameter("telegraph_color", t_col)
@@ -823,7 +910,7 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 	if _ground_glow != null and _ground_glow_mat != null:
 		var g_pulse: float = 0.86 + 0.16 * sin(_time * 3.8 + _pulse_phase)
 		if telegraph_timer > 0.0:
-			var tc: Color = GameData.COLOR_GOLD if telegraph_kind == "parryable" else GameData.COLOR_ABYSS_CRIMSON
+			var tc: Color = GameData.COLOR_GOLD if (telegraph_kind == "parryable" or telegraph_kind == "boss_tentacle_sweep") else GameData.COLOR_ABYSS_CRIMSON
 			_ground_glow_mat.albedo_color = Color(tc.r, tc.g, tc.b, 0.68)
 			_ground_glow.scale = Vector3(1.22, 1.22, 1.0)
 		elif staggered_timer > 0.0:
@@ -833,7 +920,8 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 			_ground_glow_mat.albedo_color = Color(_ground_glow_base_col.r, _ground_glow_base_col.g, _ground_glow_base_col.b, _ground_glow_base_col.a * g_pulse)
 			_ground_glow.scale = Vector3(g_pulse, g_pulse, 1.0)
 
-	var can_exec: bool = is_executable()
+	var reaper_marked: bool = arena.has_method("is_reaper_target") and bool(arena.call("is_reaper_target", self))
+	var can_exec: bool = is_executable() or reaper_marked
 	if _exec_ring != null:
 		_exec_ring.visible = can_exec
 		if can_exec:
@@ -887,10 +975,10 @@ func spawn_death_dissolve(parent_node: Node) -> void:
 
 func _step_boss(delta: float, player_pos: Vector2, dir: Vector2, dist: float, arena: Node) -> void:
 	if dist > 230.0:
-		pos2d += dir * speed * (1.28 if _boss_phase == 2 else 1.0) * delta
+		pos2d += dir * get_move_speed() * (1.28 if _boss_phase == 2 else 1.0) * delta
 	else:
 		var orbit := Vector2(-dir.y, dir.x)
-		pos2d += orbit * speed * 0.8 * delta
+		pos2d += orbit * get_move_speed() * 0.8 * delta
 
 	_boss_spiral_angle += delta * (1.7 if _boss_phase == 2 else 1.05)
 	_shoot_timer -= delta
@@ -944,3 +1032,7 @@ func _step_boss(delta: float, player_pos: Vector2, dir: Vector2, dist: float, ar
 					for i in range(4):
 						var offset := Vector2.from_angle(float(i) * (TAU * 0.25) + _time) * 95.0
 						arena.call("spawn_hazard_zone", player_pos + offset, 84.0, 24.0, 0.84, GameData.COLOR_ABYSS_CRIMSON)
+
+
+func get_move_speed() -> float:
+	return speed * (0.65 if cryo_timer > 0.0 else 1.0)

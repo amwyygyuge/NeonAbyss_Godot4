@@ -4,7 +4,7 @@ extends Node
 ## Global CJK theme, post-process shader, game states, targeted room-reward upgrade pools,
 ## Build Inspector [B], DevTools [F1] & persistent SaveManager integration.
 
-enum GameState { TITLE, PLAYING, LEVEL_UP, PAUSED, GAME_OVER }
+enum GameState { TITLE, PLAYING, LEVEL_UP, SHOP, PAUSED, GAME_OVER }
 
 var state: GameState = GameState.TITLE
 var arena: CombatArena = null
@@ -20,6 +20,7 @@ var _unlock_doors_after_modal: bool = false
 var _current_choices: Array[Dictionary] = []
 var _levelup_lock_timer: float = 0.0
 var _upgrade_focus_idx: int = 1
+var reroll_charges: int = 0
 
 
 func _ready() -> void:
@@ -72,6 +73,14 @@ func _setup_post_process_layer() -> void:
 
 
 func _connect_signals() -> void:
+	hud.reroll_pressed.connect(_reroll_upgrades)
+	hud.shop_modal.offer_buy_requested.connect(_on_shop_buy_offer)
+	hud.shop_modal.refresh_requested.connect(_on_shop_refresh)
+	hud.shop_modal.san_preset_selected.connect(_on_shop_san_preset)
+	hud.shop_modal.closed.connect(_on_shop_closed)
+	arena.player.synergy_changed.connect(hud.update_synergies)
+	arena.shop_requested.connect(_open_black_market_shop)
+	arena.credits_updated.connect(hud.update_credits)
 	hud.start_game_pressed.connect(_start_run)
 	hud.restart_game_pressed.connect(_start_run)
 	hud.resume_pressed.connect(_toggle_pause)
@@ -147,6 +156,10 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if hud.relic_modal.is_open():
+		return
+	if state == GameState.SHOP or (hud.shop_modal != null and hud.shop_modal.is_open()):
+		return
 	if event is InputEventMouseButton and event.pressed and state == GameState.PLAYING:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -165,6 +178,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif key_ev.keycode == KEY_F9 and state == GameState.PLAYING:
 			arena.force_spawn_boss()
 		elif state == GameState.TITLE:
+			if key_ev.keycode == KEY_G:
+				hud.relic_modal.open()
+				return
 			if key_ev.keycode == KEY_J or key_ev.keycode == KEY_ENTER or key_ev.keycode == KEY_SPACE:
 				_start_run()
 		elif state == GameState.GAME_OVER:
@@ -214,6 +230,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					_upgrade_focus_idx = 2
 					AudioSfx.play_ui("ui_hover", 0.04, -1.0)
 					hud.set_upgrade_focus(2)
+			elif key_ev.keycode == KEY_R:
+				_reroll_upgrades()
 			elif key_ev.keycode == KEY_ENTER or key_ev.keycode == KEY_KP_ENTER or key_ev.keycode == KEY_SPACE:
 				var chosen_i: int = clampi(_upgrade_focus_idx, 0, n_c - 1)
 				_on_upgrade_chosen(_current_choices[chosen_i])
@@ -233,7 +251,9 @@ func _toggle_build_inspector() -> void:
 			get_tree().paused = false
 			AudioSfx.set_menu_duck(false)
 	else:
-		overlay.show_build_inspector(arena.player.get_build_summary())
+		var summary: Dictionary = arena.player.get_build_summary()
+		summary["abyss_credits"] = arena.shop_mgr.abyss_credits
+		overlay.show_build_inspector(summary)
 		if state == GameState.PLAYING:
 			state = GameState.PAUSED
 			get_tree().paused = true
@@ -271,6 +291,7 @@ func _on_dev_action(action: String, arg: Variant) -> void:
 		"set_san":
 			arena.dev_set_san(float(arg))
 		"switch_stage":
+			reset_chapter_rerolls()
 			var sid: String = str(arg)
 			SaveManager.set_selected_stage(sid)
 			overlay.set_selected_stage(sid)
@@ -278,6 +299,8 @@ func _on_dev_action(action: String, arg: Variant) -> void:
 
 
 func _start_run() -> void:
+	if hud.shop_modal != null and hud.shop_modal.is_open():
+		hud.shop_modal.close()
 	AudioSfx.play("ui_click", 0.04)
 	_pending_reward_pools.clear()
 	_unlock_doors_after_modal = false
@@ -290,6 +313,8 @@ func _start_run() -> void:
 	state = GameState.PLAYING
 	hud.show_gameplay()
 	arena.start_new_run(SaveManager.last_selected_stage)
+	reset_chapter_rerolls()
+	hud.update_credits(arena.shop_mgr.abyss_credits)
 	hud.update_weapons(arena.player.weapon_levels)
 
 
@@ -297,6 +322,9 @@ func _toggle_pause() -> void:
 	if state == GameState.PLAYING:
 		state = GameState.PAUSED
 		get_tree().paused = true
+		var pause_summary: Dictionary = arena.player.get_build_summary()
+		pause_summary["abyss_credits"] = arena.shop_mgr.abyss_credits
+		hud.set_pause_build_summary(pause_summary)
 		hud.set_pause_visible(true)
 		AudioSfx.play_ui("ui_click", 0.04)
 		AudioSfx.set_menu_duck(true)
@@ -383,7 +411,7 @@ func _open_next_upgrade_modal() -> void:
 	_upgrade_focus_idx = 1 if _current_choices.size() >= 2 else 0
 	get_tree().paused = true
 	AudioSfx.set_menu_duck(true)
-	hud.show_upgrade_choices(_current_choices)
+	hud.show_upgrade_choices(_current_choices, arena.player.synergy_mgr.counts, reroll_charges)
 	hud.set_upgrade_lock_progress(0.0, _upgrade_focus_idx)
 
 
@@ -416,14 +444,16 @@ func _end_run(victory: bool) -> void:
 	overlay.hide_build_inspector()
 	var wave_reached: int = arena.director.wave_number
 	var total_waves: int = arena.director.total_waves
-	var earned_shards: int = SaveManager.record_run_end(
+	var run_summary: Dictionary = SaveManager.record_run_end(
 		arena.selected_stage_id,
 		victory,
 		wave_reached,
 		arena.score,
 		arena.kills,
 		arena.parries,
-		arena.executions
+		arena.executions,
+		arena.shop_mgr.credits_earned,
+		arena.shop_mgr.credits_spent
 	)
 	overlay.set_stage_selector_visible(true)
 	AudioSfx.set_menu_duck(false)
@@ -433,7 +463,7 @@ func _end_run(victory: bool) -> void:
 		victory,
 		arena.elapsed,
 		arena.kills,
-		arena.score,
+		int(run_summary.get("final_score", arena.score)),
 		arena.player.level,
 		arena.grazes,
 		arena.player.san,
@@ -441,5 +471,90 @@ func _end_run(victory: bool) -> void:
 		arena.executions,
 		wave_reached,
 		total_waves,
-		earned_shards
+		run_summary
 	)
+
+
+## Future chapter transitions call this once on chapter entry, never on card opening.
+func reset_chapter_rerolls() -> void:
+	reroll_charges = 1 + arena.player.get_chassis_level("reroll_charges")
+
+
+func add_reroll_charges(amount: int) -> void:
+	reroll_charges = maxi(0, reroll_charges + amount)
+
+
+func _open_black_market_shop() -> void:
+	if state != GameState.PLAYING:
+		return
+	state = GameState.SHOP
+	get_tree().paused = true
+	AudioSfx.set_menu_duck(true)
+	AudioSfx.play_ui("ui_click", 0.04)
+	hud.shop_modal.open(arena.shop_mgr, arena.player)
+
+
+func _on_shop_buy_offer(index: int) -> void:
+	if state != GameState.SHOP:
+		return
+	var res: Dictionary = arena.shop_mgr.buy_offer(index, arena.player, add_reroll_charges)
+	if bool(res.get("ok", false)):
+		var offer: Dictionary = res["offer"]
+		AudioSfx.play_ui("level_up", 0.04)
+		hud.shop_modal.set_feedback("✓ 已购入 %s · 本局立即生效！" % str(offer.get("name", "")), true)
+	else:
+		AudioSfx.play_ui("ui_hover", 0.03)
+		hud.shop_modal.set_feedback("× 无法购买：深渊币不足或已售罄", false)
+
+
+func _on_shop_refresh() -> void:
+	if state != GameState.SHOP:
+		return
+	if arena.shop_mgr.refresh_stock(arena.player):
+		AudioSfx.play_ui("ui_click", 0.04)
+		hud.shop_modal.set_feedback("↻ 货架已刷新！本波下次刷新费用 ¢%d" % arena.shop_mgr.refresh_cost, false)
+	else:
+		hud.shop_modal.set_feedback("× 深渊币不足，无法刷新货架", false)
+
+
+func _on_shop_san_preset(value: float) -> void:
+	if state != GameState.SHOP:
+		return
+	if arena.player.apply_san_calibration(value):
+		AudioSfx.play_ui("ui_click", 0.04)
+		hud.shop_modal.set_feedback("✓ 理智已实时校准至 %d SAN" % int(value), true)
+		hud.shop_modal._schedule_refresh()
+
+
+func _on_shop_closed() -> void:
+	if state == GameState.SHOP:
+		state = GameState.PLAYING
+		get_tree().paused = false
+		AudioSfx.set_menu_duck(false)
+
+
+func _reroll_upgrades() -> void:
+	if state != GameState.LEVEL_UP or _levelup_lock_timer > 0.0 or reroll_charges <= 0:
+		return
+	var old_ids: Array[String] = []
+	for choice in _current_choices:
+		old_ids.append(str(choice.id))
+	reroll_charges -= 1
+	_open_next_upgrade_modal()
+	# Guarantee a changed offer when an eligible alternative exists, preserving faction pool.
+	var identical: bool = true
+	for choice in _current_choices:
+		if str(choice.id) not in old_ids:
+			identical = false
+	if identical:
+		var mode: String = _pending_reward_pools[0] if not _pending_reward_pools.is_empty() else "mixed"
+		for upgrade in GameData.UPGRADES:
+			if str(upgrade.id) in old_ids or int(arena.player.upgrade_stacks.get(upgrade.id, 0)) >= int(upgrade.max_stacks):
+				continue
+			if mode in ["cyber", "eldritch"] and upgrade.faction != mode:
+				continue
+			_current_choices[0] = upgrade
+			break
+	hud.show_upgrade_choices(_current_choices, arena.player.synergy_mgr.counts, reroll_charges)
+	hud.set_upgrade_lock_progress(0.0, _upgrade_focus_idx)
+	AudioSfx.play_ui("ui_click", 0.04)

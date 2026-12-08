@@ -1,22 +1,49 @@
 extends Node
 
-## Persistent Meta-Progression & Per-Stage Chapter Records Manager (user://save_profile.cfg).
-## Tracks cleared arena chapters, best wave reached per map, meta-currency (Abyss Shards) & combat totals.
+## Pure horizontal unlocks, loadout preferences & run records (Plan A).
+## Zero permanent stat inflation: chassis upgrades and action modules live in-run only.
 
 const SAVE_PATH := "user://save_profile.cfg"
+const HORIZONTAL_FIELDS := [
+	"unlocked_weapons",
+	"unlocked_relics",
+	"unlocked_stages",
+	"equipped_melee",
+	"equipped_relic",
+	"active_protocols",
+	"endless_best_wave",
+]
 
 signal profile_updated()
 
+var profile_path: String = SAVE_PATH
 var runs_started: int = 0
 var runs_cleared: int = 0
 var best_score: int = 0
 var total_kills: int = 0
 var total_parries: int = 0
 var total_executions: int = 0
-var abyss_shards: int = 0
 var last_selected_stage: String = RoomLibrary.DEFAULT_STAGE_ID
 var stage_best_wave: Dictionary = {}
 var stage_cleared: Dictionary = {}
+
+# Horizontal unlocks & loadout selection (saved to user://save_profile.cfg)
+var unlocked_weapons: Dictionary = {
+	"cyber_katana": true,
+	"pulse_rifle": true,
+	"neon_shotgun": true,
+	"rail_cannon": true,
+}
+var unlocked_relics: Dictionary = {}
+var unlocked_stages: Dictionary = {
+	"stage_sector09_helipad": true,
+	"stage_ch1_cthulhu": true,
+}
+var equipped_melee: String = "cyber_katana"
+var equipped_relic: String = ""
+var active_protocols: Array[String] = []
+var endless_best_wave: int = 0
+var last_run_summary: Dictionary = {}
 
 
 func _ready() -> void:
@@ -24,72 +51,181 @@ func _ready() -> void:
 	load_profile()
 
 
+func canonical_stage_id(stage_id: String) -> String:
+	return "stage_ch1_cthulhu" if stage_id == "stage_sector09_helipad" else stage_id
+
+
 func load_profile() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(SAVE_PATH) != OK:
+	if cfg.load(profile_path) != OK:
 		return
-	runs_started = int(cfg.get_value("stats", "runs_started", 0))
-	runs_cleared = int(cfg.get_value("stats", "runs_cleared", 0))
-	best_score = int(cfg.get_value("stats", "best_score", 0))
-	total_kills = int(cfg.get_value("stats", "total_kills", 0))
-	total_parries = int(cfg.get_value("stats", "total_parries", 0))
-	total_executions = int(cfg.get_value("stats", "total_executions", 0))
-	abyss_shards = int(cfg.get_value("meta", "abyss_shards", 0))
-	last_selected_stage = str(cfg.get_value("meta", "last_selected_stage", "stage_cyber_ward"))
+	for field in ["runs_started", "runs_cleared", "best_score", "total_kills", "total_parries", "total_executions"]:
+		set(field, maxi(0, int(cfg.get_value("stats", field, 0))))
+	last_selected_stage = str(cfg.get_value("meta", "last_selected_stage", RoomLibrary.DEFAULT_STAGE_ID))
+	stage_best_wave = cfg.get_value("stages", "best_wave", {})
+	stage_cleared = cfg.get_value("stages", "cleared", {})
+	# Backward compatibility with pre-expansion per-stage keys
 	for sid in RoomLibrary.STAGE_ORDER:
-		stage_best_wave[sid] = int(cfg.get_value("stages", sid + "_best_wave", 0))
-		stage_cleared[sid] = bool(cfg.get_value("stages", sid + "_cleared", false))
+		stage_best_wave[sid] = int(stage_best_wave.get(sid, cfg.get_value("stages", sid + "_best_wave", 0)))
+		stage_cleared[sid] = bool(stage_cleared.get(sid, cfg.get_value("stages", sid + "_cleared", false)))
+	for field in HORIZONTAL_FIELDS:
+		if field == "active_protocols":
+			active_protocols.clear()
+			for protocol in cfg.get_value("meta", field, []):
+				active_protocols.append(str(protocol))
+		elif field == "endless_best_wave":
+			endless_best_wave = maxi(0, int(cfg.get_value("meta", field, 0)))
+		else:
+			set(field, cfg.get_value("meta", field, get(field)))
+	unlocked_weapons["cyber_katana"] = true
+	unlocked_weapons["pulse_rifle"] = true
+	unlocked_weapons["neon_shotgun"] = true
+	unlocked_stages["stage_ch1_cthulhu"] = true
+	unlocked_stages["stage_sector09_helipad"] = true
+	equipped_melee = "cyber_katana"
+	unlocked_weapons = {"cyber_katana": true, "pulse_rifle": true, "neon_shotgun": true, "rail_cannon": true}
+	if equipped_relic != "" and not is_relic_unlocked(equipped_relic):
+		equipped_relic = ""
+	profile_updated.emit()
 
 
 func save_profile() -> void:
-	if DisplayServer.get_name() == "headless":
-		return
 	var cfg := ConfigFile.new()
-	cfg.set_value("stats", "runs_started", runs_started)
-	cfg.set_value("stats", "runs_cleared", runs_cleared)
-	cfg.set_value("stats", "best_score", best_score)
-	cfg.set_value("stats", "total_kills", total_kills)
-	cfg.set_value("stats", "total_parries", total_parries)
-	cfg.set_value("stats", "total_executions", total_executions)
-	cfg.set_value("meta", "abyss_shards", abyss_shards)
+	for field in ["runs_started", "runs_cleared", "best_score", "total_kills", "total_parries", "total_executions"]:
+		cfg.set_value("stats", field, get(field))
 	cfg.set_value("meta", "last_selected_stage", last_selected_stage)
-	for sid in RoomLibrary.STAGE_ORDER:
-		cfg.set_value("stages", sid + "_best_wave", int(stage_best_wave.get(sid, 0)))
-		cfg.set_value("stages", sid + "_cleared", bool(stage_cleared.get(sid, false)))
-	cfg.save(SAVE_PATH)
+	for field in HORIZONTAL_FIELDS:
+		cfg.set_value("meta", field, get(field))
+	cfg.set_value("stages", "best_wave", stage_best_wave)
+	cfg.set_value("stages", "cleared", stage_cleared)
+	var temp_path: String = profile_path + ".tmp"
+	var error: Error = cfg.save(temp_path)
+	if error == OK:
+		error = DirAccess.rename_absolute(ProjectSettings.globalize_path(temp_path), ProjectSettings.globalize_path(profile_path))
+	if error != OK:
+		push_error("SaveManager: profile write failed (%s)" % error_string(error))
+
+
+func _commit() -> void:
+	save_profile()
+	profile_updated.emit()
+
+
+func unlock_weapon(weapon_id: String) -> void:
+	if weapon_id == "cyber_katana" or weapon_id in GameData.SIDEARM_ORDER:
+		unlocked_weapons[weapon_id] = true
+		_commit()
+
+
+func is_weapon_unlocked(weapon_id: String) -> bool:
+	return weapon_id == "cyber_katana" or weapon_id in GameData.SIDEARM_ORDER
+
+
+func unlock_relic(relic_id: String) -> void:
+	unlocked_relics[relic_id] = true
+	_commit()
+
+
+func is_relic_unlocked(relic_id: String) -> bool:
+	return bool(unlocked_relics.get(relic_id, false))
+
+
+func unlock_stage(stage_id: String) -> void:
+	unlocked_stages[canonical_stage_id(stage_id)] = true
+	_commit()
+
+
+func is_stage_unlocked(stage_id: String) -> bool:
+	return bool(unlocked_stages.get(canonical_stage_id(stage_id), false)) or bool(unlocked_stages.get(stage_id, false))
+
+
+func set_equipped_melee(weapon_id: String) -> bool:
+	if weapon_id != "cyber_katana":
+		return false
+	equipped_melee = weapon_id
+	_commit()
+	return true
+
+
+func set_equipped_relic(relic_id: String) -> bool:
+	if relic_id != "" and (relic_id not in RelicCatalog.RELIC_ORDER or not is_relic_unlocked(relic_id)):
+		return false
+	equipped_relic = relic_id
+	_commit()
+	return true
+
+
 
 
 func set_selected_stage(stage_id: String) -> void:
 	last_selected_stage = stage_id
-	save_profile()
+	_commit()
 
 
 func is_stage_cleared(stage_id: String) -> bool:
-	return bool(stage_cleared.get(stage_id, false))
+	return bool(stage_cleared.get(canonical_stage_id(stage_id), false)) or bool(stage_cleared.get(stage_id, false)) or (stage_id == "stage_ch1_cthulhu" and bool(stage_cleared.get("stage_sector09_helipad", false)))
 
 
 func get_stage_best_wave(stage_id: String) -> int:
-	return int(stage_best_wave.get(stage_id, 0))
+	return maxi(int(stage_best_wave.get(stage_id, 0)), int(stage_best_wave.get(canonical_stage_id(stage_id), 0)))
 
 
-func record_run_start(stage_id: String = "stage_cyber_ward") -> void:
+func get_protocol_heat() -> int:
+	var heat: int = 0
+	for pid in active_protocols:
+		heat += int(GameData.PROTOCOL_HEAT_TABLE.get(pid, 1))
+	return heat
+
+
+func get_credit_multiplier() -> float:
+	return 1.0 + float(get_protocol_heat()) * 0.15
+
+
+func get_score_multiplier() -> float:
+	return 1.0 + float(get_protocol_heat()) * 0.25
+
+
+func record_run_start(stage_id: String = RoomLibrary.DEFAULT_STAGE_ID) -> void:
 	runs_started += 1
 	last_selected_stage = stage_id
-	save_profile()
-	profile_updated.emit()
+	_commit()
 
 
-func record_run_end(stage_id: String, victory: bool, wave_reached: int, run_score: int, kills: int, parries: int, executions: int) -> int:
+func record_run_end(
+	stage_id: String,
+	victory: bool,
+	wave_reached: int,
+	run_score: int,
+	kills: int,
+	parries: int,
+	executions: int,
+	credits_earned: int = 0,
+	credits_spent: int = 0
+) -> Dictionary:
+	var first_clear: bool = victory and not is_stage_cleared(stage_id)
+	var score_mult: float = get_score_multiplier()
+	var final_score: int = int(round(float(run_score) * score_mult))
 	if victory:
 		runs_cleared += 1
-		stage_cleared[stage_id] = true
-	stage_best_wave[stage_id] = maxi(int(stage_best_wave.get(stage_id, 0)), wave_reached)
-	best_score = maxi(best_score, run_score)
+		stage_cleared[canonical_stage_id(stage_id)] = true
+	stage_best_wave[stage_id] = maxi(get_stage_best_wave(stage_id), wave_reached)
+	best_score = maxi(best_score, final_score)
 	total_kills += kills
 	total_parries += parries
 	total_executions += executions
-	var earned_shards: int = wave_reached * 18 + int(kills / 3) + (140 if victory else 0)
-	abyss_shards += earned_shards
-	save_profile()
-	profile_updated.emit()
-	return earned_shards
+	var summary: Dictionary = {
+		"first_clear": first_clear,
+		"score_mult": score_mult,
+		"final_score": final_score,
+		"credits_earned": credits_earned,
+		"credits_spent": credits_spent,
+		"heat": get_protocol_heat(),
+	}
+	if victory and canonical_stage_id(stage_id) == "stage_ch1_cthulhu":
+		unlocked_stages["stage_ch2_hastur"] = true
+		unlocked_weapons["rail_cannon"] = true
+		unlocked_relics["relic_cthulhu_eye"] = true
+	summary["new_unlocks"] = ["relic_cthulhu_eye", "stage_ch2_hastur"] if first_clear and canonical_stage_id(stage_id) == "stage_ch1_cthulhu" else []
+	last_run_summary = summary
+	_commit()
+	return summary.duplicate()
