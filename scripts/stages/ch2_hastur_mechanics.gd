@@ -23,6 +23,8 @@ const PLAYER_STYLE_MULT: float = 2.0
 const KILL_OVERDRIVE_BONUS: float = 12.0
 
 const COLOR_STAGE_GOLD := Color(1.0, 0.72, 0.02, 1.0)
+const SPOT_BEAM_HEIGHT: float = 3.4
+const SPOT_BEAM_TILT: float = -11.0
 
 var _time: float = 0.0
 var _spots: Array[Dictionary] = []
@@ -127,42 +129,40 @@ func _build_spot(index: int) -> Dictionary:
 	var root := Node3D.new()
 	add_child(root)
 
+	# 体积光锥：自定义 shader 做轴向衰减 + 侧缘体积感；无美术贴图依赖。
 	var beam := MeshInstance3D.new()
+	beam.name = "SpotlightCone"
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 0.22
 	cyl.bottom_radius = SPOT_RADIUS * Arena3DStage.WORLD_SCALE
-	cyl.height = 3.0
-	cyl.radial_segments = 28
+	cyl.height = SPOT_BEAM_HEIGHT
+	cyl.radial_segments = 30
 	cyl.cap_top = false
 	cyl.cap_bottom = false
 	beam.mesh = cyl
-	beam.position = Vector3(0.0, 1.5, 0.0)
+	beam.position = Vector3(0.0, SPOT_BEAM_HEIGHT * 0.5, 0.0)
+	beam.rotation_degrees = Vector3(SPOT_BEAM_TILT, 0.0, 0.0)
 	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var beam_mat := StandardMaterial3D.new()
-	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	beam_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	beam_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	beam_mat.albedo_color = Color(COLOR_STAGE_GOLD.r, COLOR_STAGE_GOLD.g, COLOR_STAGE_GOLD.b, 0.10)
+	var beam_mat := ShaderMaterial.new()
+	beam_mat.shader = load("res://shaders/spotlight_cone.gdshader") as Shader
+	beam_mat.set_shader_parameter("cone_color", COLOR_STAGE_GOLD)
 	beam.material_override = beam_mat
 	root.add_child(beam)
 
-	var disc := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = SPOT_RADIUS * Arena3DStage.WORLD_SCALE * 0.96
-	torus.outer_radius = SPOT_RADIUS * Arena3DStage.WORLD_SCALE
-	disc.mesh = torus
-	disc.scale = Vector3(1.0, 0.02, 1.0)
-	disc.position = Vector3(0.0, 0.02, 0.0)
-	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var ring_mat := StandardMaterial3D.new()
-	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ring_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	ring_mat.albedo_color = Color(1.0, 0.80, 0.24, 0.85)
-	disc.material_override = ring_mat
-	root.add_child(disc)
-	return {"node": root, "pos": Vector2.ZERO, "index": index}
+	# 地面黄印：程序化圆环 + 旋转符纹，替代原来的实心环。
+	var sigil := MeshInstance3D.new()
+	sigil.name = "SpotlightSigil"
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(SPOT_RADIUS * Arena3DStage.WORLD_SCALE * 2.4, SPOT_RADIUS * Arena3DStage.WORLD_SCALE * 2.4)
+	sigil.mesh = plane
+	sigil.position = Vector3(0.0, 0.03, 0.0)
+	sigil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sigil_mat := ShaderMaterial.new()
+	sigil_mat.shader = load("res://shaders/spotlight_ground.gdshader") as Shader
+	sigil_mat.set_shader_parameter("ring_color", COLOR_STAGE_GOLD)
+	sigil.material_override = sigil_mat
+	root.add_child(sigil)
+	return {"node": root, "pos": Vector2.ZERO, "index": index, "cone_mat": beam_mat, "sigil_mat": sigil_mat}
 
 
 func _sync_spot_visual(spot: Dictionary, pos: Vector2) -> void:
@@ -170,3 +170,9 @@ func _sync_spot_visual(spot: Dictionary, pos: Vector2) -> void:
 	if not is_instance_valid(root):
 		return
 	root.position = Arena3DStage.to_world(pos, 0.0)
+	var cone_mat: ShaderMaterial = spot.get("cone_mat")
+	if cone_mat != null:
+		cone_mat.set_shader_parameter("time_sec", _time)
+	var sigil_mat: ShaderMaterial = spot.get("sigil_mat")
+	if sigil_mat != null:
+		sigil_mat.set_shader_parameter("time_sec", _time)

@@ -72,6 +72,7 @@ var _puppeteer_link_cd: float = 1.2
 var _linked_targets: Array[WeakRef] = []
 var _link_beam_timer: float = 0.0
 var _spotlight_lit: bool = false
+var _placeholder_rig: PlaceholderRig = null
 
 # Bomber Bowling State
 var is_launched_bomb: bool = false
@@ -991,6 +992,14 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 			_ground_glow_mat.albedo_color = Color(_ground_glow_base_col.r, _ground_glow_base_col.g, _ground_glow_base_col.b, _ground_glow_base_col.a * g_pulse)
 			_ground_glow.scale = Vector3(g_pulse, g_pulse, 1.0)
 
+	if _placeholder_rig != null:
+		_placeholder_rig.update_visuals(
+			delta, _time, _hit_flash, _hit_flash_max,
+			staggered_timer > 0.0, telegraph_timer > 0.0, telegraph_kind,
+			telegraph_timer, telegraph_duration, _spotlight_lit,
+			is_boss and _boss_phase == 2
+		)
+
 	var can_exec: bool = is_executable()
 	if _exec_ring != null:
 		_exec_ring.visible = can_exec
@@ -1180,10 +1189,11 @@ func break_immortal_link() -> void:
 
 
 func set_spotlight_lit(lit: bool) -> void:
-	if _spotlight_lit == lit or _sprite == null:
+	if _spotlight_lit == lit:
 		return
 	_spotlight_lit = lit
-	_sprite.modulate = Color(1.35, 1.16, 0.72, 1.0) if lit else Color.WHITE
+	if _sprite != null:
+		_sprite.modulate = Color(1.35, 1.16, 0.72, 1.0) if lit else Color.WHITE
 
 
 ## 傀儡师谢幕：丝线崩断，被连线的残血小怪连锁暴毙。
@@ -1203,21 +1213,14 @@ func on_death(arena: Node) -> void:
 ## 缺美术资产时的程序化替身：按 `body_color/accent_color` 生成体块，
 ## 美术 agent 把 `sheet_path` 落盘后本替身自动失效。
 func _build_placeholder_body(target_h_m: float) -> void:
-	var body := MeshInstance3D.new()
-	var capsule := CapsuleMesh.new()
-	capsule.radius = clampf(radius * S * 1.15, 0.18, 1.5)
-	capsule.height = target_h_m
-	capsule.radial_segments = 14
-	capsule.rings = 6
-	body.mesh = capsule
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = body_color
-	mat.roughness = 0.58
-	mat.metallic = 0.22
-	mat.emission_enabled = true
-	mat.emission = accent_color
-	mat.emission_energy_multiplier = 0.85 if not is_boss else 1.35
-	body.material_override = mat
-	body.position = Vector3(0.0, target_h_m * 0.5, 0.0)
-	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	add_child(body)
+	_placeholder_rig = PlaceholderRig.create(_placeholder_archetype(), target_h_m, radius, body_color, accent_color, is_boss)
+	add_child(_placeholder_rig)
+
+
+## 缺美术时按行为选剪影骨架，保证形体可读（人形剑客 / 飞行体 / 壮硕体）。
+func _placeholder_archetype() -> String:
+	if ai_type == "byakhee":
+		return PlaceholderRig.ARCH_FLYER
+	if ai_type in ["chaser", "puppeteer", "elite_reaper"] or is_boss:
+		return PlaceholderRig.ARCH_HUMANOID
+	return PlaceholderRig.ARCH_BRUTE

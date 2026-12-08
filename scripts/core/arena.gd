@@ -145,8 +145,6 @@ func start_new_run(stage_id: String = "") -> void:
 	active = true
 	SaveManager.record_run_start(selected_stage_id)
 	AudioSfx.set_menu_duck(false)
-	AudioSfx.start_bgm("battle")
-	AudioSfx.start_ambience(false)
 	chain_updated.emit(0, 0.0)
 	_emit_style_rank()
 	room_transition_updated.emit(0.0)
@@ -154,6 +152,12 @@ func start_new_run(stage_id: String = "") -> void:
 
 	var st_data: RoomData = director.start_endless_run(selected_stage_id) if is_endless_run() else director.start_stage(selected_stage_id)
 	stage.load_room(st_data)
+	if st_data.theme_id == "carcosa_theater":
+		AudioSfx.start_bgm("carcosa")
+		AudioSfx.start_theme_ambience("carcosa")
+	else:
+		AudioSfx.start_bgm("battle")
+		AudioSfx.start_ambience(false)
 	stage.set_stage_intensity(0)
 	var safe_spawn: Vector2 = stage.resolve_obstacle_push(st_data.player_spawn, player.radius)
 	player.set_room_spawn(safe_spawn)
@@ -870,7 +874,8 @@ func _on_wave_cleared() -> void:
 func _trigger_boss() -> void:
 	_boss_triggered = true
 	AudioSfx.play("boss_alarm", 0.02, 1.5)
-	AudioSfx.switch_to_boss_bgm()
+	var st_theme: String = director.current_stage.theme_id if director.current_stage != null else ""
+	AudioSfx.switch_to_boss_bgm("boss_hastur" if st_theme == "carcosa_theater" else "boss")
 	add_shake(14.0)
 	var st: RoomData = director.current_stage
 	var boss_id: String = EndlessController.boss_id_for_loop(director.loop_index) if director.endless else (st.boss_id if (st != null and st.boss_id != "") else "boss_cthulhu_os")

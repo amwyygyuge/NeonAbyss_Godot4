@@ -25,6 +25,8 @@ uniform vec4 deck_tint : source_color = vec4(0.46, 0.56, 0.70, 1.0);
 uniform vec2 arena_half_world = vec2(11.6, 8.2);
 uniform float uv_tile_scale = 0.42;
 uniform float pit_radius = 2.45;
+uniform float wetness = 1.0; // 0 = 干燥场地（剧场章节），1 = 雨夜水洼
+uniform float edge_hazard = 1.0; // 0 = 无黄黑警示边（剧场台面），1 = 停机坪边带
 uniform float compat_boost = 0.0; // 1.0 on WebGL2 gl_compatibility
 
 // --- SAN & Wave Escalation Uniforms (Driven by Arena3DStage.set_san_visual_state / set_stage_intensity) ---
@@ -106,13 +108,13 @@ void fragment() {
 	float near_edge = 1.0 - smoothstep(0.48, 0.54, min(edge_dist.x, edge_dist.y));
 	float inner_edge_cut = smoothstep(0.16, 0.22, min(edge_dist.x, edge_dist.y));
 	float diag_stripe = step(0.0, sin((wp.x + wp.y) * 9.5));
-	float hazard_band = near_edge * inner_edge_cut;
+	float hazard_band = near_edge * inner_edge_cut * edge_hazard;
 	vec3 hazard_col = mix(vec3(0.06, 0.07, 0.09), vec3(0.88, 0.64, 0.10), diag_stripe);
 	base_albedo = mix(base_albedo, hazard_col, hazard_band * 0.82);
 
 	// 5. Procedural Rain Puddles & Fake Wet Neon Specular Glints (looks wet even in WebGL2!)
 	float puddle_n = fbm(wp * 0.28 + vec2(3.1, -1.7));
-	float puddle_mask = smoothstep(0.54, 0.68, puddle_n) * (1.0 - in_corridor * 0.75);
+	float puddle_mask = smoothstep(0.54, 0.68, puddle_n) * (1.0 - in_corridor * 0.75) * wetness;
 	// Raindrop ripples in puddles
 	float ripple_phase = fract(time_sec * 1.45 + hash21(floor(wp * 1.8)) * 6.28);
 	vec2 r_cell = fract(wp * 1.8) - 0.5;

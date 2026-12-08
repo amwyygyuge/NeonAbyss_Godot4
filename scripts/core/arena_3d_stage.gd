@@ -209,11 +209,7 @@ func load_room(room: RoomData) -> void:
 	add_child(_room_root)
 
 	_apply_theme_environment(current_theme)
-	_build_helipad_floor_and_pit(room, current_theme)
-	_build_modular_rooftop_parapet(room, current_theme)
-	_build_3d_anchor_pillars(room, current_theme)
-	_build_corner_beacon_towers_and_searchlights(room, current_theme)
-	_build_rainy_cyberpunk_skyline_and_billboards(room, current_theme)
+	StageLayout.for_landmark(room.landmark_type).build(self, room, current_theme)
 	_spawn_room_props(room)
 
 	if _rain_mesh != null:

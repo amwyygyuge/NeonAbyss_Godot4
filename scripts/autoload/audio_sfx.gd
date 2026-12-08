@@ -39,6 +39,7 @@ var _bgm_base_db: float = -3.6
 
 var _amb_rain_player: AudioStreamPlayer = null
 var _amb_madness_player: AudioStreamPlayer = null
+var _amb_carcosa_player: AudioStreamPlayer = null
 var _amb_rain_target_db: float = -13.0
 
 var _charge_player: AudioStreamPlayer = null
@@ -301,6 +302,11 @@ func _setup_players() -> void:
 	_amb_madness_player.volume_db = -50.0
 	add_child(_amb_madness_player)
 
+	_amb_carcosa_player = AudioStreamPlayer.new()
+	_amb_carcosa_player.bus = BUS_AMBIENCE
+	_amb_carcosa_player.volume_db = -60.0
+	add_child(_amb_carcosa_player)
+
 	_charge_player = AudioStreamPlayer.new()
 	_charge_player.bus = BUS_SFX
 	_charge_player.volume_db = -6.5
@@ -323,6 +329,8 @@ func _load_canvas_audio_assets() -> void:
 		"title": "res://assets/audio/bgm_title.mp3",
 		"battle": "res://assets/audio/bgm_battle.mp3",
 		"boss": "res://assets/audio/bgm_boss.mp3",
+		"carcosa": "res://assets/audio/bgm_carcosa_theater.mp3",
+		"boss_hastur": "res://assets/audio/bgm_hastur_act2.mp3",
 	}
 	for k in bgm_paths.keys():
 		var p: String = str(bgm_paths[k])
@@ -337,6 +345,12 @@ func _load_canvas_audio_assets() -> void:
 		if rain_s != null:
 			_configure_wav_loop(rain_s)
 			_amb_rain_player.stream = rain_s
+
+	if ResourceLoader.exists("res://assets/audio/amb_carcosa_dust.wav"):
+		var dust_s := load("res://assets/audio/amb_carcosa_dust.wav") as AudioStream
+		if dust_s != null:
+			_configure_wav_loop(dust_s)
+			_amb_carcosa_player.stream = dust_s
 
 	if ResourceLoader.exists("res://assets/audio/amb_madness_whisper.wav"):
 		var mad_s := load("res://assets/audio/amb_madness_whisper.wav") as AudioStream
@@ -353,6 +367,11 @@ func _load_canvas_audio_assets() -> void:
 		"katana_deflect": "res://assets/audio/sfx_katana_deflect.wav",
 		"drone_shot": "res://assets/audio/sfx_drone_shot.wav",
 		"tentacle": "res://assets/audio/sfx_tentacle.wav",
+		"hastur_slash": "res://assets/audio/sfx_hastur_slash.wav",
+		"hastur_leap": "res://assets/audio/sfx_hastur_leap.wav",
+		"puppeteer_thread": "res://assets/audio/sfx_puppeteer_thread.wav",
+		"byakhee_dive": "res://assets/audio/sfx_byakhee_dive.wav",
+		"spotlight_hum": "res://assets/audio/sfx_spotlight_hum.wav",
 		"hit": "res://assets/audio/sfx_hit.wav",
 		"crit_hit": "res://assets/audio/sfx_crit.wav",
 		"kill": "res://assets/audio/sfx_kill.wav",
@@ -460,8 +479,8 @@ func start_title_bgm() -> void:
 	start_ambience(true)
 
 
-func switch_to_boss_bgm() -> void:
-	start_bgm("boss", 1.1)
+func switch_to_boss_bgm(track: String = "boss") -> void:
+	start_bgm(track, 1.1)
 
 
 func stop_bgm(fade_sec: float = 0.65) -> void:
@@ -489,6 +508,26 @@ func stop_bgm(fade_sec: float = 0.65) -> void:
 
 
 # --- Rain Ambience & Dynamic Low-SAN Eldritch Layer ---
+
+## 章节专属环境层（`ART-AUD-003`）：缺文件时静音，绝不回落成雨声。
+func start_theme_ambience(theme_key: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var themed: AudioStreamPlayer = null
+	if theme_key == "carcosa" and _amb_carcosa_player != null:
+		themed = _amb_carcosa_player
+	if _amb_rain_player != null and _amb_rain_player.playing:
+		var tw := create_tween()
+		tw.tween_property(_amb_rain_player, "volume_db", -60.0, 0.7)
+		tw.tween_callback(_amb_rain_player.stop)
+	if themed == null or themed.stream == null:
+		return
+	if not themed.playing:
+		themed.volume_db = -36.0
+		themed.play()
+	var fade := create_tween()
+	fade.tween_property(themed, "volume_db", -16.0, 1.1)
+
 
 func start_ambience(is_title: bool = false) -> void:
 	if DisplayServer.get_name() == "headless":

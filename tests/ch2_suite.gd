@@ -70,6 +70,10 @@ func _check_in_run() -> void:
 	if mechanics == null:
 		return
 	check(mechanics.spot_positions().size() == Ch2HasturMechanics.SPOT_COUNT_SINGLE, "one spotlight on wave 1")
+	var cone_node: MeshInstance3D = mechanics._spots[0]["node"].get_node_or_null("SpotlightCone")
+	check(cone_node != null and cone_node.material_override is ShaderMaterial, "spotlight cone uses the custom cone shader")
+	var sigil_node: MeshInstance3D = mechanics._spots[0]["node"].get_node_or_null("SpotlightSigil")
+	check(sigil_node != null and sigil_node.material_override is ShaderMaterial, "spotlight floor draws the procedural sigil")
 
 	var spot: Vector2 = mechanics.spot_positions()[0]
 	player.pos2d = spot
@@ -86,15 +90,31 @@ func _check_in_run() -> void:
 	check(is_equal_approx(lit.zone_attack_mult, 1.25), "enemies in the light swing 25% faster")
 	check(is_equal_approx(dark.zone_speed_mult, 1.0), "enemies outside stay at base speed")
 
+	# 舞台必须是剧场布局：有自己的台面与台口，且没有第 1 章的收容井/漩涡。
+	var stage: Arena3DStage = arena.stage
+	check(stage._room_root.get_node_or_null("TheaterStageFloor") != null, "Carcosa builds its own stage floor")
+	check(stage._room_root.get_node_or_null("TheaterBackWalls") != null, "Carcosa builds enclosing stage walls")
+	check(stage._room_root.get_node_or_null("TheaterSeatRows") != null, "Carcosa builds audience seats")
+	check(stage._room_root.get_node_or_null("AbyssalContainmentPit") == null, "Carcosa has no chapter-1 containment pit")
+	check(stage._room_root.get_node_or_null("CyberpunkSkylineBackdrop") == null, "Carcosa has no chapter-1 skyline")
+
+	# 取景对照：后墙/幕布与台口/观众席各一张，用来验收舞台形态（非第 1 章几何）。
+	player.pos2d = Vector2(0.0, -760.0)
+	stage.reset_camera(player.pos2d)
+	await capture("theater_backstage")
+	player.pos2d = Vector2(0.0, 900.0)
+	stage.reset_camera(player.pos2d)
+	await capture("theater_apron")
+	player.pos2d = spot
+	stage.reset_camera(spot)
+
+
 	# 缺美术时必须是主题色体块替身，而不是别家精灵表（也不能隐形）。
 	var byakhee: EnemyActor = arena._spawn_enemy("byakhee_dancer", outside + Vector2(0.0, 220.0), 1.0)
-	var body_count: int = 0
-	for child in byakhee.get_children():
-		if child is MeshInstance3D and (child as MeshInstance3D).mesh is CapsuleMesh:
-			body_count += 1
 	var has_own_sheet: bool = ResourceLoader.exists(str(GameData.ENEMIES["byakhee_dancer"]["sheet_path"]))
-	check(has_own_sheet or body_count == 1, "missing art shows exactly one placeholder body")
+	check(has_own_sheet or byakhee._placeholder_rig != null, "missing art builds a readable placeholder rig")
 	check(has_own_sheet or not byakhee._sprite.visible, "missing art never shows another monster's sprite")
+	check(has_own_sheet or byakhee._placeholder_rig.archetype == PlaceholderRig.ARCH_FLYER, "byakhee placeholder uses the flyer silhouette")
 	check(str(GameData.ENEMIES["byakhee_dancer"]["sheet_path"]).contains("byakhee"), "byakhee points at its own art path")
 	check(str(GameData.ENEMIES["boss_hastur"]["sheet_path"]).contains("hastur"), "Hastur points at its own art path")
 
@@ -148,6 +168,23 @@ func _check_boss() -> void:
 		if is_instance_valid(ref.get_ref()):
 			surviving_clones += 1
 	check(surviving_clones == 0, "the encore shatters every illusion")
+
+	# 替身必须能读出招：猩红不可格挡 / 金色可弹反，且人形骨架有足够体块。
+	var rig: PlaceholderRig = hastur._placeholder_rig
+	check(rig != null and rig.get_child_count() >= 4, "Hastur placeholder has a humanoid silhouette")
+	if rig != null:
+		hastur.telegraph_kind = "unblockable"
+		hastur.telegraph_duration = 0.5
+		hastur.telegraph_timer = 0.4
+		hastur.step_enemy(0.01, player.pos2d, 0.0, arena)
+		check(rig.telegraph_color() == PlaceholderRig.TELEGRAPH_CRIMSON, "unblockable wind-up reads crimson on the placeholder")
+		check(rig.telegraph_amount() > 0.0, "placeholder shows the wind-up amount")
+		hastur.telegraph_kind = "parryable"
+		hastur.telegraph_timer = 0.4
+		hastur.step_enemy(0.01, player.pos2d, 0.0, arena)
+		check(rig.telegraph_color() == PlaceholderRig.TELEGRAPH_GOLD, "parryable wind-up reads gold on the placeholder")
+		hastur.telegraph_timer = 0.0
+		hastur.telegraph_kind = ""
 
 
 func _check_clear_unlocks() -> void:
