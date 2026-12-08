@@ -2,12 +2,15 @@ class_name FontLibrary
 ## Bundled CJK font provider shared by the global theme, HUD and VFX text.
 ## Web exports cannot access system fonts: SystemFont silently falls back to the
 ## engine's Latin-only built-in font there, so every Chinese glyph rendered as tofu.
-## All UI surfaces therefore load Noto Sans SC (OFL) from res:// instead.
+## All UI surfaces therefore load Noto Sans SC (OFL) from res:// instead;
+## headings additionally use Smiley Sans (OFL) through display_font().
 
 enum Weight { REGULAR, BOLD }
 
 const REGULAR_PATH := "res://assets/fonts/NotoSansSC-Regular.otf"
 const BOLD_PATH := "res://assets/fonts/NotoSansSC-Bold.otf"
+## Smiley Sans (OFL) adds a condensed angled display face for headings and banners.
+const DISPLAY_PATH := "res://assets/fonts/SmileySans-Oblique.ttf"
 const NATIVE_FONT_NAMES := [
 	"PingFang SC",
 	"Hiragino Sans GB",
@@ -21,6 +24,14 @@ const NATIVE_WEIGHT_REGULAR := 400
 const NATIVE_WEIGHT_BOLD := 700
 
 static var _cache: Dictionary = {}
+static var _display_cache: Font = null
+
+static func display_font() -> Font:
+	if _display_cache != null:
+		return _display_cache
+	var bundled: Font = _load_font_file(DISPLAY_PATH)
+	_display_cache = bundled if bundled != null else ui_font(Weight.BOLD)
+	return _display_cache
 
 static func ui_font(weight: Weight = Weight.REGULAR) -> Font:
 	if _cache.has(weight):

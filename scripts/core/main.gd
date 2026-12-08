@@ -333,7 +333,7 @@ func _toggle_pause() -> void:
 func _on_neural_sync_level_up(lvl: int) -> void:
 	if arena != null and arena.vfx != null:
 		arena.vfx.spawn_ring(arena.player.pos2d, 10.0, 96.0, GameData.COLOR_CYBER_CYAN, 0.30, 3.5)
-		arena.vfx.spawn_text(arena.player.pos2d + Vector2(0, -40), "SYNC LV.%d! (+6 MAX HP / +3%% 伤害)" % lvl, GameData.COLOR_CYBER_CYAN, true)
+		arena.vfx.spawn_text(arena.player.pos2d + Vector2(0, -40), "同步等级 %d！(+6 生命上限 / +3%% 伤害)" % lvl, GameData.COLOR_CYBER_CYAN, true)
 
 
 func _on_room_reward_triggered(_reward_type: String, pool_mode: String) -> void:
@@ -507,7 +507,7 @@ func _on_shop_san_preset(value: float) -> void:
 		return
 	if arena.player.apply_san_calibration(value):
 		AudioSfx.play_ui("ui_click", 0.04)
-		hud.shop_modal.set_feedback("✓ 理智已实时校准至 %d SAN" % int(value), true)
+		hud.shop_modal.set_feedback("✓ 理智已实时校准至 %d" % int(value), true)
 		hud.shop_modal._schedule_refresh()
 
 

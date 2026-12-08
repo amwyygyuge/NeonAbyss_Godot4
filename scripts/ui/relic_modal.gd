@@ -91,7 +91,8 @@ func _refresh() -> void:
 	header.add_theme_constant_override("separation", 12)
 	content.add_child(header)
 
-	var title := _label("OLD ONE RELICS // 古神遗物", 22, GameData.COLOR_CYBER_CYAN, false)
+	var title := _label("古神遗物 // 旧日支配者", 22, GameData.COLOR_CYBER_CYAN, false)
+	host._style_display_label(title, 24, GameData.COLOR_CYBER_CYAN, 3)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 

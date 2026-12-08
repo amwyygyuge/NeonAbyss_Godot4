@@ -164,7 +164,7 @@ func spawn_egg_sac(pos: Vector2) -> Dictionary:
 func on_boss_phase_changed(phase: int, boss: EnemyActor, arena: CombatArena) -> void:
 	if phase != 2:
 		return
-	arena.banner_requested.emit("⚠ CTHULHU-OS 二阶段：深渊核心过载 ⚠", GameData.COLOR_ABYSS_PURPLE)
+	arena.banner_requested.emit("⚠ 克苏鲁系统二阶段：深渊核心过载 ⚠", GameData.COLOR_ABYSS_PURPLE)
 	_eye_boss_ref = weakref(boss)
 	_open_slumbering_eye(boss, arena)
 
@@ -180,7 +180,7 @@ func _open_slumbering_eye(boss: EnemyActor, arena: CombatArena) -> void:
 	eye_pos2d = boss.pos2d + Vector2(0.0, -44.0)
 	_build_eye_visual()
 	if arena != null:
-		arena.banner_requested.emit("👁 拉莱耶凝视开启：背身规避精神侵蚀 · 击破「沉眠之眼」重创 BOSS！", GameData.COLOR_ABYSS_GREEN)
+		arena.banner_requested.emit("👁 拉莱耶凝视开启：背身规避精神侵蚀 · 击破「沉眠之眼」重创首领！", GameData.COLOR_ABYSS_GREEN)
 		if arena.vfx != null:
 			arena.vfx.spawn_ring(eye_pos2d, 14.0, 140.0, GameData.COLOR_ABYSS_GREEN, 0.38, 4.5)
 
@@ -295,7 +295,7 @@ func step(delta: float, arena: CombatArena) -> void:
 				tide_telegraph_timer = 1.2
 				if arena.vfx != null:
 					arena.vfx.spawn_ring(Vector2.ZERO, 20.0, 140.0, GameData.COLOR_ABYSS_PURPLE, 1.15, 5.0)
-					arena.vfx.spawn_text(Vector2(0.0, -40.0), "🌊 深海梦境潮汐涌动! ([K]穿环 / 掩体规避)", Color(0.36, 1.0, 0.72), true)
+					arena.vfx.spawn_text(Vector2(0.0, -40.0), "🌊 深海梦境潮汐涌动！([K] 穿环 / 掩体规避)", Color(0.36, 1.0, 0.72), true)
 
 	for i in range(tide_rings.size() - 1, -1, -1):
 		var r: Dictionary = tide_rings[i]
@@ -321,7 +321,7 @@ func step(delta: float, arena: CombatArena) -> void:
 							arena.player.modify_san(prior_san - 8.0 - arena.player.san)
 						arena.player.pos2d += push_d * 28.0
 						if arena.vfx != null:
-							arena.vfx.spawn_text(p_pos + Vector2(0, -32), "梦境潮汐 -8 SAN!", Color(0.36, 1.0, 0.72), true)
+							arena.vfx.spawn_text(p_pos + Vector2(0, -32), "梦境潮汐 -8 理智！", Color(0.36, 1.0, 0.72), true)
 		if float(r.radius) >= float(r.max_radius):
 			if is_instance_valid(r.get("mesh")):
 				r["mesh"].queue_free()
@@ -367,7 +367,7 @@ func step(delta: float, arena: CombatArena) -> void:
 			egg_sacs.remove_at(i)
 			if arena.vfx != null:
 				arena.vfx.spawn_explosion(hatch_pos, 72.0, GameData.COLOR_ABYSS_GREEN, false, 6)
-				arena.vfx.spawn_text(hatch_pos + Vector2(0, -28), "卵囊孵化!", GameData.COLOR_ABYSS_GREEN, true)
+				arena.vfx.spawn_text(hatch_pos + Vector2(0, -28), "卵囊孵化！", GameData.COLOR_ABYSS_GREEN, true)
 			for k in range(2):
 				var off := Vector2.from_angle(float(k) * PI + randf() * 0.6) * 28.0
 				arena._spawn_enemy("spawn_larva", hatch_pos + off, arena.director.get_wave_difficulty())
@@ -400,7 +400,7 @@ func step(delta: float, arena: CombatArena) -> void:
 						_san_drain_accum = 0.0
 						arena.add_shake(1.8)
 						if arena.vfx != null:
-							arena.vfx.spawn_text(arena.player.pos2d + Vector2(0, -42), "👁 凝视侵蚀 -SAN", GameData.COLOR_ABYSS_GREEN, false)
+							arena.vfx.spawn_text(arena.player.pos2d + Vector2(0, -42), "👁 凝视侵蚀 -理智", GameData.COLOR_ABYSS_GREEN, false)
 			if eye_timer <= 0.0:
 				eye_active = false
 				_clear_eye_visual()
@@ -433,7 +433,7 @@ func kick_canister(index: int, dir: Vector2, arena: CombatArena) -> bool:
 	AudioSfx.play("shotgun", 0.08, -1.0)
 	if arena.vfx != null:
 		arena.vfx.spawn_ring(c.pos2d, 8.0, 56.0, GameData.COLOR_GOLD, 0.18, 3.0)
-		arena.vfx.spawn_text(c.pos2d + Vector2(0, -30), "💥 压载罐轰飞!", GameData.COLOR_GOLD, true)
+		arena.vfx.spawn_text(c.pos2d + Vector2(0, -30), "💥 压载罐轰飞！", GameData.COLOR_GOLD, true)
 	return true
 
 
@@ -449,7 +449,7 @@ func _detonate_canister(index: int, arena: CombatArena) -> void:
 	if arena.vfx != null:
 		arena.vfx.spawn_explosion(pos, 155.0, Color(1.0, 0.52, 0.12, 1.0), true, 12)
 		arena.vfx.spawn_ring(pos, 14.0, 155.0, GameData.COLOR_GOLD, 0.32, 4.5)
-		arena.vfx.spawn_text(pos + Vector2(0, -34), "压载爆破! +75 失衡", GameData.COLOR_GOLD, true)
+		arena.vfx.spawn_text(pos + Vector2(0, -34), "压载爆破！+75 失衡", GameData.COLOR_GOLD, true)
 	for j in range(arena._enemies.size() - 1, -1, -1):
 		var e: EnemyActor = arena._enemies[j]
 		if not is_instance_valid(e) or e.hp <= 0.0:
@@ -475,7 +475,7 @@ func damage_egg_sac(index: int, dmg: float, arena: CombatArena) -> bool:
 		AudioSfx.play("kill", 0.1, -1.0)
 		if arena.vfx != null:
 			arena.vfx.spawn_burst(pos, GameData.COLOR_ABYSS_GREEN, 12, 120.0, 320.0, 4.0)
-			arena.vfx.spawn_text(pos + Vector2(0, -26), "斩碎卵囊! +15弹药", GameData.COLOR_CYBER_CYAN, false)
+			arena.vfx.spawn_text(pos + Vector2(0, -26), "斩碎卵囊！+15 弹药", GameData.COLOR_CYBER_CYAN, false)
 		return true
 	return false
 
@@ -502,7 +502,7 @@ func damage_slumbering_eye(dmg: float, arena: CombatArena) -> bool:
 			AudioSfx.play("stagger_break", 0.04, 2.0)
 			arena.add_shake(18.0)
 			arena.add_zoom_punch(0.05)
-			arena.banner_requested.emit("★ 沉眠之眼击破！BOSS -10% 生命并倒地 4.5s ★", GameData.COLOR_GOLD)
+			arena.banner_requested.emit("★ 沉眠之眼击破！首领 -10% 生命并倒地 4.5 秒 ★", GameData.COLOR_GOLD)
 			if arena.vfx != null:
 				arena.vfx.spawn_explosion(boss.pos2d, 175.0, GameData.COLOR_GOLD, true, 14)
 		return true

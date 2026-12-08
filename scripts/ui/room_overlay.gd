@@ -25,12 +25,14 @@ var _dev_god_btn: Button = null
 var _dev_web_btn: Button = null
 var _dev_san_floor_btn: Button = null
 var _font: Font = null
+var _display_font: Font = null
 
 
 func _ready() -> void:
 	layer = 25
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_font = FontLibrary.ui_font(FontLibrary.Weight.BOLD)
+	_display_font = FontLibrary.display_font()
 	_build_transition_curtain()
 	_build_interact_prompt()
 	_build_inspector_panel()
@@ -59,6 +61,15 @@ func _style_lbl(lbl: Label, sz: int, col: Color) -> void:
 	lbl.add_theme_color_override("font_color", col)
 	lbl.add_theme_color_override("font_outline_color", Color(0.01, 0.015, 0.03, 0.96))
 	lbl.add_theme_constant_override("outline_size", 2)
+
+
+func _style_display_lbl(lbl: Label, sz: int, col: Color) -> void:
+	if _display_font != null:
+		lbl.add_theme_font_override("font", _display_font)
+	lbl.add_theme_font_size_override("font_size", sz)
+	lbl.add_theme_color_override("font_color", col)
+	lbl.add_theme_color_override("font_outline_color", Color(0.01, 0.015, 0.03, 0.96))
+	lbl.add_theme_constant_override("outline_size", 3)
 
 
 func _make_btn(text: String, accent: Color) -> Button:
@@ -165,8 +176,8 @@ func _build_inspector_panel() -> void:
 	_build_panel.add_child(vb)
 
 	var head := Label.new()
-	head.text = "NEURAL BUILD INSPECTOR // 局内构筑与实时属性 [B 关闭]"
-	_style_lbl(head, 16, GameData.COLOR_CYBER_CYAN)
+	head.text = "局内构筑 // 实时属性 [B 关闭]"
+	_style_display_lbl(head, 18, GameData.COLOR_CYBER_CYAN)
 	vb.add_child(head)
 
 	_build_stats_lbl = Label.new()
@@ -214,14 +225,14 @@ func _build_dev_panel() -> void:
 	_dev_panel.add_child(vb)
 
 	var hdr := Label.new()
-	hdr.text = "⚙ SECTOR-09 DEV TOOLS [F1 开关]"
-	_style_lbl(hdr, 13, GameData.COLOR_GOLD)
+	hdr.text = "⚙ 零九区调试工具 [F1 开关]"
+	_style_display_lbl(hdr, 15, GameData.COLOR_GOLD)
 	vb.add_child(hdr)
 
 	var row1 := HBoxContainer.new()
 	row1.add_theme_constant_override("separation", 4)
 	vb.add_child(row1)
-	var b_clear := _make_btn("清波升终端", GameData.COLOR_CYBER_CYAN)
+	var b_clear := _make_btn("清空本波", GameData.COLOR_CYBER_CYAN)
 	b_clear.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b_clear.pressed.connect(func() -> void: dev_action_requested.emit("clear_wave", null))
 	row1.add_child(b_clear)
@@ -233,7 +244,7 @@ func _build_dev_panel() -> void:
 	var row2 := HBoxContainer.new()
 	row2.add_theme_constant_override("separation", 4)
 	vb.add_child(row2)
-	var b_boss := _make_btn("Boss破井而出", GameData.COLOR_ABYSS_CRIMSON)
+	var b_boss := _make_btn("首领破井而出", GameData.COLOR_ABYSS_CRIMSON)
 	b_boss.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b_boss.pressed.connect(func() -> void: dev_action_requested.emit("jump_boss", null))
 	row2.add_child(b_boss)
@@ -245,28 +256,28 @@ func _build_dev_panel() -> void:
 	var row3 := HBoxContainer.new()
 	row3.add_theme_constant_override("separation", 4)
 	vb.add_child(row3)
-	_dev_god_btn = _make_btn("无敌: 关", GameData.COLOR_GOLD)
+	_dev_god_btn = _make_btn("无敌：关", GameData.COLOR_GOLD)
 	_dev_god_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_dev_god_btn.pressed.connect(func() -> void: dev_action_requested.emit("toggle_god", null))
 	row3.add_child(_dev_god_btn)
-	_dev_web_btn = _make_btn("Web光照: 关", GameData.COLOR_CYBER_CYAN)
+	_dev_web_btn = _make_btn("兼容光照：关", GameData.COLOR_CYBER_CYAN)
 	_dev_web_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_dev_web_btn.pressed.connect(func() -> void: dev_action_requested.emit("toggle_web", null))
 	row3.add_child(_dev_web_btn)
 
-	_dev_san_floor_btn = _make_btn("地板SAN异变: 开", GameData.COLOR_ABYSS_PURPLE)
+	_dev_san_floor_btn = _make_btn("地板理智异变：开", GameData.COLOR_ABYSS_PURPLE)
 	_dev_san_floor_btn.pressed.connect(func() -> void: dev_action_requested.emit("toggle_san_floor", null))
 	vb.add_child(_dev_san_floor_btn)
 
 	var san_lbl := Label.new()
-	san_lbl.text = "实时预览地板 SAN 三态："
+	san_lbl.text = "实时预览地板理智三态："
 	_style_lbl(san_lbl, 11, Color(0.78, 0.86, 0.96, 1.0))
 	vb.add_child(san_lbl)
 
 	var row_san := HBoxContainer.new()
 	row_san.add_theme_constant_override("separation", 4)
 	vb.add_child(row_san)
-	for pair in [["SAN92青网", 92.0, GameData.COLOR_CYBER_CYAN], ["SAN55常规", 55.0, Color(0.7, 0.8, 0.9)], ["SAN10侵蚀", 10.0, GameData.COLOR_ABYSS_PURPLE]]:
+	for pair in [["理智92 青网", 92.0, GameData.COLOR_CYBER_CYAN], ["理智55 常规", 55.0, Color(0.7, 0.8, 0.9)], ["理智10 侵蚀", 10.0, GameData.COLOR_ABYSS_PURPLE]]:
 		var b_s := _make_btn(str(pair[0]), pair[2])
 		b_s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var s_val: float = float(pair[1])
@@ -299,19 +310,19 @@ func show_build_inspector(summary: Dictionary) -> void:
 		return
 	_build_panel.visible = true
 	_build_stats_lbl.text = (
-		"HP: %d/%d   |   SAN: %d (%s)   |   同步等级: LV.%d\n" % [
+		"生命：%d/%d    |    理智：%d (%s)    |    同步等级：%d\n" % [
 			int(ceil(float(summary.get("hp", 100)))),
 			int(round(float(summary.get("max_hp", 100)))),
 			int(round(float(summary.get("san", 60)))),
 			str(summary.get("san_state", "")),
 			int(summary.get("level", 1)),
 		] +
-		"伤害倍率: %.0f%%   |   攻速: %.0f%%   |   移速: %d\n" % [
+		"伤害倍率：%.0f%%    |    攻速：%.0f%%    |    移速：%d\n" % [
 			float(summary.get("damage_mult", 1.0)) * 100.0,
 			float(summary.get("attack_speed", 1.0)) * 100.0,
 			int(round(float(summary.get("move_speed", 318.0)))),
 		] +
-		"暴击率: %.0f%% (×%.2f)   |   削韧: %.0f%%   |   弹反窗口: %.2fs   |   闪避CD: %.2fs" % [
+		"暴击率：%.0f%% (×%.2f)    |    削韧：%.0f%%    |    弹反窗口：%.2f 秒    |    闪避冷却：%.2f 秒" % [
 			float(summary.get("crit_chance", 0.14)) * 100.0,
 			float(summary.get("crit_mult", 1.70)),
 			float(summary.get("stagger_mult", 1.0)) * 100.0,
@@ -364,14 +375,14 @@ func toggle_dev_panel() -> bool:
 
 func set_dev_god_label(enabled: bool) -> void:
 	if _dev_god_btn != null:
-		_dev_god_btn.text = "无敌: 开" if enabled else "无敌: 关"
+		_dev_god_btn.text = "无敌：开" if enabled else "无敌：关"
 
 
 func set_dev_web_label(enabled: bool) -> void:
 	if _dev_web_btn != null:
-		_dev_web_btn.text = "Web光照: 开" if enabled else "Web光照: 关"
+		_dev_web_btn.text = "兼容光照：开" if enabled else "兼容光照：关"
 
 
 func set_dev_san_floor_label(enabled: bool) -> void:
 	if _dev_san_floor_btn != null:
-		_dev_san_floor_btn.text = "地板SAN异变: 开" if enabled else "地板SAN异变: 关"
+		_dev_san_floor_btn.text = "地板理智异变：开" if enabled else "地板理智异变：关"

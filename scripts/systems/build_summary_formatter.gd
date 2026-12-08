@@ -1,11 +1,22 @@
 class_name BuildSummaryFormatter
 extends RefCounted
 
+static func _weapon_name(weapon_id: String) -> String:
+	var cfg: Dictionary = GameData.PRIMARY_WEAPONS.get(weapon_id, {})
+	return str(cfg.get("name", weapon_id))
+
+
+static func _relic_name(relic_id: String) -> String:
+	if relic_id == "":
+		return "未装备"
+	return str(RelicCatalog.get_relic_cfg(relic_id).get("name", relic_id))
+
+
 static func format_summary(summary: Dictionary) -> String:
 	var text: String = "本局构筑档案\n深渊币：¢%d\n主武：%s\n遗物：%s\n\n" % [
 		int(summary.get("abyss_credits", 0)),
-		str(summary.get("equipped_melee", "cyber_katana")),
-		str(summary.get("equipped_relic", "")) if str(summary.get("equipped_relic", "")) != "" else "未装备",
+		_weapon_name(str(summary.get("equipped_melee", "cyber_katana"))),
+		_relic_name(str(summary.get("equipped_relic", ""))),
 	]
 	text += "\n本局黑市底盘插件\n"
 	var chassis: Dictionary = summary.get("chassis_levels", {})
@@ -14,7 +25,7 @@ static func format_summary(summary: Dictionary) -> String:
 		var lv: int = int(chassis.get(cid, 0))
 		if lv > 0:
 			any_chassis = true
-			text += "%s Lv.%d/%d\n" % [GameData.CHASSIS_UPGRADES[cid].name, lv, GameData.CHASSIS_UPGRADES[cid].prices.size()]
+			text += "%s 等级 %d/%d\n" % [GameData.CHASSIS_UPGRADES[cid].name, lv, GameData.CHASSIS_UPGRADES[cid].prices.size()]
 	if not any_chassis:
 		text += "尚未购买底盘插件\n"
 	text += "\n本局动作战术模组\n"

@@ -36,8 +36,8 @@ const TERMINAL_DEFS: Dictionary = {
 		"id": "cyber_chip",
 		"title": "赛博义体芯片终端",
 		"short": "赛博芯片",
-		"tag": "SAN+ 精密义体路线",
-		"desc": "三选一精密赛博芯片（弹反/太刀/枪斗），推高 SAN 激活【战术超频】与青蓝战术网格！",
+		"tag": "理智+ 精密义体路线",
+		"desc": "三选一精密赛博芯片（弹反/太刀/枪斗），推高理智激活【战术超频】与青蓝战术网格！",
 		"color": Color(0.0, 0.94, 1.0, 1.0),
 		"pool_mode": "cyber",
 	},
@@ -45,8 +45,8 @@ const TERMINAL_DEFS: Dictionary = {
 		"id": "eldritch_pact",
 		"title": "古神深渊契约碑",
 		"short": "深渊契约",
-		"tag": "SAN- 深渊狂化路线",
-		"desc": "三选一高危深渊契约（暴击/斩杀/嗜血），压低 SAN 唤醒【深渊狂化】与收容井血肉侵蚀！",
+		"tag": "理智- 深渊狂化路线",
+		"desc": "三选一高危深渊契约（暴击/斩杀/嗜血），压低理智唤醒【深渊狂化】与收容井血肉侵蚀！",
 		"color": Color(0.66, 0.24, 1.0, 1.0),
 		"pool_mode": "eldritch",
 	},
@@ -54,8 +54,8 @@ const TERMINAL_DEFS: Dictionary = {
 		"id": "supply_cache",
 		"title": "纳米战地补给舱",
 		"short": "回复+强化",
-		"tag": "+45 HP · 满弹药护盾",
-		"desc": "立即回复 +45 HP、补满弹药与护盾，并获取 1 次混合芯片强化。",
+		"tag": "+45 生命 · 满弹药护盾",
+		"desc": "立即回复 +45 生命、补满弹药与护盾，并获取 1 次混合芯片强化。",
 		"color": Color(0.24, 1.0, 0.56, 1.0),
 		"pool_mode": "supply",
 	},
@@ -72,8 +72,8 @@ const TERMINAL_DEFS: Dictionary = {
 		"id": "blood_sacrifice",
 		"title": "破封前夜 · 血肉献祭台",
 		"short": "献祭双深渊",
-		"tag": "-20 HP · SAN-20 · 双深渊芯片",
-		"desc": "Boss 破封前终极豪赌：献祭 20 HP 换取 2 次强力深渊契约 + 满超载！",
+		"tag": "-20 生命 · 理智-20 · 双深渊芯片",
+		"desc": "首领破封前终极豪赌：献祭 20 生命换取 2 次强力深渊契约 + 满超载！",
 		"color": Color(1.0, 0.16, 0.42, 1.0),
 		"pool_mode": "eldritch_double",
 	},
@@ -84,13 +84,13 @@ const STAGE_BLUEPRINTS: Dictionary = {
 	"stage_sector09_helipad": {
 		"id": "stage_sector09_helipad",
 		"stage_index": 1,
-		"display_name": "SECTOR-09 // 深渊收容井停机坪",
+		"display_name": "零九区 // 深渊收容井停机坪",
 		"subtitle": "雨夜高空平台 · 中央深渊收容井 · 赛博天际线",
 		"theme_id": "sector09_helipad",
 		"landmark_type": "sector09_pit_helipad",
 		"gimmick_id": "pit_surge",
 		"gimmick_name": "收容井异变：深渊过载脉冲",
-		"gimmick_desc": "随波次推进中央收容井封锁逐层破损；Wave 4 起井口周期涌出高能深渊电弧，Wave 7 Boss 直接破井而出！",
+		"gimmick_desc": "随波次推进中央收容井封锁逐层破损；第 4 波起井口周期涌出高能深渊电弧，第 7 波首领直接破井而出！",
 		"half_size": Vector2(1580.0, 1120.0),
 		"player_spawn": Vector2(0.0, 560.0),
 		"terminal_anchor": Vector2(0.0, 440.0),
@@ -98,7 +98,7 @@ const STAGE_BLUEPRINTS: Dictionary = {
 		"difficulty_base": 1.0,
 		"difficulty_per_wave": 0.12,
 		"boss_id": "boss_cthulhu_os",
-		"boss_title_override": "零九收容体 // CTHULHU-OS",
+		"boss_title_override": "零九收容体 · 克苏鲁系统",
 		"boss_hp_mult": 1.05,
 		"boss_adds": ["cyber_husk", "neon_bomber", "eyeball_drone"],
 		# 4 Heavy 3D Cyber Energy Anchor Pillars with generous wide high-speed combat corridors
@@ -135,7 +135,7 @@ const STAGE_BLUEPRINTS: Dictionary = {
 		],
 		"waves": [
 			{
-				"title": "WAVE 1 // 零九停机坪 · 封锁警报",
+				"title": "第 1 波 // 零九停机坪 · 封锁警报",
 				"is_elite": false,
 				"batches": [
 					{"delay": 0.45, "trigger_remaining": 0, "spawns": [
@@ -149,7 +149,7 @@ const STAGE_BLUEPRINTS: Dictionary = {
 				],
 			},
 			{
-				"title": "WAVE 2 // 霓虹爆破空降",
+				"title": "第 2 波 // 霓虹爆破空降",
 				"is_elite": false,
 				"batches": [
 					{"delay": 0.40, "trigger_remaining": 0, "spawns": [
@@ -165,7 +165,7 @@ const STAGE_BLUEPRINTS: Dictionary = {
 				],
 			},
 			{
-				"title": "WAVE 3 // 封锁松动 · 血肉滋生",
+				"title": "第 3 波 // 封锁松动 · 血肉滋生",
 				"is_elite": false,
 				"batches": [
 					{"delay": 0.40, "trigger_remaining": 0, "spawns": [
@@ -181,7 +181,7 @@ const STAGE_BLUEPRINTS: Dictionary = {
 				],
 			},
 			{
-				"title": "WAVE 4 // 精英猎杀 · 收割者空降 [收容井泄漏]",
+				"title": "第 4 波 // 精英猎杀 · 收割者空降 [收容井泄漏]",
 				"is_elite": true,
 				"batches": [
 					{"delay": 0.45, "trigger_remaining": 0, "spawns": [
@@ -196,7 +196,7 @@ const STAGE_BLUEPRINTS: Dictionary = {
 				],
 			},
 			{
-				"title": "WAVE 5 // 收容裂隙 · 交叉火力压制",
+				"title": "第 5 波 // 收容裂隙 · 交叉火力压制",
 				"is_elite": false,
 				"batches": [
 					{"delay": 0.40, "trigger_remaining": 0, "spawns": [
@@ -212,7 +212,7 @@ const STAGE_BLUEPRINTS: Dictionary = {
 				],
 			},
 			{
-				"title": "WAVE 6 // 终末防线 · 双收割者总攻",
+				"title": "第 6 波 // 终末防线 · 双收割者总攻",
 				"is_elite": true,
 				"batches": [
 					{"delay": 0.45, "trigger_remaining": 0, "spawns": [

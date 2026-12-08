@@ -135,7 +135,8 @@ func _refresh() -> void:
 	header.add_theme_constant_override("separation", 12)
 	content.add_child(header)
 
-	var title := _label("BLACK MARKET // 局内黑市义体商栈", 22, GameData.COLOR_GOLD, false)
+	var title := _label("局内黑市 // 义体商栈", 22, GameData.COLOR_GOLD, false)
+	host._style_display_label(title, 24, GameData.COLOR_GOLD, 3)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 
@@ -176,7 +177,7 @@ func _refresh() -> void:
 		san_bar.alignment = BoxContainer.ALIGNMENT_END
 		san_bar.add_theme_constant_override("separation", 10)
 		content.add_child(san_bar)
-		var san_caption := _label("SAN 神经校准仪（当前 %d）" % int(round(player_ref.san)), 14, GameData.COLOR_CYBER_WHITE, false)
+		var san_caption := _label("理智神经校准仪（当前 %d）" % int(round(player_ref.san)), 14, GameData.COLOR_CYBER_WHITE, false)
 		san_caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		san_bar.add_child(san_caption)
 		for value in [60.0, 80.0, 25.0]:
@@ -227,7 +228,7 @@ func _add_offer_card(grid: GridContainer, index: int, offer: Dictionary) -> void
 	if cat == "chassis":
 		var lv: int = int(offer.get("level", 0))
 		var mx: int = int(offer.get("max_level", 1))
-		badge_text += "  Lv.%d/%d" % [lv + (1 if sold else 0), mx]
+		badge_text += "  等级 %d/%d" % [lv + (1 if sold else 0), mx]
 	if sale and not sold:
 		badge_text += "  ★ 特惠 -25%"
 	var badge := _label(badge_text, 12, GameData.COLOR_GOLD if (sale and not sold) else cat_color, false)

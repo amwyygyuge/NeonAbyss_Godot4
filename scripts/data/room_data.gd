@@ -9,7 +9,7 @@ extends RefCounted
 
 var id: String = "stage_sector09_helipad"
 var stage_index: int = 1
-var display_name: String = "SECTOR-09 // 深渊收容井停机坪"
+var display_name: String = "零九区 // 深渊收容井停机坪"
 var subtitle: String = "雨夜高空平台 · 中央深渊收容井"
 var theme_id: String = "sector09_helipad"
 var landmark_type: String = "sector09_pit_helipad"
@@ -49,7 +49,7 @@ static func from_dict(d: Dictionary) -> RoomData:
 	var r := RoomData.new()
 	r.id = str(d.get("id", "stage_cyber_ward"))
 	r.stage_index = int(d.get("stage_index", 1))
-	r.display_name = str(d.get("display_name", "STAGE 01 // 霓虹隔离病房"))
+	r.display_name = str(d.get("display_name", "第 01 关 // 霓虹隔离病房"))
 	r.subtitle = str(d.get("subtitle", ""))
 	r.theme_id = str(d.get("theme_id", "cyber_ward"))
 	r.landmark_type = str(d.get("landmark_type", "ward_bay"))

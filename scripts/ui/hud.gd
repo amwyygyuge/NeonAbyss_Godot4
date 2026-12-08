@@ -23,7 +23,7 @@ var _audio_slider_bindings: Array[Dictionary] = []
 var _upgrade_panel: Control = null
 var _pause_panel: Control = null
 var _result_panel: Control = null
-var _logo_rect: TextureRect = null
+var _title_logo_lbl: Label = null
 var _logo_phase: float = 0.0
 
 var _hp_bar: ProgressBar = null
@@ -90,8 +90,13 @@ var _tex_btn_cyan: Texture2D = null
 var _tex_btn_magenta: Texture2D = null
 var _tex_card_cyber: Texture2D = null
 var _tex_card_eldritch: Texture2D = null
-var _tex_logo: Texture2D = null
 var _ui_font: Font = null
+var _display_font: Font = null
+
+## Latin rank ids stay internal for progression logic; display uses Chinese grades.
+const STYLE_GRADE_TEXT: Dictionary = {
+	"D": "丁", "C": "丙", "B": "乙", "A": "甲", "S": "特", "SS": "极", "ABYSS": "深渊",
+}
 
 const WEAPON_ICON_MAP: Dictionary = {
 	"pulse_rifle": "res://assets/ui/icon_cyber_split_barrel.png",
@@ -115,6 +120,7 @@ func _ready() -> void:
 
 func _init_font() -> void:
 	_ui_font = FontLibrary.ui_font(FontLibrary.Weight.BOLD)
+	_display_font = FontLibrary.display_font()
 
 func _load_uikit_textures() -> void:
 	_tex_panel = _safe_load_tex("res://assets/ui/ui_panel_frame.png")
@@ -122,7 +128,6 @@ func _load_uikit_textures() -> void:
 	_tex_btn_magenta = _safe_load_tex("res://assets/ui/ui_btn_magenta.png")
 	_tex_card_cyber = _safe_load_tex("res://assets/ui/ui_card_cyber.png")
 	_tex_card_eldritch = _safe_load_tex("res://assets/ui/ui_card_eldritch.png")
-	_tex_logo = _safe_load_tex("res://assets/ui/ui_logo.png")
 
 func _safe_load_tex(path: String) -> Texture2D:
 	if ResourceLoader.exists(path):
@@ -136,16 +141,27 @@ func _process(delta: float) -> void:
 			_banner_panel.visible = false
 		elif _banner_timer < 0.6:
 			_banner_panel.modulate.a = _banner_timer / 0.6
-	if _logo_rect != null and _title_panel.visible:
+	if _title_logo_lbl != null and _title_panel.visible:
 		_logo_phase += delta * 2.1
 		var glow: float = 1.0 + 0.06 * sin(_logo_phase)
-		_logo_rect.modulate = Color(glow, glow, glow, 1.0)
+		_title_logo_lbl.modulate = Color(glow, glow, glow, 1.0)
 	if _exec_prompt_panel != null and _exec_prompt_panel.visible:
 		_exec_pulse_t += delta * 14.0
 		var p: float = 0.88 + 0.24 * sin(_exec_pulse_t)
 		_exec_prompt_panel.modulate = Color(p, p, p, 1.0)
 
 # --- High-Craft Textured StyleBox Factories ---
+
+func _style_display_label(lbl: Label, size: int, color: Color, outline_px: int = 3) -> void:
+	if _display_font != null:
+		lbl.add_theme_font_override("font", _display_font)
+	lbl.add_theme_font_size_override("font_size", size)
+	lbl.add_theme_color_override("font_color", color)
+	lbl.add_theme_color_override("font_outline_color", Color(0.01, 0.015, 0.035, 0.96))
+	lbl.add_theme_constant_override("outline_size", outline_px)
+	lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.72))
+	lbl.add_theme_constant_override("shadow_offset_x", 2)
+	lbl.add_theme_constant_override("shadow_offset_y", 3)
 
 func _style_label(lbl: Label, size: int, color: Color, outline_px: int = 3) -> void:
 	if _ui_font != null:
@@ -368,7 +384,7 @@ func _build_ui() -> void:
 	tl_top_row.add_child(lvl_col)
 
 	_lvl_label = Label.new()
-	_lvl_label.text = "LV.1   EXP 0 / 75"
+	_lvl_label.text = "等级 1   经验 0 / 75"
 	_style_label(_lvl_label, 11, GameData.COLOR_CYBER_CYAN, 2)
 	lvl_col.add_child(_lvl_label)
 
@@ -423,7 +439,7 @@ func _build_ui() -> void:
 
 	_wave_label = Label.new()
 	_wave_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_wave_label.text = "LOCKDOWN · SECTOR 01 · 0 HOSTILES"
+	_wave_label.text = "封锁中 · 第 01 区 · 敌人 0"
 	_style_label(_wave_label, 14, Color(1.0, 0.90, 0.56), 2)
 	wave_vb.add_child(_wave_label)
 
@@ -527,8 +543,8 @@ func _build_ui() -> void:
 
 	_style_title_label = Label.new()
 	_style_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_style_title_label.text = "DRIFT"
-	_style_label(_style_title_label, 10, Color(0.78, 0.88, 0.96), 2)
+	_style_title_label.text = "漂移"
+	_style_display_label(_style_title_label, 11, Color(0.78, 0.88, 0.96), 2)
 	st_meta.add_child(_style_title_label)
 
 	_style_sub_label = Label.new()
@@ -540,7 +556,7 @@ func _build_ui() -> void:
 	_style_grade_label = Label.new()
 	_style_grade_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_style_grade_label.text = "D"
-	_style_label(_style_grade_label, 28, Color(0.55, 0.65, 0.78), 3)
+	_style_display_label(_style_grade_label, 30, Color(0.55, 0.65, 0.78), 3)
 	st_top.add_child(_style_grade_label)
 
 	var st_bar_bg := ColorRect.new()
@@ -565,7 +581,7 @@ func _build_ui() -> void:
 	_hud_root.add_child(_chain_box)
 
 	_chain_label = Label.new()
-	_chain_label.text = "×2  CHAIN"
+	_chain_label.text = "×2 连斩"
 	_style_label(_chain_label, 30, Color(1.0, 0.76, 0.24), 3)
 	_chain_box.add_child(_chain_label)
 
@@ -584,8 +600,8 @@ func _build_ui() -> void:
 	_banner_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_banner_panel.offset_left = -260
 	_banner_panel.offset_right = 260
-	_banner_panel.offset_top = 86
-	_banner_panel.offset_bottom = 128
+	_banner_panel.offset_top = 150
+	_banner_panel.offset_bottom = 194
 	var ban_sb := StyleBoxFlat.new()
 	ban_sb.bg_color = Color(0.02, 0.045, 0.075, 0.78)
 	ban_sb.border_color = Color(0.0, 0.88, 1.0, 0.72)
@@ -606,7 +622,7 @@ func _build_ui() -> void:
 	_banner_label = Label.new()
 	_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_style_label(_banner_label, 19, GameData.COLOR_CYBER_CYAN, 3)
+	_style_display_label(_banner_label, 20, GameData.COLOR_CYBER_CYAN, 3)
 	_banner_panel.add_child(_banner_label)
 
 	# Bottom-Center: [U] Flash-Execute Alert + Hero Vitals Dashboard anchored cleanly at very bottom!
@@ -677,7 +693,7 @@ func _build_ui() -> void:
 	hp_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row_hp_san.add_child(hp_col)
 	_hp_label = Label.new()
-	_hp_label.text = "HP  100 / 100"
+	_hp_label.text = "生命  100 / 100"
 	_style_label(_hp_label, 12, Color(0.32, 1.0, 0.62), 2)
 	hp_col.add_child(_hp_label)
 	var hp_pack := _make_gradient_bar(Color(0.06, 0.65, 0.34), Color(0.24, 1.0, 0.62), 12.0, 306.0)
@@ -690,7 +706,7 @@ func _build_ui() -> void:
 	san_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row_hp_san.add_child(san_col)
 	_san_label = Label.new()
-	_san_label.text = "SAN 60 · 边缘共振"
+	_san_label.text = "理智 60 · 边缘共振"
 	_style_label(_san_label, 11, Color(0.76, 0.88, 0.98), 2)
 	san_col.add_child(_san_label)
 	var san_pack := _make_gradient_bar(Color(0.28, 0.14, 0.68), GameData.COLOR_ABYSS_PURPLE, 12.0, 174.0)
@@ -724,7 +740,7 @@ func _build_ui() -> void:
 	ammo_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row_meters.add_child(ammo_col)
 	_ammo_label = Label.new()
-	_ammo_label.text = "AMMO [I] 100  ⚡0/3"
+	_ammo_label.text = "弹药 [I] 100  ⚡0/3"
 	_style_label(_ammo_label, 10, Color(1.0, 0.76, 0.26), 2)
 	ammo_col.add_child(_ammo_label)
 	var ammo_pack := _make_gradient_bar(Color(0.75, 0.32, 0.08), Color(1.0, 0.78, 0.22), 7.0, 158.0)
@@ -736,7 +752,7 @@ func _build_ui() -> void:
 	guard_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row_meters.add_child(guard_col)
 	_guard_label = Label.new()
-	_guard_label.text = "GUARD [L] 100%"
+	_guard_label.text = "护盾 [L] 100%"
 	_style_label(_guard_label, 10, GameData.COLOR_CYBER_CYAN, 2)
 	guard_col.add_child(_guard_label)
 	var guard_pack := _make_gradient_bar(Color(0.06, 0.45, 0.75), GameData.COLOR_CYBER_CYAN, 7.0, 154.0)
@@ -748,7 +764,7 @@ func _build_ui() -> void:
 	od_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row_meters.add_child(od_col)
 	_overdrive_label = Label.new()
-	_overdrive_label.text = "OVERDRIVE [O] 0%"
+	_overdrive_label.text = "超载 [O] 0%"
 	_style_label(_overdrive_label, 10, GameData.COLOR_ABYSS_PURPLE, 2)
 	od_col.add_child(_overdrive_label)
 	var od_pack := _make_gradient_bar(Color(0.45, 0.10, 0.78), GameData.COLOR_CYBER_MAGENTA, 7.0, 158.0)
@@ -823,22 +839,15 @@ func _build_title_screen() -> void:
 	left_col.add_theme_constant_override("separation", 14)
 	margin.add_child(left_col)
 
-	# Bespoke 3D Metallic Neon + Tentacle Logo Emblem
-	if _tex_logo != null:
-		_logo_rect = TextureRect.new()
-		_logo_rect.texture = _tex_logo
-		_logo_rect.custom_minimum_size = Vector2(540, 206)
-		_logo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		_logo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		left_col.add_child(_logo_rect)
-	else:
-		var fallback_title := Label.new()
-		fallback_title.text = "NEON ABYSS // 霓虹深渊"
-		_style_label(fallback_title, 44, GameData.COLOR_CYBER_CYAN, 4)
-		left_col.add_child(fallback_title)
+	# Text-drawn Chinese logo emblem (display face + neon glow) replaces the English key art
+	_title_logo_lbl = Label.new()
+	_title_logo_lbl.text = "霓 虹 深 渊"
+	_title_logo_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_style_display_label(_title_logo_lbl, 82, GameData.COLOR_CYBER_CYAN, 8)
+	left_col.add_child(_title_logo_lbl)
 
 	var cn_sub := Label.new()
-	cn_sub.text = "霓 虹 深 渊  //  DARK CYBERPUNK × LOVECRAFTIAN ROGUELIKE"
+	cn_sub.text = "黑暗赛博 × 克苏鲁神话 · 2.5D 微缩景弹幕肉鸽"
 	cn_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_style_label(cn_sub, 14, GameData.COLOR_ABYSS_GREEN, 3)
 	left_col.add_child(cn_sub)
@@ -870,7 +879,7 @@ func _build_title_screen() -> void:
 	title_btn_row.add_theme_constant_override("separation", 12)
 	left_col.add_child(title_btn_row)
 
-	var start_btn := _make_button("▶  潜 入 霓 虹 深 渊   [J / Enter]", GameData.COLOR_CYBER_CYAN, Vector2(360, 64), 18)
+	var start_btn := _make_button("▶  潜 入 霓 虹 深 渊   [J / 回车]", GameData.COLOR_CYBER_CYAN, Vector2(360, 64), 18)
 	start_btn.pressed.connect(func() -> void: start_game_pressed.emit())
 	title_btn_row.add_child(start_btn)
 
@@ -915,11 +924,11 @@ func _build_upgrade_screen() -> void:
 	var hdr := Label.new()
 	hdr.text = "神经接口升级 // 选择 1 项义体模组或旧日赐福"
 	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(hdr, 24, GameData.COLOR_CYBER_WHITE, 3)
+	_style_display_label(hdr, 26, GameData.COLOR_CYBER_WHITE, 4)
 	hdr_vb.add_child(hdr)
 
 	var hint := Label.new()
-	hint.text = "🔵 SAN ≥ 75【精密义体】(宽弹反·神经标记必暴·战术超频)   |   🟣 SAN ≤ 30【深渊狂化】(触手追击·嗜血·幻影反噬)"
+	hint.text = "🔵 理智 ≥ 75【精密义体】(宽弹反 · 神经标记必暴 · 战术超频)   |   🟣 理智 ≤ 30【深渊狂化】(触手追击 · 嗜血 · 幻影反噬)"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_label(hint, 13, Color(0.76, 0.88, 0.98), 2)
 	hdr_vb.add_child(hint)
@@ -968,9 +977,9 @@ func _build_title_audio_modal() -> void:
 	card.add_child(vb)
 
 	var hdr := Label.new()
-	hdr.text = "AUDIO MIXER // 音频设置"
+	hdr.text = "音频设置 // 混音台"
 	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(hdr, 22, GameData.COLOR_CYBER_CYAN, 3)
+	_style_display_label(hdr, 22, GameData.COLOR_CYBER_CYAN, 3)
 	vb.add_child(hdr)
 
 	vb.add_child(_build_audio_mixer_box())
@@ -1002,10 +1011,10 @@ func _build_audio_mixer_box() -> VBoxContainer:
 	panel.add_child(inner)
 
 	var specs: Array[Dictionary] = [
-		{"key": "master",   "label": "总音量  MASTER", "col": GameData.COLOR_CYBER_WHITE},
-		{"key": "bgm",      "label": "背景音乐  BGM",  "col": GameData.COLOR_CYBER_CYAN},
-		{"key": "sfx",      "label": "战斗音效  SFX",  "col": Color(1.0, 0.76, 0.28)},
-		{"key": "ambience", "label": "雨夜环境  AMB",  "col": GameData.COLOR_ABYSS_PURPLE},
+		{"key": "master",   "label": "总音量", "col": GameData.COLOR_CYBER_WHITE},
+		{"key": "bgm",      "label": "背景音乐",  "col": GameData.COLOR_CYBER_CYAN},
+		{"key": "sfx",      "label": "战斗音效",  "col": Color(1.0, 0.76, 0.28)},
+		{"key": "ambience", "label": "雨夜环境",  "col": GameData.COLOR_ABYSS_PURPLE},
 	]
 	for sp in specs:
 		var row := HBoxContainer.new()
@@ -1132,9 +1141,9 @@ func _build_pause_screen() -> void:
 	card.add_child(vbox)
 
 	var title := Label.new()
-	title.text = "SYSTEM PAUSED // 神经挂起"
+	title.text = "系统暂停 // 神经挂起"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(title, 22, GameData.COLOR_CYBER_CYAN, 3)
+	_style_display_label(title, 22, GameData.COLOR_CYBER_CYAN, 3)
 	vbox.add_child(title)
 
 	vbox.add_child(_build_audio_mixer_box())
@@ -1144,7 +1153,7 @@ func _build_pause_screen() -> void:
 	btn_resume.pressed.connect(func() -> void: resume_pressed.emit())
 	vbox.add_child(btn_resume)
 
-	var btn_boss := _make_button("⚡ 立即召唤关底 Boss (试玩)", GameData.COLOR_ABYSS_PURPLE, Vector2(330, 46), 15)
+	var btn_boss := _make_button("⚡ 立即召唤关底首领 (试玩)", GameData.COLOR_ABYSS_PURPLE, Vector2(330, 46), 15)
 	btn_boss.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn_boss.pressed.connect(func() -> void: summon_boss_pressed.emit())
 	vbox.add_child(btn_boss)
@@ -1177,7 +1186,7 @@ func _build_result_screen() -> void:
 
 	_result_title = Label.new()
 	_result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(_result_title, 34, GameData.COLOR_ABYSS_GREEN, 4)
+	_style_display_label(_result_title, 36, GameData.COLOR_ABYSS_GREEN, 5)
 	vbox.add_child(_result_title)
 
 	_result_body = Label.new()
@@ -1185,7 +1194,7 @@ func _build_result_screen() -> void:
 	_style_label(_result_body, 17, Color(0.88, 0.94, 1.0), 2)
 	vbox.add_child(_result_body)
 
-	var btn_again := _make_button("↻  再来一局 (PLAY AGAIN)", GameData.COLOR_CYBER_CYAN, Vector2(320, 58), 18)
+	var btn_again := _make_button("↻  再来一局", GameData.COLOR_CYBER_CYAN, Vector2(320, 58), 18)
 	btn_again.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn_again.pressed.connect(func() -> void: restart_game_pressed.emit())
 	vbox.add_child(btn_again)
@@ -1253,7 +1262,7 @@ func show_upgrade_choices(choices: Array[Dictionary]) -> void:
 
 		var tag_lbl := Label.new()
 		var san_d: float = float(upg.get("san_delta", 0.0))
-		var san_txt: String = ("SAN +" + str(int(san_d))) if san_d >= 0.0 else ("SAN " + str(int(san_d)))
+		var san_txt: String = ("理智 +" + str(int(san_d))) if san_d >= 0.0 else ("理智 " + str(int(san_d)))
 		tag_lbl.text = "[%d]  %s   ·   %s" % [idx + 1, str(upg["tag"]), san_txt]
 		tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_style_label(tag_lbl, 13, accent.lightened(0.15), 3)
@@ -1333,7 +1342,7 @@ func set_upgrade_lock_progress(progress: float, focus_idx: int) -> void:
 			_upgrade_lock_lbl.text = "🔒 防误触锁定中... 即将解锁选择（已屏蔽 J/K/L 误触）"
 			_upgrade_lock_lbl.add_theme_color_override("font_color", GameData.COLOR_GOLD)
 		else:
-			_upgrade_lock_lbl.text = "[A / D 或 ← / →] 切换选中   ·   [Enter / Space] 确认装载   ·   [1-3] 首次聚焦 / 再按确认"
+			_upgrade_lock_lbl.text = "[A / D 或 ← / →] 切换选中   ·   [回车 / 空格] 确认装载   ·   [1-3] 首次聚焦 / 再按确认"
 			_upgrade_lock_lbl.add_theme_color_override("font_color", GameData.COLOR_CYBER_CYAN)
 	set_upgrade_focus(focus_idx)
 
@@ -1356,7 +1365,7 @@ func set_upgrade_focus(focus_idx: int) -> void:
 			if _upgrade_locked:
 				btn.text = "🔒 锁定中..." if is_sel else "等待解锁 [%d]" % (i + 1)
 			else:
-				btn.text = "▶ 确认装载 [Enter/Space]" if is_sel else "按 [%d] 聚焦预览" % (i + 1)
+				btn.text = "▶ 确认装载 [回车/空格]" if is_sel else "按 [%d] 聚焦预览" % (i + 1)
 
 func hide_upgrade_choices() -> void:
 	_upgrade_panel.visible = false
@@ -1368,11 +1377,11 @@ func show_result(victory: bool, elapsed: float, kills: int, score: int, level: i
 		shop_modal.close()
 	_result_panel.visible = true
 	if victory:
-		_result_title.text = "PURGE COMPLETE // 深渊已净化"
+		_result_title.text = "净化完成 // 深渊已净化"
 		_style_label(_result_title, 34, GameData.COLOR_ABYSS_GREEN, 4)
 	else:
-		_result_title.text = "SIGNAL LOST // 神经链路崩溃"
-		_style_label(_result_title, 34, GameData.COLOR_ABYSS_CRIMSON, 4)
+		_result_title.text = "信号中断 // 神经链路崩溃"
+		_style_display_label(_result_title, 36, GameData.COLOR_ABYSS_CRIMSON, 5)
 
 	var mins: int = int(elapsed) / 60
 	var secs: int = int(elapsed) % 60
@@ -1381,10 +1390,10 @@ func show_result(victory: bool, elapsed: float, kills: int, score: int, level: i
 	var s_mult: float = float(run_summary.get("score_mult", 1.0))
 	var heat_lv: int = int(run_summary.get("heat", 0))
 	_result_body.text = (
-		"波次进度: WAVE %d / %d   |   耗时: %02d:%02d   |   同步等级: LV.%d\n" % [room_reached, total_rooms, mins, secs, level] +
-		"击杀目标: %d   |   精准弹反: %d   |   瞬闪斩杀: %d\n" % [kills, parries, executions] +
-		"擦弹(GRAZE): %d   |   得分: %d (×%.2f)   |   理智: %d SAN\n" % [grazes, score, s_mult, int(round(san))] +
-		"本局黑市经济: 赚取 ¢%d · 消费 ¢%d   |   历史最高分: %d   |   通关: %d次%s" % [c_earned, c_spent, SaveManager.best_score, SaveManager.runs_cleared, (" · 协议热力 %d" % heat_lv) if heat_lv > 0 else ""]
+		"波次进度：第 %d / %d 波    |    耗时：%02d:%02d    |    同步等级：%d\n" % [room_reached, total_rooms, mins, secs, level] +
+		"击杀目标：%d    |    精准弹反：%d    |    瞬闪斩杀：%d\n" % [kills, parries, executions] +
+		"擦弹：%d    |    得分：%d (×%.2f)    |    理智：%d\n" % [grazes, score, s_mult, int(round(san))] +
+		"本局黑市经济：赚取 ¢%d · 消费 ¢%d    |    历史最高分：%d    |    通关：%d 次%s" % [c_earned, c_spent, SaveManager.best_score, SaveManager.runs_cleared, (" · 协议热力 %d" % heat_lv) if heat_lv > 0 else ""]
 	)
 
 func update_hp(hp: float, max_hp: float) -> void:
@@ -1392,7 +1401,7 @@ func update_hp(hp: float, max_hp: float) -> void:
 	_hp_bar.value = hp
 	var r: float = clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
 	var col: Color = Color(0.24, 1.0, 0.62) if r > 0.60 else (Color(1.0, 0.80, 0.22) if r > 0.35 else GameData.COLOR_ABYSS_CRIMSON)
-	_hp_label.text = ("⚠ CRITICAL HP  %d / %d" if r <= 0.35 else "HP  %d / %d") % [int(ceil(hp)), int(round(max_hp))]
+	_hp_label.text = ("⚠ 生命垂危  %d / %d" if r <= 0.35 else "生命  %d / %d") % [int(ceil(hp)), int(round(max_hp))]
 	_hp_label.add_theme_color_override("font_color", col)
 	if _hp_fill_grad != null:
 		_hp_fill_grad.set_color(0, col.darkened(0.45))
@@ -1403,7 +1412,7 @@ func update_san(san: float, max_san: float, state_name: String) -> void:
 	_san_bar.max_value = max_san
 	_san_bar.value = san
 	var badge: String = "🔵" if san >= 75.0 else ("🟣" if san <= 30.0 else "⚪")
-	_san_label.text = "%s SAN %d · %s" % [badge, int(round(san)), state_name]
+	_san_label.text = "%s 理智 %d · %s" % [badge, int(round(san)), state_name]
 	var col: Color = GameData.COLOR_CYBER_CYAN if san >= 75.0 else (Color(0.68, 0.80, 0.96) if san > 30.0 else GameData.COLOR_ABYSS_CRIMSON)
 	_san_label.add_theme_color_override("font_color", col)
 	if _san_fill_grad != null:
@@ -1414,7 +1423,7 @@ func update_san(san: float, max_san: float, state_name: String) -> void:
 func update_xp(xp: int, xp_next: int, level: int) -> void:
 	_xp_bar.max_value = xp_next
 	_xp_bar.value = xp
-	_lvl_label.text = "LV.%d   EXP %d / %d" % [level, xp, xp_next]
+	_lvl_label.text = "等级 %d   经验 %d / %d" % [level, xp, xp_next]
 
 func update_combat_meters(
 	ammo: float, max_ammo: float,
@@ -1427,14 +1436,14 @@ func update_combat_meters(
 		_ammo_bar.value = ammo
 	if _ammo_label != null:
 		var wave_tag: String = "⚡剑气满!" if wave_charges >= 3 else ("⚡%d/3" % wave_charges)
-		_ammo_label.text = "AMMO [I] %d%%  %s" % [int(round(ammo)), wave_tag]
+		_ammo_label.text = "弹药 [I] %d%%  %s" % [int(round(ammo)), wave_tag]
 		_ammo_label.add_theme_color_override("font_color", GameData.COLOR_GOLD if wave_charges >= 3 else Color(1.0, 0.76, 0.26))
 
 	if _guard_bar != null:
 		_guard_bar.max_value = max_guard
 		_guard_bar.value = guard_e
 	if _guard_label != null:
-		_guard_label.text = "GUARD [L] %d%%" % int(round(guard_e))
+		_guard_label.text = "护盾 [L] %d%%" % int(round(guard_e))
 
 	if _overdrive_bar != null:
 		_overdrive_bar.max_value = 100.0
@@ -1448,7 +1457,7 @@ func update_combat_meters(
 			_overdrive_label.text = "⚡ [O] 战术超频!" if is_cyber_ult else "⚡ [O] 深渊降临!"
 			_overdrive_label.add_theme_color_override("font_color", GameData.COLOR_CYBER_CYAN if is_cyber_ult else GameData.COLOR_GOLD)
 		else:
-			_overdrive_label.text = "OVERDRIVE [O] %d%%" % int(round(overdrive))
+			_overdrive_label.text = "超载 [O] %d%%" % int(round(overdrive))
 			_overdrive_label.add_theme_color_override("font_color", GameData.COLOR_CYBER_CYAN if is_cyber_ult else GameData.COLOR_ABYSS_PURPLE)
 
 	if _exec_prompt_panel != null:
@@ -1456,9 +1465,9 @@ func update_combat_meters(
 
 func update_style_rank(rank_id: String, rank_title: String, rank_color: Color, rank_ratio: float, parries: int, executions: int) -> void:
 	if _style_grade_label != null:
-		_style_grade_label.text = rank_id
-		var sz: int = 22 if rank_id == "ABYSS" else (30 if (rank_id == "S" or rank_id == "SS") else 26)
-		_style_label(_style_grade_label, sz, rank_color, 3)
+		_style_grade_label.text = str(STYLE_GRADE_TEXT.get(rank_id, rank_id))
+		var sz: int = 20 if rank_id == "ABYSS" else (30 if (rank_id == "S" or rank_id == "SS") else 26)
+		_style_display_label(_style_grade_label, sz, rank_color, 3)
 	if _style_title_label != null:
 		_style_title_label.text = rank_title
 		_style_title_label.add_theme_color_override("font_color", rank_color.lightened(0.2))
@@ -1505,7 +1514,7 @@ func update_weapons(weapon_levels: Dictionary) -> void:
 			hb.add_child(ir)
 
 		var lbl := Label.new()
-		lbl.text = ("Lv.%d" % lv) if lv > 0 else "--"
+		lbl.text = ("%d 级" % lv) if lv > 0 else "--"
 		_style_label(lbl, 11, Color.WHITE if lv > 0 else Color(0.42, 0.48, 0.56), 2)
 		hb.add_child(lbl)
 
@@ -1598,7 +1607,7 @@ func update_wave(wave_title: String, elapsed: float, kills: int, score: int) -> 
 	_score_cached = score
 	var mins: int = int(elapsed) / 60
 	var secs: int = int(elapsed) % 60
-	_wave_label.text = "%s · %d HOSTILES   %02d:%02d" % [wave_title, _hostiles_count, mins, secs]
+	_wave_label.text = "%s · 敌人 %d   %02d:%02d" % [wave_title, _hostiles_count, mins, secs]
 	_refresh_stats_strip()
 
 func update_credits(credits: int) -> void:
@@ -1607,7 +1616,7 @@ func update_credits(credits: int) -> void:
 
 func _refresh_stats_strip() -> void:
 	if _stats_label != null:
-		_stats_label.text = "¢深渊币: %d   击杀: %d   得分: %06d   [F 交互 | B 构筑 | ESC 暂停]" % [_credits_cached, _kills_cached, _score_cached]
+		_stats_label.text = "¢深渊币：%d   击杀：%d   得分：%06d   [F 交互 | B 构筑 | ESC 暂停]" % [_credits_cached, _kills_cached, _score_cached]
 
 func update_chain(chain_count: int, chain_ratio: float) -> void:
 	if _chain_box == null:
@@ -1616,7 +1625,7 @@ func update_chain(chain_count: int, chain_ratio: float) -> void:
 		_chain_box.visible = false
 		return
 	_chain_box.visible = true
-	_chain_label.text = "×%d  CHAIN" % chain_count
+	_chain_label.text = "×%d 连斩" % chain_count
 	var col: Color = Color(1.0, 0.78, 0.26) if chain_count < 10 else GameData.COLOR_CYBER_MAGENTA
 	_style_label(_chain_label, 30 if chain_count < 10 else 34, col, 3)
 	if _chain_bar != null:
@@ -1642,7 +1651,7 @@ func update_boss_bar(hp: float, max_hp: float, phase: int) -> void:
 	_boss_bar.max_value = max_hp
 	_boss_bar.value = hp
 	if phase >= 2:
-		_boss_name_label.text = "深渊主机 // CTHULHU-OS [PHASE 2 OVERDRIVE]"
+		_boss_name_label.text = "深渊主机 · 克苏鲁系统【二阶段超载】"
 		_style_label(_boss_name_label, 15, GameData.COLOR_ABYSS_PURPLE, 3)
 
 func show_banner(text: String, color: Color) -> void:

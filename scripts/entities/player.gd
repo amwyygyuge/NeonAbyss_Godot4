@@ -839,9 +839,9 @@ func get_madness_ratio() -> float:
 
 func get_san_state_label() -> String:
 	if is_hyperclock():
-		return "战术超频 %.1fs" % overdrive_timer
+		return "战术超频 %.1f 秒" % overdrive_timer
 	if is_abyss_overdrive():
-		return "深渊降临 %.1fs" % overdrive_timer
+		return "深渊降临 %.1f 秒" % overdrive_timer
 	if san >= 75.0:
 		return "精密义体"
 	elif san <= 30.0:
@@ -1032,10 +1032,10 @@ func modify_san(delta_san: float) -> void:
 		_last_san_tier = new_route
 		if new_route == SanRoute.CYBER_SYNC:
 			AudioSfx.play("level_up", 0.05, -2.5)
-			san_route_changed.emit("🔵 精密义体协议同步 // CYBER SYNC (弹反窗+·神经标记必暴)", GameData.COLOR_CYBER_CYAN, true)
+			san_route_changed.emit("🔵 精密义体协议同步 // 赛博同调（弹反窗+ · 神经标记必暴）", GameData.COLOR_CYBER_CYAN, true)
 		elif new_route == SanRoute.ABYSS_FRENZY:
 			AudioSfx.play("overdrive", 0.04, -1.0)
-			san_route_changed.emit("🟣 深渊狂化觉醒 // ABYSS FRENZY (触手追击·嗜血·幻影反噬)", GameData.COLOR_ABYSS_PURPLE, false)
+			san_route_changed.emit("🟣 深渊狂化觉醒 // 狂化姿态（触手追击 · 嗜血 · 幻影反噬）", GameData.COLOR_ABYSS_PURPLE, false)
 	san_changed.emit(san, max_san, get_san_state_label())
 
 
@@ -1094,13 +1094,13 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 			arena.get("vfx").spawn_vertical_ring(shield_pos, block_dir, 10.0, 48.0, GameData.COLOR_CYBER_CYAN, 0.18)
 			arena.get("vfx").spawn_directional_sparks(shield_pos, block_dir, GameData.COLOR_CYBER_CYAN, 14, 0.85, 160.0, 420.0)
 			arena.get("vfx").spawn_impact_star(shield_pos, GameData.COLOR_CYBER_CYAN, 0.95, 0.07)
-			arena.get("vfx").spawn_text(pos2d + Vector2(0, -26), "GUARD -%d" % int(round(chip_dmg)), GameData.COLOR_CYBER_CYAN, false)
+			arena.get("vfx").spawn_text(pos2d + Vector2(0, -26), "护盾 -%d" % int(round(chip_dmg)), GameData.COLOR_CYBER_CYAN, false)
 		if guard_energy <= 0.0:
 			_is_guarding = false
 			_guard_break_timer = 0.9
 			AudioSfx.play("stagger_break", 0.05, -2.0)
 			if arena.get("vfx") != null:
-				arena.get("vfx").spawn_text(pos2d + Vector2(0, -40), "GUARD BREAK!", GameData.COLOR_ABYSS_CRIMSON, true)
+				arena.get("vfx").spawn_text(pos2d + Vector2(0, -40), "护盾破碎！", GameData.COLOR_ABYSS_CRIMSON, true)
 		return true
 
 	# 3. Direct Hit! (Dual-Route Real Risk: Abyss Frenzy takes +20% damage; Cyber Sync loses extra -8 SAN shock!)
@@ -1725,7 +1725,7 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 		var gland_sub: float = 2.0 if has_relic("relic_fertile_gland") else 0.0
 		_exec_heal_cd_timer = maxf(1.2, 6.5 - exec_heal_cd_reduction - gland_sub)
 		if arena.get("vfx") != null:
-			arena.get("vfx").spawn_text(pos2d + Vector2(0, -18), "+%d HP" % int(round(heal_amt)), Color(0.28, 1.0, 0.56, 1.0), false)
+			arena.get("vfx").spawn_text(pos2d + Vector2(0, -18), "+%d 生命" % int(round(heal_amt)), Color(0.28, 1.0, 0.56, 1.0), false)
 	add_sidearm_ammo(20.0)
 	add_guard_energy(34.0)
 	add_overdrive(20.0)
@@ -1914,9 +1914,9 @@ func apply_san_calibration(target_san: float) -> bool:
 	_last_san_tier = new_route
 	san_changed.emit(san, max_san, get_san_state_label())
 	if new_route == SanRoute.CYBER_SYNC:
-		san_route_changed.emit("🔵 精密义体协议校准 // CYBER SYNC (SAN 80)", GameData.COLOR_CYBER_CYAN, true)
+		san_route_changed.emit("🔵 精密义体协议校准 // 赛博同调（理智 80）", GameData.COLOR_CYBER_CYAN, true)
 	elif new_route == SanRoute.ABYSS_FRENZY:
-		san_route_changed.emit("🟣 深渊狂化校准 // ABYSS FRENZY (SAN 25)", GameData.COLOR_ABYSS_PURPLE, false)
+		san_route_changed.emit("🟣 深渊狂化校准 // 狂化姿态（理智 25）", GameData.COLOR_ABYSS_PURPLE, false)
 	return true
 
 

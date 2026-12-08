@@ -316,7 +316,7 @@ func _run() -> void:
 	m.step(1.5, arena)
 	for actor in arena._enemies:
 		actor._clamp_and_sync_visuals(0.016, Vector2.RIGHT, arena)
-	game.hud.update_wave("CH1 // 深海协议 · Boss 机制展示", 0, 0, 0)
+	game.hud.update_wave("第 1 章 // 深海协议 · 首领机制展示", 0, 0, 0)
 	game.hud.update_chain(0, 0)
 	game.hud.update_boss_bar(boss.hp, boss.max_hp, 2)
 	await capture("chapter1")

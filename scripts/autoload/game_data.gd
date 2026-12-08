@@ -91,13 +91,13 @@ const PRIMARY_WEAPON_ORDER: Array[String] = [
 ]
 
 const STYLE_RANKS: Array[Dictionary] = [
-	{"id": "D", "min_pts": 0.0, "title": "DRIFT", "color": Color(0.55, 0.65, 0.78, 1.0), "dmg_bonus": 0.0, "crit_bonus": 0.0, "speed_bonus": 0.0, "stagger_bonus": 0.0},
-	{"id": "C", "min_pts": 20.0, "title": "CYBER", "color": Color(0.28, 0.88, 1.0, 1.0), "dmg_bonus": 0.03, "crit_bonus": 0.02, "speed_bonus": 0.02, "stagger_bonus": 0.04},
-	{"id": "B", "min_pts": 46.0, "title": "BLITZ", "color": Color(0.32, 1.0, 0.62, 1.0), "dmg_bonus": 0.06, "crit_bonus": 0.04, "speed_bonus": 0.04, "stagger_bonus": 0.08},
-	{"id": "A", "min_pts": 78.0, "title": "APEX", "color": Color(1.0, 0.84, 0.24, 1.0), "dmg_bonus": 0.10, "crit_bonus": 0.07, "speed_bonus": 0.06, "stagger_bonus": 0.12},
-	{"id": "S", "min_pts": 118.0, "title": "SYNAPSE", "color": Color(1.0, 0.42, 0.18, 1.0), "dmg_bonus": 0.15, "crit_bonus": 0.10, "speed_bonus": 0.08, "stagger_bonus": 0.16},
-	{"id": "SS", "min_pts": 168.0, "title": "SAVAGE", "color": Color(1.0, 0.16, 0.56, 1.0), "dmg_bonus": 0.20, "crit_bonus": 0.13, "speed_bonus": 0.10, "stagger_bonus": 0.20},
-	{"id": "ABYSS", "min_pts": 230.0, "title": "ABYSSAL", "color": Color(0.76, 0.32, 1.0, 1.0), "dmg_bonus": 0.26, "crit_bonus": 0.16, "speed_bonus": 0.12, "stagger_bonus": 0.25},
+	{"id": "D", "min_pts": 0.0, "title": "漂移", "color": Color(0.55, 0.65, 0.78, 1.0), "dmg_bonus": 0.0, "crit_bonus": 0.0, "speed_bonus": 0.0, "stagger_bonus": 0.0},
+	{"id": "C", "min_pts": 20.0, "title": "赛博", "color": Color(0.28, 0.88, 1.0, 1.0), "dmg_bonus": 0.03, "crit_bonus": 0.02, "speed_bonus": 0.02, "stagger_bonus": 0.04},
+	{"id": "B", "min_pts": 46.0, "title": "疾驰", "color": Color(0.32, 1.0, 0.62, 1.0), "dmg_bonus": 0.06, "crit_bonus": 0.04, "speed_bonus": 0.04, "stagger_bonus": 0.08},
+	{"id": "A", "min_pts": 78.0, "title": "巅峰", "color": Color(1.0, 0.84, 0.24, 1.0), "dmg_bonus": 0.10, "crit_bonus": 0.07, "speed_bonus": 0.06, "stagger_bonus": 0.12},
+	{"id": "S", "min_pts": 118.0, "title": "突触", "color": Color(1.0, 0.42, 0.18, 1.0), "dmg_bonus": 0.15, "crit_bonus": 0.10, "speed_bonus": 0.08, "stagger_bonus": 0.16},
+	{"id": "SS", "min_pts": 168.0, "title": "野性", "color": Color(1.0, 0.16, 0.56, 1.0), "dmg_bonus": 0.20, "crit_bonus": 0.13, "speed_bonus": 0.10, "stagger_bonus": 0.20},
+	{"id": "ABYSS", "min_pts": 230.0, "title": "深渊", "color": Color(0.76, 0.32, 1.0, 1.0), "dmg_bonus": 0.26, "crit_bonus": 0.16, "speed_bonus": 0.12, "stagger_bonus": 0.25},
 ]
 
 const PRIMARY_WEAPONS: Dictionary = {
@@ -167,7 +167,7 @@ const PRIMARY_WEAPONS: Dictionary = {
 		"short_name": "轨道炮",
 		"category": "charge_rail",
 		"faction": "cyber",
-		"desc": "全屏贯穿高能磁轨核弹！直线清场并对失衡敌人与Boss造成+40%处决伤害！",
+		"desc": "全屏贯穿高能磁轨核弹！直线清场并对失衡敌人与首领造成+40%处决伤害！",
 		"texture_path": "res://assets/weapons/weapon_rail_cannon.png",
 		"sprite_scale": 0.195,
 		"pivot_offset": Vector2(16.0, 1.5),
@@ -426,7 +426,7 @@ const ENEMIES: Dictionary = {
 	},
 	"boss_cthulhu_os": {
 		"id": "boss_cthulhu_os",
-		"name": "深渊主机 // CTHULHU-OS",
+		"name": "深渊主机 · 克苏鲁系统",
 		"hp": 6200.0,
 		"stagger_max": 400.0,
 		"speed": 88.0,
@@ -448,23 +448,23 @@ const ENEMIES: Dictionary = {
 }
 
 const CHASSIS_UPGRADES: Dictionary = {
-	"max_hp": {"name": "纳米骨骼强化", "prices": [35, 50, 70, 95, 125], "desc": "本局最大生命 +12 HP 并立即回复 +12 HP"},
+	"max_hp": {"name": "纳米骨骼强化", "prices": [35, 50, 70, 95, 125], "desc": "本局最大生命 +12，并立即回复 12 点生命"},
 	"max_guard": {"name": "神经弧盾电容", "prices": [40, 60, 85, 110], "desc": "本局护盾上限 +15 / 回复速率 +8%"},
 	"max_ammo": {"name": "压弹矩阵弹匣", "prices": [40, 60, 85, 110], "desc": "本局弹药上限 +15 / 太刀命中回弹 +1.5"},
-	"revive_core": {"name": "紧急备用义心", "prices": [140], "desc": "本局一次致命伤神经重启：回复40% HP / 1.4s无敌"},
+	"revive_core": {"name": "紧急备用义心", "prices": [140], "desc": "本局一次致命伤神经重启：回复 40% 生命 / 1.4 秒无敌"},
 }
 const ACTION_UNLOCKS: Dictionary = {
-	"act_double_dash": {"name": "二段相位冲刺", "cost": 65, "desc": "[K] 冲刺结束0.45s内可二次冲刺，消耗14护盾"},
-	"act_dash_thrust": {"name": "闪避突刺斩", "cost": 75, "desc": "冲刺结束0.35s内 [J]：120px穿刺 / 1.35倍伤害"},
-	"act_quick_reload": {"name": "枪刀瞬切装填", "cost": 85, "desc": "[I]后0.45s内 [J] 命中：+18弹药 / 清零枪械冷却"},
-	"act_riposte_wave": {"name": "金光反击大剑气", "cost": 105, "desc": "弹反金光态 [J] 额外释放120%伤害穿透新月剑气"},
-	"act_chain_exec": {"name": "链式瞬闪三连斩", "cost": 115, "desc": "[U]后1.1s内540px连锁，最多3链 / 第3链金色震荡"},
-	"act_san_preset": {"name": "SAN 神经校准仪", "cost": 90, "desc": "本局在商店解锁随时三档切换：60均衡 / 80精密 / 25狂化"},
+	"act_double_dash": {"name": "二段相位冲刺", "cost": 65, "desc": "[K] 冲刺结束 0.45 秒内可二次冲刺，消耗 14 护盾"},
+	"act_dash_thrust": {"name": "闪避突刺斩", "cost": 75, "desc": "冲刺结束 0.35 秒内 [J]：120 像素穿刺 / 1.35 倍伤害"},
+	"act_quick_reload": {"name": "枪刀瞬切装填", "cost": 85, "desc": "[I] 后 0.45 秒内 [J] 命中：+18 弹药 / 清零枪械冷却"},
+	"act_riposte_wave": {"name": "金光反击大剑气", "cost": 105, "desc": "弹反金光态 [J] 额外释放 120% 伤害穿透新月剑气"},
+	"act_chain_exec": {"name": "链式瞬闪三连斩", "cost": 115, "desc": "[U] 后 1.1 秒内 540 像素连锁，最多 3 链 / 第 3 链金色震荡"},
+	"act_san_preset": {"name": "理智神经校准仪", "cost": 90, "desc": "本局在商店解锁随时三档切换：60均衡 / 80精密 / 25狂化"},
 }
 const SHOP_SUPPLIES: Dictionary = {
-	"supply_medkit": {"name": "纳米急救凝胶", "cost": 35, "desc": "立即回复 +35 HP"},
-	"supply_san_cyber": {"name": "神经稳定剂", "cost": 30, "desc": "立即 SAN +22（快速推进至精密义体）"},
-	"supply_san_abyss": {"name": "古神低语安瓿", "cost": 30, "desc": "立即 SAN -22 并充能 +30% 超载（推向深渊狂化）"},
+	"supply_medkit": {"name": "纳米急救凝胶", "cost": 35, "desc": "立即回复 +35 生命"},
+	"supply_san_cyber": {"name": "神经稳定剂", "cost": 30, "desc": "立即回复 22 点理智（快速推进至精密义体）"},
+	"supply_san_abyss": {"name": "古神低语安瓿", "cost": 30, "desc": "立即扣除 22 点理智并充能 +30% 超载（推向深渊狂化）"},
 }
 const PROTOCOL_HEAT_TABLE: Dictionary = {
 	"proto_haste": 1,
@@ -475,13 +475,13 @@ const PROTOCOL_HEAT_TABLE: Dictionary = {
 	"proto_boss_frenzy": 3,
 }
 const UPGRADES: Array[Dictionary] = [
-	# --- Cyber Action Modules (Parry / Katana / Gun-Blade / Dodge Archetypes, boosts SAN >= 75 Cyber Sync!) ---
+	# --- Cyber Action Modules (Parry / Katana / Gun-Blade / Dodge Archetypes, boosts 理智 >= 75 Cyber Sync!) ---
 	{
 		"id": "cyber_parry_arc",
 		"name": "神经反制电弧",
 		"faction": "cyber",
 		"tag": "弹反流派",
-		"desc": "精准弹反窗口 +0.03s；每次成功弹反释放高压震荡电弧大幅削减周围敌人失衡条！SAN +10。",
+		"desc": "精准弹反窗口 +0.03 秒；每次成功弹反释放高压震荡电弧大幅削减周围敌人失衡条！理智 +10。",
 		"icon_path": "res://assets/ui/icon_cyber_overclock_fire.png",
 		"san_delta": 10.0,
 		"max_stacks": 3,
@@ -492,7 +492,7 @@ const UPGRADES: Array[Dictionary] = [
 		"name": "相位折射棱镜",
 		"faction": "cyber",
 		"tag": "弹反流派",
-		"desc": "弹反反射敌方弹幕时额外折射出 +2 发辅助削韧侧翼弹。SAN +8。",
+		"desc": "弹反反射敌方弹幕时额外折射出 +2 发辅助削韧侧翼弹。理智 +8。",
 		"icon_path": "res://assets/ui/icon_cyber_split_barrel.png",
 		"san_delta": 8.0,
 		"max_stacks": 3,
@@ -503,7 +503,7 @@ const UPGRADES: Array[Dictionary] = [
 		"name": "枪斗磁轨核心",
 		"faction": "cyber",
 		"tag": "枪斗流派",
-		"desc": "副手枪械伤害 +28%、穿透 +1；每次切枪或插枪后 1.5s 内暴击率 +26%！SAN +8。",
+		"desc": "副手枪械伤害 +28%、穿透 +1；每次切枪或插枪后 1.5 秒内暴击率 +26%！理智 +8。",
 		"icon_path": "res://assets/ui/icon_cyber_pierce_rounds.png",
 		"san_delta": 8.0,
 		"max_stacks": 3,
@@ -514,7 +514,7 @@ const UPGRADES: Array[Dictionary] = [
 		"name": "终结残影剑气",
 		"faction": "cyber",
 		"tag": "太刀流派",
-		"desc": "太刀攻速 +12%，第3段重斩额外斩出 2 道侧翼穿透霓虹剑气！SAN +10。",
+		"desc": "太刀攻速 +12%，第3段重斩额外斩出 2 道侧翼穿透霓虹剑气！理智 +10。",
 		"icon_path": "res://assets/ui/icon_cyber_unlock_laser.png",
 		"san_delta": 10.0,
 		"max_stacks": 3,
@@ -525,7 +525,7 @@ const UPGRADES: Array[Dictionary] = [
 		"name": "高频共振刃",
 		"faction": "cyber",
 		"tag": "太刀流派",
-		"desc": "全动作攻速 +14%，太刀第3段重斩破防失衡 +28%，立即回复 18 HP。SAN +12。",
+		"desc": "全动作攻速 +14%，太刀第3段重斩破防失衡 +28%，立即回复 18 生命。理智 +12。",
 		"icon_path": "res://assets/ui/icon_cyber_nano_armor.png",
 		"san_delta": 12.0,
 		"max_stacks": 4,
@@ -536,7 +536,7 @@ const UPGRADES: Array[Dictionary] = [
 		"name": "相位推进靴",
 		"faction": "cyber",
 		"tag": "闪避流派",
-		"desc": "移动速度 +12%，闪避冷却 -20%，极限闪避子弹时间延长 +0.18s！SAN +8。",
+		"desc": "移动速度 +12%，闪避冷却 -20%，极限闪避子弹时间延长 +0.18 秒！理智 +8。",
 		"icon_path": "res://assets/ui/icon_cyber_thruster.png",
 		"san_delta": 8.0,
 		"max_stacks": 3,
@@ -547,7 +547,7 @@ const UPGRADES: Array[Dictionary] = [
 		"name": "战术节弹回路",
 		"faction": "cyber",
 		"tag": "枪斗流派",
-		"desc": "副手耗弹 -18%，每次太刀命中额外回 +8 弹药；回复 25 SAN 与 15 HP。",
+		"desc": "副手耗弹 -18%，每次太刀命中额外回 +8 弹药；回复 25 点理智与 15 点生命。",
 		"icon_path": "res://assets/ui/icon_cyber_san_firewall.png",
 		"san_delta": 25.0,
 		"max_stacks": 3,
@@ -558,19 +558,19 @@ const UPGRADES: Array[Dictionary] = [
 		"name": "部署：战术拦截无人机",
 		"faction": "cyber",
 		"tag": "战术辅助",
-		"desc": "激活或升级【战术拦截无人机】，自动点射辅助削韧补刀。SAN +10。",
+		"desc": "激活或升级【战术拦截无人机】，自动点射辅助削韧补刀。理智 +10。",
 		"icon_path": "res://assets/ui/icon_cyber_unlock_drone.png",
 		"san_delta": 10.0,
 		"max_stacks": 3,
 		"effect": {"weapon_upgrade": "arc_drone"},
 	},
-	# --- Eldritch High-Risk Action Blessings (Drains SAN <= 30 to awaken Abyss Frenzy!) ---
+	# --- Eldritch High-Risk Action Blessings (Drains 理智 <= 30 to awaken Abyss Frenzy!) ---
 	{
 		"id": "eldritch_blood_lens",
 		"name": "血瞳处决镜片",
 		"faction": "eldritch",
 		"tag": "处决流派",
-		"desc": "暴击率 +12%，暴击伤害 +25%，对失衡敌人与Boss伤害额外 +22%。SAN -18。",
+		"desc": "暴击率 +12%，暴击伤害 +25%，对失衡敌人与首领伤害额外 +22%。理智 -18。",
 		"icon_path": "res://assets/ui/icon_eldritch_blood_lens.png",
 		"san_delta": -18.0,
 		"max_stacks": 3,
@@ -581,7 +581,7 @@ const UPGRADES: Array[Dictionary] = [
 		"name": "血肉吞噬神经",
 		"faction": "eldritch",
 		"tag": "处决流派",
-		"desc": "瞬闪斩杀[U]额外回复 +3 HP、回血冷却 -1.5s，且全局伤害 +12%。SAN -18。",
+		"desc": "瞬闪斩杀[U]额外回复 +3 生命、回血冷却 -1.5 秒，且全局伤害 +12%。理智 -18。",
 		"icon_path": "res://assets/ui/icon_eldritch_flesh_siphon.png",
 		"san_delta": -18.0,
 		"max_stacks": 3,
@@ -592,7 +592,7 @@ const UPGRADES: Array[Dictionary] = [
 		"name": "虚空爆影闪步",
 		"faction": "eldritch",
 		"tag": "闪避流派",
-		"desc": "冲刺/极限闪避在起点引爆深渊毒刺新星（高削韧），全武器伤害 +14%。SAN -20。",
+		"desc": "冲刺/极限闪避在起点引爆深渊毒刺新星（高削韧），全武器伤害 +14%。理智 -20。",
 		"icon_path": "res://assets/ui/icon_eldritch_void_echo.png",
 		"san_delta": -20.0,
 		"max_stacks": 3,
@@ -603,7 +603,7 @@ const UPGRADES: Array[Dictionary] = [
 		"name": "深渊超载低语",
 		"faction": "eldritch",
 		"tag": "狂暴流派",
-		"desc": "超载蓄能速度 +28%，超载击杀延长 +0.35s，低理智增伤大幅强化。SAN -22。",
+		"desc": "超载蓄能速度 +28%，超载击杀延长 +0.35 秒，低理智增伤大幅强化。理智 -22。",
 		"icon_path": "res://assets/ui/icon_eldritch_whisper_frenzy.png",
 		"san_delta": -22.0,
 		"max_stacks": 3,
@@ -614,7 +614,7 @@ const UPGRADES: Array[Dictionary] = [
 		"name": "擦弹虚空反噬",
 		"faction": "eldritch",
 		"tag": "闪避流派",
-		"desc": "擦弹与极限闪避释放追踪虚空弹反击敌人，并额外回复弹药与超载！SAN -16。",
+		"desc": "擦弹与极限闪避释放追踪虚空弹反击敌人，并额外回复弹药与超载！理智 -16。",
 		"icon_path": "res://assets/ui/icon_eldritch_graze_feast.png",
 		"san_delta": -16.0,
 		"max_stacks": 3,
@@ -625,7 +625,7 @@ const UPGRADES: Array[Dictionary] = [
 		"name": "古神契约：深渊触手鞭",
 		"faction": "eldritch",
 		"tag": "深渊辅助",
-		"desc": "激活或强化【深渊触手鞭】，周期性抽打周围敌群并叠加失衡。SAN -18。",
+		"desc": "激活或强化【深渊触手鞭】，周期性抽打周围敌群并叠加失衡。理智 -18。",
 		"icon_path": "res://assets/ui/icon_eldritch_tentacle.png",
 		"san_delta": -18.0,
 		"max_stacks": 3,
@@ -637,7 +637,7 @@ const UPGRADES: Array[Dictionary] = [
 const WAVES: Array[Dictionary] = [
 	{
 		"index": 1,
-		"title": "SECTOR 01 // 霓虹暗巷 · 试刃",
+		"title": "第 01 区 // 霓虹暗巷 · 试刃",
 		"start_time": 0.0,
 		"spawn_interval": 1.65,
 		"max_enemies": 9,
@@ -645,7 +645,7 @@ const WAVES: Array[Dictionary] = [
 	},
 	{
 		"index": 2,
-		"title": "SECTOR 02 // 义体猎杀小队",
+		"title": "第 02 区 // 义体猎杀小队",
 		"start_time": 38.0,
 		"spawn_interval": 1.35,
 		"max_enemies": 13,
@@ -653,7 +653,7 @@ const WAVES: Array[Dictionary] = [
 	},
 	{
 		"index": 3,
-		"title": "SECTOR 03 // 血肉服务器 · 精英压境",
+		"title": "第 03 区 // 血肉服务器 · 精英压境",
 		"start_time": 82.0,
 		"spawn_interval": 1.10,
 		"max_enemies": 17,
@@ -661,7 +661,7 @@ const WAVES: Array[Dictionary] = [
 	},
 	{
 		"index": 4,
-		"title": "SECTOR 04 // 深渊协议 · 终末高压",
+		"title": "第 04 区 // 深渊协议 · 终末高压",
 		"start_time": 128.0,
 		"spawn_interval": 0.94,
 		"max_enemies": 22,

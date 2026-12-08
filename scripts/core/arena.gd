@@ -269,7 +269,7 @@ func try_interact() -> bool:
 			player.add_sidearm_ammo(100.0)
 			player.add_guard_energy(100.0)
 			vfx.spawn_ring(player.pos2d, 10.0, 115.0, Color(0.24, 1.0, 0.56, 1.0), 0.34, 4.0)
-			vfx.spawn_text(player.pos2d + Vector2(0, -34), "+45 HP · 全状态补给!", Color(0.24, 1.0, 0.56, 1.0), true)
+			vfx.spawn_text(player.pos2d + Vector2(0, -34), "+45 生命 · 全状态补给！", Color(0.24, 1.0, 0.56, 1.0), true)
 		elif term_id == "elite_vault":
 			player.add_overdrive(100.0)
 			vfx.spawn_ring(player.pos2d, 10.0, 130.0, GameData.COLOR_GOLD, 0.34, 4.2)
@@ -280,7 +280,7 @@ func try_interact() -> bool:
 			player.modify_san(-20.0)
 			player.add_overdrive(100.0)
 			vfx.spawn_ring(player.pos2d, 12.0, 140.0, GameData.COLOR_ABYSS_CRIMSON, 0.36, 4.4)
-			vfx.spawn_text(player.pos2d + Vector2(0, -34), "-20 HP · 血肉献祭 · 双深渊契约!", GameData.COLOR_ABYSS_PURPLE, true)
+			vfx.spawn_text(player.pos2d + Vector2(0, -34), "-20 生命 · 血肉献祭 · 双深渊契约！", GameData.COLOR_ABYSS_PURPLE, true)
 
 		_emit_radar_layout()
 		room_reward_triggered.emit(term_id, pool_mode)
@@ -387,19 +387,19 @@ func dev_switch_stage(stage_id: String) -> void:
 
 func dev_toggle_god_mode() -> bool:
 	player.god_mode = not player.god_mode
-	banner_requested.emit("DEV // 无敌模式: " + ("开启" if player.god_mode else "关闭"), GameData.COLOR_GOLD)
+	banner_requested.emit("调试 // 无敌模式：" + ("开启" if player.god_mode else "关闭"), GameData.COLOR_GOLD)
 	return player.god_mode
 
 
 func dev_toggle_web_preview() -> bool:
 	var on: bool = stage.toggle_web_preview_mode()
-	banner_requested.emit("DEV // WebGL2 兼容光照预览: " + ("开启" if on else "关闭"), GameData.COLOR_CYBER_CYAN)
+	banner_requested.emit("调试 // 网页兼容光照预览：" + ("开启" if on else "关闭"), GameData.COLOR_CYBER_CYAN)
 	return on
 
 
 func dev_toggle_floor_san() -> bool:
 	var on: bool = stage.toggle_floor_san_morph()
-	banner_requested.emit("DEV // 地板 SAN 双向异变: " + ("开启" if on else "关闭"), GameData.COLOR_ABYSS_PURPLE)
+	banner_requested.emit("调试 // 地板理智双向异变：" + ("开启" if on else "关闭"), GameData.COLOR_ABYSS_PURPLE)
 	return on
 
 
@@ -408,12 +408,12 @@ func dev_refill_all() -> void:
 	player.add_sidearm_ammo(100.0)
 	player.add_guard_energy(100.0)
 	player.add_overdrive(100.0)
-	banner_requested.emit("DEV // 全资源已补满（HP/弹药/护盾/超载）", GameData.COLOR_CYBER_CYAN)
+	banner_requested.emit("调试 // 全资源已补满（生命/弹药/护盾/超载）", GameData.COLOR_CYBER_CYAN)
 
 
 func dev_set_san(val: float) -> void:
 	player.modify_san(val - player.san)
-	banner_requested.emit("DEV // 理智值设定为 %d" % int(round(player.san)), GameData.COLOR_ABYSS_PURPLE if val <= 35.0 else GameData.COLOR_CYBER_CYAN)
+	banner_requested.emit("调试 // 理智值设定为 %d" % int(round(player.san)), GameData.COLOR_ABYSS_PURPLE if val <= 35.0 else GameData.COLOR_CYBER_CYAN)
 
 
 func _process(delta: float) -> void:
@@ -603,7 +603,7 @@ func _process(delta: float) -> void:
 				var mid_p: Vector2 = p_pos.lerp(pr.pos2d, 0.5)
 				vfx.spawn_burst(mid_p, GameData.COLOR_CYBER_CYAN, 8, 90.0, 240.0, 3.2)
 				vfx.spawn_arc_lightning(p_pos, pr.pos2d, GameData.COLOR_CYBER_CYAN, 5, 10.0, 0.14)
-				vfx.spawn_text(p_pos + Vector2(0, -22), "GRAZE!", GameData.COLOR_CYBER_CYAN, false)
+				vfx.spawn_text(p_pos + Vector2(0, -22), "擦弹！", GameData.COLOR_CYBER_CYAN, false)
 
 	# 6. Step Pickups (auto-vacuum entire arena between waves!)
 	var eff_magnet: float = 2200.0 if director.state == RunDirector.StageState.TERMINAL_CHOICE else player.magnet_radius
@@ -807,7 +807,7 @@ func _on_wave_cleared() -> void:
 	add_zoom_punch(0.035)
 	AudioSfx.play_ui("level_up", 0.04, 1.0)
 	var pre_boss: bool = (director.wave_number == director.total_waves - 1)
-	var msg: String = "⚠ 终战前整备 · 选择【补给舱】或【血肉献祭】迎战 BOSS ⚠" if pre_boss else ("WAVE %d CLEAR // 场地中央已升起双路线强化终端 [F]" % director.wave_number)
+	var msg: String = "⚠ 终战前整备 · 选择【补给舱】或【血肉献祭】迎战首领 ⚠" if pre_boss else ("第 %d 波清除 // 场地中央已升起双路线强化终端 [F]" % director.wave_number)
 	banner_requested.emit(msg, GameData.COLOR_ABYSS_CRIMSON if pre_boss else GameData.COLOR_GOLD)
 	_spawn_inter_wave_terminals()
 
@@ -829,7 +829,7 @@ func _trigger_boss() -> void:
 		if st.boss_title_override != "":
 			_boss_ref.display_name = st.boss_title_override
 	_boss_ref.boss_phase_changed.connect(_on_boss_phase_changed)
-	banner_requested.emit("⚠ LOCKDOWN: %s 降临 ⚠" % _boss_ref.display_name, GameData.COLOR_ABYSS_CRIMSON)
+	banner_requested.emit("⚠ 封锁告破：%s 降临 ⚠" % _boss_ref.display_name, GameData.COLOR_ABYSS_CRIMSON)
 	vfx.spawn_explosion(pos, 120.0, GameData.COLOR_ABYSS_PURPLE, true, 10)
 	boss_spawned.emit(_boss_ref.display_name, _boss_ref.hp, _boss_ref.max_hp)
 
@@ -1006,7 +1006,7 @@ func on_player_perfect_dodge(pos: Vector2, dir: Vector2) -> void:
 	AudioSfx.play("slowmo", 0.05, 1.0)
 	vfx.spawn_ring(pos, 10.0, 96.0, GameData.COLOR_GOLD, 0.28, 4.0)
 	vfx.spawn_directional_sparks(pos, -dir, GameData.COLOR_GOLD, 16, 0.65, 180.0, 440.0)
-	vfx.spawn_text(pos + Vector2(0, -34), "PHASE DODGE! 闪避反击", GameData.COLOR_GOLD, true)
+	vfx.spawn_text(pos + Vector2(0, -34), "相位闪避！闪避反击", GameData.COLOR_GOLD, true)
 	add_style_points("perfect_dodge", 24.0)
 	score += 60
 
@@ -1073,7 +1073,7 @@ func on_player_overdrive_start(pos: Vector2, is_hyperclock: bool = false) -> voi
 	if is_hyperclock:
 		vfx.spawn_explosion(pos, 175.0, GameData.COLOR_CYBER_CYAN, false, 8)
 		vfx.spawn_ring(pos, 12.0, 240.0, GameData.COLOR_CYBER_CYAN, 0.36, 5.0)
-		banner_requested.emit("🔵 HYPERCLOCK // 战术超频 (全场减速 · 节弹必暴穿透)", GameData.COLOR_CYBER_CYAN)
+		banner_requested.emit("🔵 战术超频 // 全场减速 · 节弹必暴穿透", GameData.COLOR_CYBER_CYAN)
 		for e in _enemies:
 			if is_instance_valid(e) and e.pos2d.distance_to(pos) <= 230.0:
 				var push_d: Vector2 = (e.pos2d - pos).normalized()
@@ -1082,7 +1082,7 @@ func on_player_overdrive_start(pos: Vector2, is_hyperclock: bool = false) -> voi
 	else:
 		vfx.spawn_explosion(pos, 175.0, GameData.COLOR_ABYSS_PURPLE, false, 8)
 		vfx.spawn_ring(pos, 12.0, 210.0, GameData.COLOR_CYBER_MAGENTA, 0.36, 5.0)
-		banner_requested.emit("🟣 ABYSS OVERDRIVE // 深渊降临 (每刀剑气触手 · 嗜血狂暴)", GameData.COLOR_ABYSS_PURPLE)
+		banner_requested.emit("🟣 深渊降临 // 每刀剑气触手 · 嗜血狂暴", GameData.COLOR_ABYSS_PURPLE)
 		for e in _enemies:
 			if is_instance_valid(e) and e.pos2d.distance_to(pos) <= 210.0:
 				var push_d: Vector2 = (e.pos2d - pos).normalized()
@@ -1174,7 +1174,7 @@ func _reflect_projectile_by_parry(pr: Projectile, p_pos: Vector2) -> void:
 	vfx.spawn_cross_cut(pr.pos2d, reflect_dir.angle() - 0.65, GameData.COLOR_CYBER_CYAN, 76.0, 0.13)
 	vfx.spawn_impact_star(pr.pos2d, GameData.COLOR_GOLD, 1.30, 0.085)
 	vfx.spawn_directional_sparks(pr.pos2d, reflect_dir, GameData.COLOR_GOLD, 16, 0.65, 200.0, 480.0)
-	vfx.spawn_text(p_pos + Vector2(0, -34), "PARRY! 弹反", GameData.COLOR_GOLD, true)
+	vfx.spawn_text(p_pos + Vector2(0, -34), "弹反！", GameData.COLOR_GOLD, true)
 	AudioSfx.play("parry", 0.05, 1.0)
 	trigger_hitstop(0.045)
 	_slowmo_timer = maxf(_slowmo_timer, 0.18)
@@ -1202,7 +1202,7 @@ func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> 
 	vfx.spawn_ring(p_pos, 12.0, 88.0, GameData.COLOR_GOLD, 0.22, 3.2)
 	vfx.spawn_impact_star(clash_pos, GameData.COLOR_GOLD, 1.65, 0.11)
 	vfx.spawn_directional_sparks(clash_pos, dir_out, GameData.COLOR_GOLD, 20, 0.85, 220.0, 540.0)
-	vfx.spawn_text(p_pos + Vector2(0, -38), "PERFECT PARRY!!", GameData.COLOR_GOLD, true)
+	vfx.spawn_text(p_pos + Vector2(0, -38), "完美弹反！！", GameData.COLOR_GOLD, true)
 	add_style_points("parry_melee", 26.0)
 	if player.parry_lightning_level > 0:
 		_trigger_parry_lightning(p_pos, player.parry_lightning_level)
@@ -1217,7 +1217,7 @@ func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> 
 			player.heal(5.0)
 			vfx.spawn_explosion(ph_pos, 120.0, GameData.COLOR_ABYSS_PURPLE, true, 10)
 			vfx.spawn_ring(ph_pos, 10.0, 130.0, GameData.COLOR_GOLD, 0.30, 4.2)
-			vfx.spawn_text(ph_pos + Vector2(0, -40), "⚡ 幻影反噬! +24%超载 +5HP", GameData.COLOR_GOLD, true)
+			vfx.spawn_text(ph_pos + Vector2(0, -40), "⚡ 幻影反噬！+24% 超载 +5 生命", GameData.COLOR_GOLD, true)
 			add_style_points("phantom_parry", 36.0)
 			_enemies.erase(e)
 			e.queue_free()
@@ -1296,7 +1296,7 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 	vfx.spawn_ring(target_pos, 14.0, 165.0, exec_col, 0.34, 5.0)
 	vfx.spawn_glitch_cubes(target_pos, GameData.COLOR_CYBER_CYAN, 14)
 
-	var label_txt: String = ("CHAIN EXECUTE ×%d!!" % chain_idx) if chain_idx >= 2 else "EXECUTE! 瞬闪斩杀"
+	var label_txt: String = ("连锁斩杀 ×%d！！" % chain_idx) if chain_idx >= 2 else "斩杀！瞬闪连斩"
 	vfx.spawn_text(target_pos + Vector2(0, -42), label_txt, GameData.COLOR_GOLD if chain_idx >= 2 else exec_col, true)
 	add_style_points("execute_" + str(chain_idx), 32.0 + float(chain_idx) * 8.0)
 
@@ -1350,7 +1350,7 @@ func _launch_bomber_into_pack(bomber: EnemyActor, dir: Vector2) -> void:
 	bomber.launch_as_bomb(launch_d, 760.0)
 	AudioSfx.play("crit_hit", 0.08, 1.0)
 	vfx.spawn_ring(bomber.pos2d, 8.0, 62.0, Color(1.0, 0.55, 0.12, 1.0), 0.20, 3.0)
-	vfx.spawn_text(bomber.pos2d + Vector2(0, -28), "HOMERUN! 轰飞引爆", Color(1.0, 0.72, 0.18, 1.0), true)
+	vfx.spawn_text(bomber.pos2d + Vector2(0, -28), "全垒打！轰飞引爆", Color(1.0, 0.72, 0.18, 1.0), true)
 	add_style_points("bomber_bowling", 26.0)
 	trigger_hitstop(0.032)
 
@@ -1417,13 +1417,13 @@ func _apply_damage_to_enemy(
 	vfx.spawn_glow(e.pos2d, GameData.COLOR_GOLD if is_crit else hit_color, 76.0 if is_crit else 48.0, 0.14, 0.68 if is_crit else 0.38)
 
 	if not died_now and e.last_hit_interrupted:
-		vfx.spawn_text(e.pos2d + Vector2(0, -44), "INTERRUPT! 打断", GameData.COLOR_CYBER_CYAN, true)
+		vfx.spawn_text(e.pos2d + Vector2(0, -44), "打断！", GameData.COLOR_CYBER_CYAN, true)
 		vfx.spawn_ring(e.pos2d, 8.0, e.radius * 2.4, GameData.COLOR_CYBER_CYAN, 0.20, 3.0)
 
 	if not died_now and not was_staggered and e.is_staggered():
 		AudioSfx.play("stagger_break", 0.06, 0.0)
 		vfx.spawn_ring(e.pos2d, 8.0, e.radius * 3.0, GameData.COLOR_GOLD, 0.28, 4.0)
-		vfx.spawn_text(e.pos2d + Vector2(0, -34), "STAGGER! [U]斩杀", GameData.COLOR_GOLD, true)
+		vfx.spawn_text(e.pos2d + Vector2(0, -34), "失衡！[U]斩杀", GameData.COLOR_GOLD, true)
 		add_style_points("stagger_break", 18.0)
 
 	if is_crit:
@@ -1502,7 +1502,7 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 
 	if player.lifesteal_chance > 0.0 and randf() < player.lifesteal_chance:
 		player.heal(3.0)
-		vfx.spawn_text(player.pos2d, "+3 HP", Color(0.25, 1.0, 0.55, 1.0), false)
+		vfx.spawn_text(player.pos2d, "+3 生命", Color(0.25, 1.0, 0.55, 1.0), false)
 
 	_spawn_pickup(pos, "xp", float(e.xp_value))
 	var drop_roll: float = randf()
@@ -1539,11 +1539,11 @@ func _collect_pickup(item: PickupItem) -> void:
 		"hp":
 			player.heal(item.value)
 			vfx.spawn_ring(player.pos2d, 8.0, 48.0, Color(0.25, 1.0, 0.55, 1.0), 0.25, 3.0)
-			vfx.spawn_text(player.pos2d, "+" + str(int(item.value)) + " HP", Color(0.25, 1.0, 0.55, 1.0), false)
+			vfx.spawn_text(player.pos2d, "+" + str(int(item.value)) + " 生命", Color(0.25, 1.0, 0.55, 1.0), false)
 		"san":
 			player.modify_san(item.value)
 			vfx.spawn_ring(player.pos2d, 8.0, 48.0, GameData.COLOR_CYBER_CYAN, 0.25, 3.0)
-			vfx.spawn_text(player.pos2d, "+" + str(int(item.value)) + " SAN", GameData.COLOR_CYBER_CYAN, false)
+			vfx.spawn_text(player.pos2d, "+" + str(int(item.value)) + " 理智", GameData.COLOR_CYBER_CYAN, false)
 
 
 # --- Callbacks used by Player, Weapons & Enemies ---
@@ -1679,9 +1679,9 @@ func perform_melee_slash(
 		add_zoom_punch(0.028 if slash_kind == "iai" else (0.020 if is_crit else 0.012))
 		impact_flash_requested.emit(0.80 if slash_kind == "iai" else (0.70 if is_crit else 0.42))
 		if slash_kind == "iai":
-			vfx.spawn_text(from_pos + norm_dir * 45.0, "IAI BREAKER! 居合破防", GameData.COLOR_GOLD, true)
+			vfx.spawn_text(from_pos + norm_dir * 45.0, "居合破防！", GameData.COLOR_GOLD, true)
 		elif slash_kind == "dash_counter":
-			vfx.spawn_text(from_pos + norm_dir * 45.0, "COUNTER SLASH!", GameData.COLOR_GOLD, true)
+			vfx.spawn_text(from_pos + norm_dir * 45.0, "反击斩！", GameData.COLOR_GOLD, true)
 
 	if deflect_bullets:
 		var sliced: int = 0
@@ -1707,7 +1707,7 @@ func perform_melee_slash(
 			player.add_sidearm_ammo(float(sliced) * 6.0)
 			player.add_wave_charge(sliced)
 			add_style_points("bullet_cut", 12.0 + float(sliced) * 2.5)
-			var cut_msg: String = "WAVE READY! 剑气就绪" if player.wave_charges >= 3 else ("CUT x%d! [%d/3]" % [sliced, player.wave_charges])
+			var cut_msg: String = "剑气就绪！" if player.wave_charges >= 3 else ("劈弹 ×%d！[%d/3]" % [sliced, player.wave_charges])
 			vfx.spawn_text(from_pos + norm_dir * 44.0, cut_msg, GameData.COLOR_GOLD if player.wave_charges >= 3 else col, player.wave_charges >= 3)
 			impact_flash_requested.emit(0.35)
 			AudioSfx.play("katana_deflect", 0.10, 0.0)

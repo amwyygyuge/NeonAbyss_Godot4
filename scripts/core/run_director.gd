@@ -39,10 +39,10 @@ func get_wave_difficulty() -> float:
 
 func get_header_text() -> String:
 	if current_stage == null:
-		return "WAVE 1/7"
+		return "第 1/7 波"
 	if wave_number >= total_waves:
-		return "%s · FINAL BOSS" % current_stage.display_name
-	return "%s · WAVE %d/%d" % [current_stage.display_name, wave_number, total_waves]
+		return "%s · 最终首领" % current_stage.display_name
+	return "%s · 第 %d/%d 波" % [current_stage.display_name, wave_number, total_waves]
 
 
 func get_atmosphere_level() -> int:
@@ -62,14 +62,14 @@ func _prepare_current_wave() -> void:
 		return
 
 	if wave_number >= total_waves:
-		current_wave_title = "FINAL WAVE // BOSS 降临"
+		current_wave_title = "最终波 // 首领降临"
 		current_wave_is_elite = true
 		all_batches_spawned = true
 		state = StageState.BOSS_FIGHT
 		return
 
 	var w_cfg: Dictionary = current_stage.waves[clampi(wave_number - 1, 0, current_stage.waves.size() - 1)]
-	current_wave_title = str(w_cfg.get("title", "WAVE %d" % wave_number))
+	current_wave_title = str(w_cfg.get("title", "第 %d 波" % wave_number))
 	current_wave_is_elite = bool(w_cfg.get("is_elite", false))
 	var batches: Array = w_cfg.get("batches", [])
 	all_batches_spawned = batches.is_empty()
