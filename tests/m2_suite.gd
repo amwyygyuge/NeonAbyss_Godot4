@@ -132,7 +132,7 @@ func _run() -> void:
 
 	# Chapter mechanics: wave canisters and collisions
 	clean()
-	var m: Ch1CthulhuMechanics = arena.ch1_mechanics
+	var m: Ch1CthulhuMechanics = arena.mechanics.find_plugin("ch1_cthulhu") as Ch1CthulhuMechanics
 	m.on_wave_start(1, arena)
 	check(m.canisters.size() == 2, "two canisters each wave")
 	m.on_wave_start(2, arena)
@@ -303,7 +303,7 @@ func _run() -> void:
 	arena.force_spawn_boss()
 	boss = arena._boss_ref
 	boss.hp = boss.max_hp * 0.49
-	m.on_boss_phase_2(boss, arena)
+	m.on_boss_phase_changed(2, boss, arena)
 	m.on_wave_start(7, arena)
 	m.spawn_egg_sac(Vector2(180, 80))
 	target(Vector2(-130, 60), "deep_one_raider")

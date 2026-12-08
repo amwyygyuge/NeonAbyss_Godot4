@@ -436,6 +436,7 @@ const ENEMIES: Dictionary = {
 		"score": 3200,
 		"color": Color(0.68, 0.16, 1.0, 1.0),
 		"accent": Color(0.49, 1.0, 0.0, 1.0),
+		"actor_script": "res://scripts/entities/cthulhu_boss.gd",
 		"ai": "boss",
 		"is_boss": true,
 		"sprite_path": "res://assets/sprites/boss_cthulhu_os.png",

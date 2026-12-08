@@ -28,7 +28,7 @@ var vfx: Vfx3DLayer = null
 var player: PlayerActor = null
 var director: RunDirector = RunDirector.new()
 var shop_mgr: InRunShopManager = InRunShopManager.new()
-var ch1_mechanics: Ch1CthulhuMechanics = null
+var mechanics: StageMechanicsRegistry = null
 var time_bubbles: Array[Dictionary] = []
 
 var _enemies: Array[EnemyActor] = []
@@ -89,8 +89,9 @@ func _ready() -> void:
 	vfx.camera_ref = stage.camera
 	add_child(vfx)
 
-	ch1_mechanics = Ch1CthulhuMechanics.new()
-	add_child(ch1_mechanics)
+	mechanics = StageMechanicsRegistry.new()
+	add_child(mechanics)
+	mechanics.activate_stage(selected_stage_id)
 	player = PlayerActor.new()
 	_entity_root.add_child(player)
 	shop_mgr.credits_changed.connect(_on_credits_changed)
@@ -121,6 +122,7 @@ func start_new_run(stage_id: String = "") -> void:
 	if stage_id != "":
 		selected_stage_id = stage_id
 	_clear_entities()
+	mechanics.activate_stage(selected_stage_id)
 	vfx.clear_all()
 	player.reset_for_run()
 	shop_mgr.reset_for_run()
@@ -172,7 +174,7 @@ func start_new_run(stage_id: String = "") -> void:
 	player.set_room_spawn(safe_spawn)
 	stage.reset_camera(safe_spawn)
 	stage.nav.update_flow_to(safe_spawn, true)
-	ch1_mechanics.on_wave_start(1, self)
+	mechanics.on_wave_start(1, self)
 
 	var theme: Dictionary = RoomLibrary.get_theme(st_data.theme_id)
 	var col: Color = theme.get("neon_primary", GameData.COLOR_CYBER_CYAN)
@@ -251,7 +253,7 @@ func advance_after_terminal_reward() -> void:
 	if not director.advance_to_next_wave():
 		return
 	stage.set_stage_intensity(director.get_atmosphere_level())
-	ch1_mechanics.on_wave_start(director.wave_number, self)
+	mechanics.on_wave_start(director.wave_number, self)
 	if director.state == RunDirector.StageState.BOSS_FIGHT:
 		_trigger_boss()
 	else:
@@ -324,8 +326,8 @@ func stop_run() -> void:
 
 func _clear_entities() -> void:
 	dimension_marks.reset()
-	if ch1_mechanics != null:
-		ch1_mechanics.reset()
+	if mechanics != null:
+		mechanics.reset()
 	time_bubbles.clear()
 	for e in _enemies:
 		if is_instance_valid(e):
@@ -512,7 +514,7 @@ func _process(delta: float) -> void:
 
 	_step_time_bubbles(world_dt)
 	if in_combat:
-		ch1_mechanics.step(world_dt, self)
+		mechanics.step(world_dt, self)
 
 	# 3. Step Enemies & contact checks
 	var p_pos: Vector2 = player.pos2d
@@ -565,7 +567,7 @@ func _process(delta: float) -> void:
 			pr.queue_free()
 			continue
 
-		if pr.is_player and ch1_mechanics.handle_point_hit(pr.pos2d, pr.radius, pr.damage, pr.velocity.normalized(), pr.launches_bomber, self):
+		if pr.is_player and mechanics.handle_point_hit(pr.pos2d, pr.radius, pr.damage, pr.velocity.normalized(), pr.launches_bomber, self):
 			if pr.pierce_left > 0:
 				pr.pierce_left -= 1
 			else:
@@ -768,7 +770,7 @@ func _step_director(delta: float) -> void:
 	if not next_batch.is_empty():
 		_spawn_scripted_batch(st, next_batch)
 
-	if director.all_batches_spawned and _count_non_phantom_enemies() <= 0 and ch1_mechanics.egg_sacs.is_empty():
+	if director.all_batches_spawned and _count_non_phantom_enemies() <= 0 and not mechanics.is_wave_clear_blocked():
 		_on_wave_cleared()
 
 
@@ -858,10 +860,8 @@ func _on_boss_phase_changed(phase: int) -> void:
 	add_shake(20.0)
 	add_zoom_punch(0.06)
 	trigger_hitstop(0.11)
-	banner_requested.emit("⚠ CTHULHU-OS 二阶段：深渊核心过载 ⚠", GameData.COLOR_ABYSS_PURPLE)
 	if _boss_ref != null and is_instance_valid(_boss_ref):
-		if phase == 2:
-			ch1_mechanics.on_boss_phase_2(_boss_ref, self)
+		mechanics.on_boss_phase_changed(phase, _boss_ref, self)
 		vfx.spawn_explosion(_boss_ref.pos2d, 160.0, GameData.COLOR_ABYSS_CRIMSON, true, 12)
 		vfx.spawn_glitch_cubes(_boss_ref.pos2d, GameData.COLOR_ABYSS_GREEN, 18)
 		boss_hp_updated.emit(_boss_ref.hp, _boss_ref.max_hp, phase)
@@ -882,7 +882,7 @@ func _pick_spawn_position() -> Vector2:
 
 
 func _spawn_enemy(eid: String, pos: Vector2, diff_scale: float) -> EnemyActor:
-	var e: EnemyActor = CthulhuBoss.new() if eid == "boss_cthulhu_os" else EnemyActor.new()
+	var e: EnemyActor = EnemyActorFactory.create(eid)
 	e.setup(eid, pos, diff_scale)
 	_entity_root.add_child(e)
 	_enemies.append(e)
@@ -996,7 +996,7 @@ func find_executable_target(from_pos: Vector2, move_dir: Vector2, max_range: flo
 # --- Sekiro-Style Parry, Perfect Dodge, Flash Execution & Bomber Bowling ---
 
 func check_perfect_dodge_threat(p_pos: Vector2) -> bool:
-	if ch1_mechanics.check_tide_dodge_threat(p_pos):
+	if mechanics.check_dodge_threat(p_pos):
 		return true
 	# 1. Enemy bullet within tight evasion radius
 	for pr in _projectiles:
@@ -1480,8 +1480,7 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 	if not is_instance_valid(e) or e not in _enemies:
 		return
 	var pos: Vector2 = e.pos2d
-	if e.enemy_id == "star_spawn_brood":
-		ch1_mechanics.spawn_egg_sac(pos)
+	mechanics.on_enemy_killed(e, self)
 	if e.is_phantom:
 		vfx.spawn_ring(pos, 6.0, 62.0, GameData.COLOR_ABYSS_PURPLE, 0.24, 2.8)
 		vfx.spawn_text(pos + Vector2(0, -28), "幻影消散", GameData.COLOR_ABYSS_PURPLE, false)
@@ -1668,7 +1667,7 @@ func perform_melee_slash(
 	var melee_kb: float = 540.0 if slash_kind in ["iai", "dash_counter", "riposte"] else (445.0 if slash_kind == "heavy" else 265.0)
 	var melee_hitstun: float = 0.36 if slash_kind in ["iai", "dash_counter", "riposte"] else (0.28 if slash_kind == "heavy" else 0.17)
 
-	var hits_count: int = ch1_mechanics.handle_melee_hit(from_pos, dir, slash_radius, arc_rad, dmg, launches_bomber, self)
+	var hits_count: int = mechanics.handle_melee_hit(from_pos, dir, slash_radius, arc_rad, dmg, launches_bomber, self)
 	for i in range(_enemies.size() - 1, -1, -1):
 		var e: EnemyActor = _enemies[i]
 		if not is_instance_valid(e) or e.is_launched_bomb:
@@ -1835,7 +1834,7 @@ func fire_rail_laser(
 	add_cam_kick(-norm_dir * 10.5)
 	add_zoom_punch(0.032)
 	impact_flash_requested.emit(0.85 if is_crit else 0.65)
-	ch1_mechanics.handle_beam_hit(from_pos, norm_dir, eff_length, width, dmg, true, self)
+	mechanics.handle_beam_hit(from_pos, norm_dir, eff_length, width, dmg, true, self)
 	var half_w: float = width * 0.6
 	var rail_hit_any: bool = false
 	for i in range(_enemies.size() - 1, -1, -1):

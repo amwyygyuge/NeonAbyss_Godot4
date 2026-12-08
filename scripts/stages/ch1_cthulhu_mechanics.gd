@@ -1,5 +1,5 @@
 class_name Ch1CthulhuMechanics
-extends Node3D
+extends StageMechanics
 
 ## Chapter 1 (CTHULHU-OS) Dedicated Battlefield Mechanics (Package 04):
 ## 1. Abyssal Dream Tide (Wave 3+, every 16s from central pit, blocked by pillars, dashable for bullet-time)
@@ -27,6 +27,14 @@ var _eye_mesh: MeshInstance3D = null
 var _eye_ring: MeshInstance3D = null
 var _san_drain_accum: float = 0.0
 var _time: float = 0.0
+
+
+func plugin_id() -> String:
+	return "ch1_cthulhu"
+
+
+func supported_stages() -> PackedStringArray:
+	return PackedStringArray(["stage_ch1_cthulhu", "stage_sector09_helipad"])
 
 
 func reset() -> void:
@@ -153,7 +161,10 @@ func spawn_egg_sac(pos: Vector2) -> Dictionary:
 	return sac
 
 
-func on_boss_phase_2(boss: EnemyActor, arena: CombatArena) -> void:
+func on_boss_phase_changed(phase: int, boss: EnemyActor, arena: CombatArena) -> void:
+	if phase != 2:
+		return
+	arena.banner_requested.emit("⚠ CTHULHU-OS 二阶段：深渊核心过载 ⚠", GameData.COLOR_ABYSS_PURPLE)
 	_eye_boss_ref = weakref(boss)
 	_open_slumbering_eye(boss, arena)
 
@@ -259,7 +270,7 @@ func trigger_dream_tide(arena: CombatArena) -> Dictionary:
 	return r_entry
 
 
-func check_tide_dodge_threat(p_pos: Vector2) -> bool:
+func check_dodge_threat(p_pos: Vector2) -> bool:
 	var p_dist: float = p_pos.length()
 	for r in tide_rings:
 		if absf(p_dist - float(r.radius)) <= 56.0:
@@ -498,11 +509,11 @@ func damage_slumbering_eye(dmg: float, arena: CombatArena) -> bool:
 	return false
 
 
-func handle_melee_hit(origin: Vector2, dir: Vector2, radius: float, arc_rad: float, dmg: float, can_kick: bool, arena: CombatArena) -> int:
+func handle_melee_hit(origin: Vector2, dir: Vector2, radius: float, arc_rad: float, dmg: float, is_heavy_impact: bool, arena: CombatArena) -> int:
 	var hits: int = 0
 	var base_ang: float = dir.normalized().angle()
 	var half_arc: float = arc_rad * 0.5
-	if can_kick:
+	if is_heavy_impact:
 		for i in range(canisters.size() - 1, -1, -1):
 			var c: Dictionary = canisters[i]
 			if bool(c.launched):
@@ -531,8 +542,8 @@ func handle_melee_hit(origin: Vector2, dir: Vector2, radius: float, arc_rad: flo
 	return hits
 
 
-func handle_point_hit(pos: Vector2, hit_r: float, dmg: float, dir: Vector2, can_kick: bool, arena: CombatArena) -> bool:
-	if can_kick:
+func handle_point_hit(pos: Vector2, hit_r: float, dmg: float, dir: Vector2, is_heavy_impact: bool, arena: CombatArena) -> bool:
+	if is_heavy_impact:
 		for i in range(canisters.size() - 1, -1, -1):
 			var c: Dictionary = canisters[i]
 			if not bool(c.launched) and (c.pos2d as Vector2).distance_to(pos) <= float(c.radius) + hit_r:
@@ -549,11 +560,11 @@ func handle_point_hit(pos: Vector2, hit_r: float, dmg: float, dir: Vector2, can_
 	return false
 
 
-func handle_beam_hit(origin: Vector2, dir: Vector2, length: float, width: float, dmg: float, can_kick: bool, arena: CombatArena) -> int:
+func handle_beam_hit(origin: Vector2, dir: Vector2, length: float, width: float, dmg: float, is_heavy_impact: bool, arena: CombatArena) -> int:
 	var end: Vector2 = origin + dir.normalized() * length
 	var hits: int = 0
 	var pad: float = width * 0.5
-	if can_kick:
+	if is_heavy_impact:
 		for i in range(canisters.size() - 1, -1, -1):
 			var c: Dictionary = canisters[i]
 			if bool(c.launched):
@@ -573,4 +584,14 @@ func handle_beam_hit(origin: Vector2, dir: Vector2, length: float, width: float,
 		if eye_pos2d.distance_to(closest_e) <= 48.0 + pad:
 			damage_slumbering_eye(dmg, arena)
 			hits += 1
+
 	return hits
+
+
+func on_enemy_killed(e: EnemyActor, _arena: CombatArena) -> void:
+	if e.enemy_id == "star_spawn_brood":
+		spawn_egg_sac(e.pos2d)
+
+
+func is_wave_clear_blocked() -> bool:
+	return not egg_sacs.is_empty()

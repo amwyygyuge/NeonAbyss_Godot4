@@ -86,6 +86,7 @@
    - 流派羁绊 ID：`syn_parry`、`syn_katana`、`syn_gunblade`、`syn_dodge_exec`
 2. **文件隔离策略（强烈建议）**：
    - 新章节的场地机关与 Boss AI 尽量写为**独立子脚本**（如 `scripts/stages/ch2_hastur_mechanics.gd`、`scripts/entities/boss_hastur.gd`），仅在 `arena.gd` / `room_library.gd` 中通过轻量注册表挂接，**禁止把所有章节代码堆进 `arena.gd` 或 `enemy.gd` 单文件**！
+   - **章节机制注册点**：章节场地机关/Boss 弱点一律继承 `scripts/stages/stage_mechanics.gd`（`StageMechanics`），并在 `scripts/stages/stage_mechanics_registry.gd` 的 `MECHANICS_PATHS` 中登记。**严禁**在 `arena.gd` 中新增 `chN_mechanics` 字段或直接调用章节方法；`arena` 只通过 `mechanics.xxx()` 扇出，多章节同时激活（无尽模式）无需再改 `arena`。
    - `SaveManager` 的持久化字段在 **M1（包 `01`）** 一次性预留完毕（仅含纯横向解锁与战绩记录：`unlocked_weapons`、`unlocked_relics`、`unlocked_stages`、`equipped_melee`、`equipped_relic`、`active_protocols`、`endless_best_wave`，**不持久化局外数值底盘与动作树**），后续包只需调用统一读写 API，不再改写 `save_manager.gd` 结构！
 3. **每次交付必须附带无头验证**：
    - 每个 Agent 完成所属包后，必须使用 `/Applications/Godot.app/Contents/MacOS/Godot --headless` 跑一遍该包对应的自动化测试场景并清理临时测试脚本，确保全项目 0 Error、0 Warning。
