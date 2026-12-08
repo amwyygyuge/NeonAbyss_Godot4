@@ -82,3 +82,16 @@
 2. 验证开启 `proto_haste` + `proto_glass_hero`（总热力 3，局内币倍率 `1.45×`、得分倍率 `1.75×`）时敌人速度、局内深渊币掉落与得分结算正确放大；
 3. 验证 `stage_endless` 跨第 5 波进入 Loop 2 时正常切换场景主题并递增敌人系数；
 4. 0 Error、0 Warning。
+
+## M5 实装说明（协议 + 无尽部分）
+
+- 第 5 章 Boss `boss_nyarlathotep` 尚未实装；【古神协议】与【无尽深渊】作为独立入口先落地，不依赖第 5 章。
+- 解锁条件按文档"通关任意章节即可开启"落地：`SaveManager.is_protocols_unlocked()` / `is_endless_unlocked()` 均判定 `is_any_stage_cleared()`。文档中"通第 5 章解锁全词条"在第五章实装后再收紧，现在 6 条协议通关任意章节即全部可选。
+- 协议落地位置：`scripts/systems/protocol_rules.gd`（值对象，开局快照）+ `scripts/ui/protocol_modal.gd`（勾选 UI，唯一写入口 `SaveManager.set_protocol_active`）。
+  - 疾风深渊：`EnemyActor.attack_rate_mult` 与 `speed` 在 `CombatArena._apply_run_modifiers` 出生时施加；
+  - 铁壁严苛：`PlayerActor.get_parry_window()` -0.03s，`get_riposte_damage_mult()` ×1.2；
+  - 眷属潮涌：`CombatArena._spawn_protocol_elites()` 每波补 1 名精英；
+  - 理智失控：`PlayerActor.modify_san()` 波动 ×1.5；
+  - 玻璃义体：`PlayerActor.take_damage()` 承伤 ×1.35，`get_effective_crit_chance()` +10%；
+  - 古神狂怒：Boss 生命 ×1.3，出生即 `EnemyActor.force_boss_phase_two()`。
+- 无尽深渊：`scripts/stages/ch5_endless_controller.gd` 为无状态曲线（轮长 5 波、HP ×1.28/轮回、伤害 ×1.12/轮回），轮回序号与波次由 `RunDirector.endless/loop_index` 持有；轮内 Boss 被击杀后 `CombatArena._advance_endless_loop()` 换场地、回血 50%、发两次芯片选卡并继续。场地与 Boss 只在已建成的 `STAGE_ORDER` 之间轮换，新增章节会自动进入轮换池。

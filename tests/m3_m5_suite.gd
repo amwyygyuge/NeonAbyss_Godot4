@@ -125,6 +125,15 @@ func _check_in_run() -> void:
 	arena = game.arena
 	player = arena.player
 	await get_tree().process_frame
+	var title_min: Vector2 = game.hud._title_panel.get_combined_minimum_size()
+	check(title_min.y <= 720.0, "title screen fits a 720p viewport (min height %d)" % int(title_min.y))
+	check(game.overlay._stage_panel.visible, "chapter selector shows on the title screen")
+
+	await capture("title")
+	game.hud.protocol_modal.open()
+	await capture("protocol_modal")
+	game.hud.protocol_modal.close()
+	await capture("title_closed")
 
 	game._start_run()
 	check(is_equal_approx(player.get_parry_window(), 0.15), "tight parry shortens the in-run window")
@@ -170,3 +179,15 @@ func _report() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE + ".tmp"))
 	print("M3 CHAPTERS / M5 PROTOCOLS + ENDLESS: %d checks / %d failures" % [checks, failures.size()])
 	get_tree().quit(0 if failures.is_empty() else 1)
+
+
+## Rendered proof only in a real window with `-- --capture-m3m5`; headless skips it.
+func capture(label: String) -> void:
+	if DisplayServer.get_name() == "headless" or "--capture-m3m5" not in OS.get_cmdline_user_args():
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var dir: String = "res://docs/expansion/validation_m3_m5"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))
+	get_viewport().get_texture().get_image().save_png(dir + "/" + label + ".png")

@@ -33,7 +33,10 @@
 
 | ID | 资产 | 用途 | 目标路径 | 规格 | 风格 | 优先级 | 状态 | 结果 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| _（暂无）_ | | | | | | | | |
+| ART-CH1-001 | 精灵表 | 第 1 章深潜者突击兵 `deep_one_raider`：雨幕潜行 / 现形扑斩 / 受击 / 失衡 | `res://assets/sprites/enemy_deep_one_sheet.png`（含 `_emission.png`、`_normal.png` 同名配套） | 4 列 × 3 行，透明底，单帧与 `enemy_husk_sheet.png` 同尺寸，朝右；`game_data.gd` 的 `sheet_cols/rows` 保持 4×3 | 青绿深海鱼人刺客，暗部带 `#49FF00` 荧光点缀，与第 1 章停机坪霓虹冷调一致 | P1 | 待生成 | 当前用 `enemy_husk_sheet.png` 着色占位；落盘后把 `deep_one_raider` 的 `sprite_path/sheet_path` 改指向本表 |
+| ART-CH1-002 | 精灵表 | 第 1 章星之眷属卵囊体 `star_spawn_brood`：喷吐 / 搏动 / 受击 / 死亡 | `res://assets/sprites/enemy_star_spawn_sheet.png`（含 `_emission.png`、`_normal.png`） | 4 列 × 3 行，透明底，单帧与 `enemy_tentacle_sheet.png` 同尺寸 | 绿紫生物质肉囊，紫色脉冲发光斑 `#9E3DF5` | P1 | 待生成 | 当前复用 `enemy_tentacle_sheet.png` 占位 |
+| ART-CH1-003 | 3D模型 | 第 1 章压载能量罐（可轰飞高爆罐） | `res://assets/models/prop_ballast_canister.glb` | 单一网格，高约 1.1 单位、半径约 0.45，带青橙轮廓光发光贴图，原点在底面中心 | 工业深海压载罐，青橙发光条，与 `prop_*.glb` 同比例与材质风格 | P1 | 待生成 | 当前为程序化圆柱占位 |
+| ART-CH1-004 | 3D模型 | 第 1 章 Boss「沉眠之眼」悬浮巨眼弱点 | `res://assets/models/boss_sleeping_eye.glb` | 球体直径约 2.4 单位，瞳孔与虹膜分材质，可单独驱动发光强度；原点在球心 | 机械克苏鲁巨眼，红金虹膜 + 深紫巩膜，与 `boss_cthulhu_os` 同色系 | P1 | 待生成 | 当前为程序化发光球体占位 |
 
 ## 美术 agent 执行流程
 

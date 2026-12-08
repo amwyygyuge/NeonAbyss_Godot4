@@ -180,6 +180,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 			if key_ev.keycode == KEY_P:
 				hud.protocol_modal.open()
+				return
 			var chapter_step: int = 0
 			if key_ev.keycode in [KEY_LEFT, KEY_A]:
 				chapter_step = -1
@@ -458,6 +459,8 @@ func _end_run(victory: bool) -> void:
 		arena.shop_mgr.credits_earned,
 		arena.shop_mgr.credits_spent
 	)
+	if arena.is_endless_run():
+		run_summary["endless_loop"] = arena.director.loop_index
 	overlay.set_stage_selector_visible(true)
 	AudioSfx.set_menu_duck(false)
 	AudioSfx.play_ui("victory" if victory else "defeat", 0.01, 0.0)
