@@ -25,10 +25,12 @@ const KILL_OVERDRIVE_BONUS: float = 12.0
 const COLOR_STAGE_GOLD := Color(1.0, 0.72, 0.02, 1.0)
 const SPOT_BEAM_HEIGHT: float = 3.4
 const SPOT_BEAM_TILT: float = -11.0
+const SPOT_HUM_INTERVAL: float = 1.9
 
 var _time: float = 0.0
 var _spots: Array[Dictionary] = []
 var _announced: bool = false
+var _hum_timer: float = 0.0
 
 
 func plugin_id() -> String:
@@ -61,6 +63,10 @@ func step(delta: float, arena: CombatArena) -> void:
 		var pos: Vector2 = _spot_position(i)
 		_spots[i]["pos"] = pos
 		_sync_spot_visual(_spots[i], pos)
+	_hum_timer -= delta
+	if _hum_timer <= 0.0 and not _spots.is_empty():
+		_hum_timer = SPOT_HUM_INTERVAL
+		AudioSfx.play("spotlight_hum", 0.03, -16.0)
 	if not _announced:
 		_announced = true
 		if arena.vfx != null:

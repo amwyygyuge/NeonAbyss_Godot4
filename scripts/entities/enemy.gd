@@ -843,6 +843,7 @@ func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node)
 			lunge_dir = dir
 		"byakhee":
 			# 俯冲折返斩：每段都是一记金色突进，弹反两段直接摔碎架势。
+			AudioSfx.play("byakhee_dive", 0.07, -1.0)
 			lunge_timer = 0.22
 			lunge_hit_done = false
 			lunge_parryable = true
@@ -1169,6 +1170,7 @@ func _refresh_immortal_links(arena: Node) -> void:
 	for target in targets:
 		target.linked_immortal = true
 		_linked_targets.append(weakref(target))
+	AudioSfx.play("puppeteer_thread", 0.06, -2.0)
 	if not targets.is_empty() and arena.get("vfx") != null:
 		arena.get("vfx").spawn_ring(pos2d, 12.0, 96.0, GameData.COLOR_GOLD, 0.28, 3.4)
 

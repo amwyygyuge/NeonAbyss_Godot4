@@ -39,6 +39,7 @@ func _run() -> void:
 	await _check_in_run()
 	_check_boss()
 	await capture("hastur_act_two")
+	_check_audio_assets()
 	_check_clear_unlocks()
 	_report()
 
@@ -128,7 +129,7 @@ func _check_in_run() -> void:
 
 	# 傀儡师最多只连 2 人：先清场，避免先前探针小怪占满连线槽位。
 	arena._clear_entities()
-	_check_puppeteer(spot)
+	await _check_puppeteer(spot)
 	arena._clear_entities()
 	player.reset_for_run()
 
@@ -140,6 +141,7 @@ func _check_puppeteer(near_pos: Vector2) -> void:
 	puppeteer.step_enemy(0.05, player.pos2d, 0.0, arena)
 	check(puppet.linked_immortal, "puppeteer locks a nearby ally at 1 HP")
 
+	await capture("puppeteer_link")
 	arena._apply_damage_to_enemy(puppet, 9999.0, Vector2.RIGHT, false, GameData.COLOR_GOLD, 30.0)
 	check(is_instance_valid(puppet) and is_equal_approx(puppet.hp, 1.0), "linked ally survives lethal damage at 1 HP")
 
@@ -190,6 +192,15 @@ func _check_boss() -> void:
 		check(rig.telegraph_color() == PlaceholderRig.TELEGRAPH_GOLD, "parryable wind-up reads gold on the placeholder")
 		hastur.telegraph_timer = 0.0
 		hastur.telegraph_kind = ""
+
+
+func _check_audio_assets() -> void:
+	# 章曲目与音效键必须真的指向已落盘文件（缺文件时才静音/回落）。
+	for track in ["carcosa", "boss_hastur"]:
+		check(ResourceLoader.exists(str(AudioSfx.BGM_PATHS[track])), "BGM track '%s' asset exists" % track)
+	for sfx_name in AudioSfx.CHAPTER_SFX_PATHS:
+		check(ResourceLoader.exists(str(AudioSfx.CHAPTER_SFX_PATHS[sfx_name])), "chapter sfx '%s' asset exists" % sfx_name)
+	check(ResourceLoader.exists("res://assets/audio/amb_carcosa_dust.wav"), "Carcosa ambience layer asset exists")
 
 
 func _check_clear_unlocks() -> void:

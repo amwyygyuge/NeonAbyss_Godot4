@@ -69,6 +69,7 @@ func _start_next_act(dir: Vector2, _player_pos: Vector2, arena: Node) -> void:
 func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node) -> void:
 	match telegraph_kind:
 		"hastur_slash":
+			AudioSfx.play("hastur_slash", 0.06, 0.0)
 			lunge_timer = 0.20
 			lunge_hit_done = false
 			lunge_parryable = true
@@ -84,6 +85,7 @@ func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node)
 
 
 func _lunge_leap(player_pos: Vector2, dir: Vector2, arena: Node) -> void:
+	AudioSfx.play("hastur_leap", 0.04, 1.0)
 	var to_player: Vector2 = player_pos - pos2d
 	pos2d = player_pos - to_player.normalized() * 60.0 if to_player.length() > 60.0 else player_pos - Vector2(0.0, 60.0)
 	lunge_timer = 0.26

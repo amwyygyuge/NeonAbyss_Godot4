@@ -15,6 +15,24 @@ const BUS_SFX := "SFX"
 const BUS_UI := "UI"
 const SETTINGS_PATH := "user://audio_settings.cfg"
 
+## BGM 曲目表：新增章节曲目只动这里，加载与测试共用同一份路径。
+const BGM_PATHS: Dictionary = {
+	"title": "res://assets/audio/bgm_title.mp3",
+	"battle": "res://assets/audio/bgm_battle.mp3",
+	"boss": "res://assets/audio/bgm_boss.mp3",
+	"carcosa": "res://assets/audio/bgm_carcosa_theater.mp3",
+	"boss_hastur": "res://assets/audio/bgm_hastur_act2.mp3",
+}
+
+## 章节专属音效键（缺文件时静音，不影响其他键）。
+const CHAPTER_SFX_PATHS: Dictionary = {
+	"hastur_slash": "res://assets/audio/sfx_hastur_slash.wav",
+	"hastur_leap": "res://assets/audio/sfx_hastur_leap.wav",
+	"puppeteer_thread": "res://assets/audio/sfx_puppeteer_thread.wav",
+	"byakhee_dive": "res://assets/audio/sfx_byakhee_dive.wav",
+	"spotlight_hum": "res://assets/audio/sfx_spotlight_hum.wav",
+}
+
 signal settings_changed()
 
 var muted: bool = false
@@ -325,15 +343,8 @@ func _configure_wav_loop(stream: AudioStream) -> void:
 
 
 func _load_canvas_audio_assets() -> void:
-	var bgm_paths: Dictionary = {
-		"title": "res://assets/audio/bgm_title.mp3",
-		"battle": "res://assets/audio/bgm_battle.mp3",
-		"boss": "res://assets/audio/bgm_boss.mp3",
-		"carcosa": "res://assets/audio/bgm_carcosa_theater.mp3",
-		"boss_hastur": "res://assets/audio/bgm_hastur_act2.mp3",
-	}
-	for k in bgm_paths.keys():
-		var p: String = str(bgm_paths[k])
+	for k in BGM_PATHS.keys():
+		var p: String = str(BGM_PATHS[k])
 		if ResourceLoader.exists(p):
 			var s := load(p) as AudioStreamMP3
 			if s != null:
@@ -367,11 +378,6 @@ func _load_canvas_audio_assets() -> void:
 		"katana_deflect": "res://assets/audio/sfx_katana_deflect.wav",
 		"drone_shot": "res://assets/audio/sfx_drone_shot.wav",
 		"tentacle": "res://assets/audio/sfx_tentacle.wav",
-		"hastur_slash": "res://assets/audio/sfx_hastur_slash.wav",
-		"hastur_leap": "res://assets/audio/sfx_hastur_leap.wav",
-		"puppeteer_thread": "res://assets/audio/sfx_puppeteer_thread.wav",
-		"byakhee_dive": "res://assets/audio/sfx_byakhee_dive.wav",
-		"spotlight_hum": "res://assets/audio/sfx_spotlight_hum.wav",
 		"hit": "res://assets/audio/sfx_hit.wav",
 		"crit_hit": "res://assets/audio/sfx_crit.wav",
 		"kill": "res://assets/audio/sfx_kill.wav",
@@ -408,6 +414,7 @@ func _load_canvas_audio_assets() -> void:
 		"victory": "res://assets/audio/sfx_victory.wav",
 		"defeat": "res://assets/audio/sfx_defeat.wav",
 	}
+	wav_map.merge(CHAPTER_SFX_PATHS)
 	for key in wav_map.keys():
 		var path: String = str(wav_map[key])
 		if ResourceLoader.exists(path):
@@ -444,9 +451,9 @@ func start_bgm(track: String = "battle", fade_sec: float = 0.85) -> void:
 	match track:
 		"title":
 			target_db = -3.2
-		"battle":
+		"battle", "carcosa":
 			target_db = -3.8
-		"boss":
+		"boss", "boss_hastur":
 			target_db = -2.4
 	_bgm_base_db = target_db
 
