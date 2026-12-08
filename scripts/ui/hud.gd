@@ -15,7 +15,6 @@ signal summon_boss_pressed()
 signal upgrade_chosen(upgrade: Dictionary)
 signal upgrade_focus_changed(idx: int)
 signal weapon_slot_clicked(slot_idx: int)
-signal reroll_pressed()
 
 var _hud_root: Control = null
 var _title_panel: Control = null
@@ -80,9 +79,6 @@ var _result_title: Label = null
 var _result_body: Label = null
 var shop_modal: InRunShopModal = null
 var relic_modal: RelicModal = null
-var _reroll_button: Button = null
-var _reroll_remaining: int = 0
-var _synergy_box: HBoxContainer = null
 var _pause_build_label: Label = null
 var _credits_cached: int = 0
 var _kills_cached: int = 0
@@ -390,9 +386,6 @@ func _build_ui() -> void:
 	_weapons_box.add_theme_constant_override("separation", 5)
 	tl_main.add_child(_weapons_box)
 	_weapons_box.visible = false
-	_synergy_box = HBoxContainer.new()
-	_synergy_box.add_theme_constant_override("separation", 5)
-	tl_main.add_child(_synergy_box)
 	update_weapons({"pulse_rifle": 1})
 
 	# Top-Center: Razor-Slim Reference-Style Lockdown Strip (keeps north blast door & walls unobstructed!)
@@ -952,11 +945,6 @@ func _build_upgrade_screen() -> void:
 	_upgrade_cards_box.add_theme_constant_override("separation", 24)
 	_upgrade_cards_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_child(_upgrade_cards_box)
-	_reroll_button = _make_button("↻ 重骰芯片 [R] (剩余: 0)", GameData.COLOR_GOLD, Vector2(300, 38), 14)
-	_reroll_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_reroll_button.focus_mode = Control.FOCUS_NONE
-	_reroll_button.pressed.connect(func() -> void: reroll_pressed.emit())
-	vbox.add_child(_reroll_button)
 
 func _build_title_audio_modal() -> void:
 	_audio_modal = ColorRect.new()
@@ -1226,9 +1214,7 @@ func set_pause_visible(v: bool) -> void:
 	if v:
 		_sync_audio_sliders()
 
-func show_upgrade_choices(choices: Array[Dictionary], synergy_counts: Dictionary = {}, rerolls: int = 0) -> void:
-	_reroll_remaining = rerolls
-	_update_reroll_button()
+func show_upgrade_choices(choices: Array[Dictionary]) -> void:
 	for c in _upgrade_cards_box.get_children():
 		_upgrade_cards_box.remove_child(c)
 		c.queue_free()
@@ -1272,24 +1258,6 @@ func show_upgrade_choices(choices: Array[Dictionary], synergy_counts: Dictionary
 		tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_style_label(tag_lbl, 13, accent.lightened(0.15), 3)
 		vb.add_child(tag_lbl)
-		var sid: String = str(upg.get("synergy", ""))
-		if GameData.SYNERGY_DEFS.has(sid):
-			var cnt: int = int(synergy_counts.get(sid, 0))
-			var syn_label := Label.new()
-			syn_label.text = "%s · %d/3%s" % [GameData.SYNERGY_DEFS[sid].name, mini(cnt, 3), " → 选即觉醒!" if cnt == 2 else (" ★" if cnt >= 3 else "")]
-			syn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			_style_label(syn_label, 12, GameData.COLOR_GOLD if cnt == 2 else GameData.SYNERGY_DEFS[sid].color, 2)
-			vb.add_child(syn_label)
-			if cnt == 2:
-				var border := StyleBoxFlat.new()
-				border.bg_color = Color.TRANSPARENT
-				border.border_color = GameData.COLOR_GOLD
-				border.set_border_width_all(3)
-				var outline := Panel.new()
-				outline.set_anchors_preset(Control.PRESET_FULL_RECT)
-				outline.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				outline.add_theme_stylebox_override("panel", border)
-				card.add_child(outline)
 
 		# Heroic 132x132 Skill Artwork inside Beveled Neon Frame
 		var icon_path: String = str(upg.get("icon_path", ""))
@@ -1357,7 +1325,6 @@ func show_upgrade_choices(choices: Array[Dictionary], synergy_counts: Dictionary
 func set_upgrade_lock_progress(progress: float, focus_idx: int) -> void:
 	var p: float = clampf(progress, 0.0, 1.0)
 	_upgrade_locked = p < 0.999
-	_update_reroll_button()
 	if _upgrade_lock_bar != null:
 		_upgrade_lock_bar.size.x = 420.0 * p
 		_upgrade_lock_bar.color = GameData.COLOR_CYBER_CYAN if not _upgrade_locked else GameData.COLOR_GOLD
@@ -1779,24 +1746,6 @@ class _TacticalMinimap extends Control:
 		draw_colored_polygon(arrow, Color(0.96, 1.0, 1.0, 1.0))
 
 
-func _update_reroll_button() -> void:
-	if _reroll_button != null:
-		_reroll_button.text = "↻ 重骰芯片 [R] (剩余: %d)" % _reroll_remaining
-		_reroll_button.disabled = _upgrade_locked or _reroll_remaining <= 0
-
-func update_synergies(counts: Dictionary) -> void:
-	for child in _synergy_box.get_children():
-		_synergy_box.remove_child(child)
-		child.queue_free()
-	for sid in GameData.SYNERGY_DEFS:
-		var cnt: int = int(counts.get(sid, 0))
-		if cnt <= 0:
-			continue
-		var cfg: Dictionary = GameData.SYNERGY_DEFS[sid]
-		var badge := _make_tactical_glass_btn("%s%d/3%s" % [cfg.short, mini(cnt, 3), "★" if cnt >= 3 else ""], cfg.color, Vector2(57, 23), 11)
-		badge.tooltip_text = str(cfg.name) + "\n" + str(cfg.desc)
-		badge.modulate = Color(1.3, 1.3, 1.3) if cnt >= 3 else Color.WHITE
-		_synergy_box.add_child(badge)
 
 func set_pause_build_summary(summary: Dictionary) -> void:
 	_pause_build_label.text = BuildSummaryFormatter.format_summary(summary)

@@ -16,7 +16,7 @@ const RELICS: Dictionary = {
 		"name": "克苏鲁梦核",
 		"source": "第1章 · 克苏鲁",
 		"color": Color(0.0, 0.94, 0.78, 1.0),
-		"desc": "每次精准弹反 [L] 释放深海震荡水波（击退周围小怪并附加22点群体失衡）。",
+		"desc": "太刀第 3 段重斩 [J] 落点释放深海震荡水波（击退周围小怪并附加22点群体失衡）。",
 	},
 	"relic_pale_mask": {
 		"id": "relic_pale_mask",

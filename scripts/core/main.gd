@@ -20,7 +20,6 @@ var _unlock_doors_after_modal: bool = false
 var _current_choices: Array[Dictionary] = []
 var _levelup_lock_timer: float = 0.0
 var _upgrade_focus_idx: int = 1
-var reroll_charges: int = 0
 
 
 func _ready() -> void:
@@ -73,12 +72,10 @@ func _setup_post_process_layer() -> void:
 
 
 func _connect_signals() -> void:
-	hud.reroll_pressed.connect(_reroll_upgrades)
 	hud.shop_modal.offer_buy_requested.connect(_on_shop_buy_offer)
 	hud.shop_modal.refresh_requested.connect(_on_shop_refresh)
 	hud.shop_modal.san_preset_selected.connect(_on_shop_san_preset)
 	hud.shop_modal.closed.connect(_on_shop_closed)
-	arena.player.synergy_changed.connect(hud.update_synergies)
 	arena.shop_requested.connect(_open_black_market_shop)
 	arena.credits_updated.connect(hud.update_credits)
 	hud.start_game_pressed.connect(_start_run)
@@ -230,8 +227,6 @@ func _unhandled_input(event: InputEvent) -> void:
 					_upgrade_focus_idx = 2
 					AudioSfx.play_ui("ui_hover", 0.04, -1.0)
 					hud.set_upgrade_focus(2)
-			elif key_ev.keycode == KEY_R:
-				_reroll_upgrades()
 			elif key_ev.keycode == KEY_ENTER or key_ev.keycode == KEY_KP_ENTER or key_ev.keycode == KEY_SPACE:
 				var chosen_i: int = clampi(_upgrade_focus_idx, 0, n_c - 1)
 				_on_upgrade_chosen(_current_choices[chosen_i])
@@ -291,7 +286,6 @@ func _on_dev_action(action: String, arg: Variant) -> void:
 		"set_san":
 			arena.dev_set_san(float(arg))
 		"switch_stage":
-			reset_chapter_rerolls()
 			var sid: String = str(arg)
 			SaveManager.set_selected_stage(sid)
 			overlay.set_selected_stage(sid)
@@ -313,7 +307,6 @@ func _start_run() -> void:
 	state = GameState.PLAYING
 	hud.show_gameplay()
 	arena.start_new_run(SaveManager.last_selected_stage)
-	reset_chapter_rerolls()
 	hud.update_credits(arena.shop_mgr.abyss_credits)
 	hud.update_weapons(arena.player.weapon_levels)
 
@@ -411,7 +404,7 @@ func _open_next_upgrade_modal() -> void:
 	_upgrade_focus_idx = 1 if _current_choices.size() >= 2 else 0
 	get_tree().paused = true
 	AudioSfx.set_menu_duck(true)
-	hud.show_upgrade_choices(_current_choices, arena.player.synergy_mgr.counts, reroll_charges)
+	hud.show_upgrade_choices(_current_choices)
 	hud.set_upgrade_lock_progress(0.0, _upgrade_focus_idx)
 
 
@@ -475,14 +468,6 @@ func _end_run(victory: bool) -> void:
 	)
 
 
-## Future chapter transitions call this once on chapter entry, never on card opening.
-func reset_chapter_rerolls() -> void:
-	reroll_charges = 1 + arena.player.get_chassis_level("reroll_charges")
-
-
-func add_reroll_charges(amount: int) -> void:
-	reroll_charges = maxi(0, reroll_charges + amount)
-
 
 func _open_black_market_shop() -> void:
 	if state != GameState.PLAYING:
@@ -497,7 +482,7 @@ func _open_black_market_shop() -> void:
 func _on_shop_buy_offer(index: int) -> void:
 	if state != GameState.SHOP:
 		return
-	var res: Dictionary = arena.shop_mgr.buy_offer(index, arena.player, add_reroll_charges)
+	var res: Dictionary = arena.shop_mgr.buy_offer(index, arena.player)
 	if bool(res.get("ok", false)):
 		var offer: Dictionary = res["offer"]
 		AudioSfx.play_ui("level_up", 0.04)
@@ -531,30 +516,3 @@ func _on_shop_closed() -> void:
 		state = GameState.PLAYING
 		get_tree().paused = false
 		AudioSfx.set_menu_duck(false)
-
-
-func _reroll_upgrades() -> void:
-	if state != GameState.LEVEL_UP or _levelup_lock_timer > 0.0 or reroll_charges <= 0:
-		return
-	var old_ids: Array[String] = []
-	for choice in _current_choices:
-		old_ids.append(str(choice.id))
-	reroll_charges -= 1
-	_open_next_upgrade_modal()
-	# Guarantee a changed offer when an eligible alternative exists, preserving faction pool.
-	var identical: bool = true
-	for choice in _current_choices:
-		if str(choice.id) not in old_ids:
-			identical = false
-	if identical:
-		var mode: String = _pending_reward_pools[0] if not _pending_reward_pools.is_empty() else "mixed"
-		for upgrade in GameData.UPGRADES:
-			if str(upgrade.id) in old_ids or int(arena.player.upgrade_stacks.get(upgrade.id, 0)) >= int(upgrade.max_stacks):
-				continue
-			if mode in ["cyber", "eldritch"] and upgrade.faction != mode:
-				continue
-			_current_choices[0] = upgrade
-			break
-	hud.show_upgrade_choices(_current_choices, arena.player.synergy_mgr.counts, reroll_charges)
-	hud.set_upgrade_lock_progress(0.0, _upgrade_focus_idx)
-	AudioSfx.play_ui("ui_click", 0.04)

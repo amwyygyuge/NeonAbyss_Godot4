@@ -108,7 +108,11 @@ func _run() -> void:
 	player.active_relic_id = "relic_cthulhu_eye"
 	e = target(Vector2(80, 0))
 	player.on_parry_success()
-	check(is_equal_approx(e.stagger, 22) and e.hp == e.max_hp, "cthulhu relic nonlethal +22 water ring")
+	check(e.hp == e.max_hp, "cthulhu relic no longer triggers on parry")
+	player.weapon_mount.melee_cooldown = 0
+	player.weapon_mount.trigger_katana_combo(3, false, false, false, Vector2.RIGHT, player, arena)
+	player.weapon_mount.step_pending_melee(0.1)
+	check(e.stagger > 22.0 and e.hp < e.max_hp, "cthulhu relic water ring rides the heavy finisher")
 	player.active_relic_id = "relic_pale_mask"
 	player.set_style_bonuses(GameData.get_style_rank(120))
 	check(player.is_pale_mask_active(), "pale mask S rank condition")

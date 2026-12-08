@@ -452,7 +452,6 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 	_apply_visual_weapon(sidearm_id)
 	player.trigger_quickdraw_buff()
 	player.on_sidearm_fired()
-	var double_volley: bool = player.consume_double_volley()
 
 	var parry_riposte: bool = player.consume_parry_counter()
 	var pale_mask_mult: float = 1.35 if (parry_riposte and player.is_pale_mask_active()) else 1.0
@@ -485,10 +484,7 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 		var base_dmg: float = float(scfg.get("base_damage", 165.0)) * dmg_bonus * player.get_effective_damage_mult()
 		var roll: Dictionary = player.roll_damage(base_dmg, super_shot)
 		var boss_stagger_bonus: float = float(scfg.get("staggered_boss_mult", 1.40))
-		var beams: int = (2 if double_volley else 1)
-		for volley in range(beams):
-			var beam_dir: Vector2 = _aim_dir.rotated((float(volley) - float(beams - 1) * 0.5) * 0.04) if beams > 1 else _aim_dir
-			arena.call("fire_rail_laser", muzzle_pos, beam_dir, range_len, beam_w, float(roll["damage"]), bool(roll["crit"]), stagger_val, launches_bomber, boss_stagger_bonus)
+		arena.call("fire_rail_laser", muzzle_pos, _aim_dir, range_len, beam_w, float(roll["damage"]), bool(roll["crit"]), stagger_val, launches_bomber, boss_stagger_bonus)
 		_recoil_dist = float(scfg.get("recoil_kick", 15.0))
 		_recoil_rot = float(scfg.get("recoil_rot", 0.26))
 		player.on_weapon_action("fire_rail", 2.0, _aim_dir, col)
@@ -496,7 +492,7 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 	else:
 		var base_count: int = int(scfg.get("base_projectiles", 1))
 		var extra: int = player.pulse_extra_proj * (2 if sidearm_id == "neon_shotgun" else 1)
-		var count: int = (base_count + extra) * (2 if double_volley else 1)
+		var count: int = base_count + extra
 		var base_dmg: float = float(scfg.get("base_damage", 18.0)) * player.sidearm_dmg_mult * riposte_dmg_mult * player.get_effective_damage_mult()
 		var speed: float = float(scfg.get("base_speed", 880.0)) * player.proj_speed_mult * (1.22 if is_hc else 1.0)
 		var spread: float = float(scfg.get("spread_rad", 0.09))

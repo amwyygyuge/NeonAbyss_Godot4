@@ -66,9 +66,6 @@ var selected_stage_id: String = RoomLibrary.DEFAULT_STAGE_ID
 var waves_cleared: int = 0
 var elite_waves_cleared: int = 0
 var survived_seconds: float = 0.0
-var dimension_marks: DimensionMarkQueue = DimensionMarkQueue.new()
-var _reaper_window: float = 0.0
-var _reaper_consumed: bool = false
 
 # Synapse Style Rank state
 var _style_pts: float = 0.0
@@ -96,19 +93,6 @@ func _ready() -> void:
 	_entity_root.add_child(player)
 	shop_mgr.credits_changed.connect(_on_credits_changed)
 	player.san_route_changed.connect(_on_player_san_route_changed)
-	player.clean_parry.connect(func() -> void:
-		if player.has_relic("relic_cthulhu_eye"):
-			_emit_relic_water_ring(player.pos2d)
-		if player.synergy_mgr.is_awakened("syn_parry"):
-			_emit_parry_shock_ring(player.pos2d)
-	)
-	player.synergy_awakened.connect(func(sid: String) -> void:
-		var def: Dictionary = GameData.SYNERGY_DEFS[sid]
-		banner_requested.emit("★ 流派觉醒：%s ★" % def.name, def.color)
-		vfx.spawn_ring(player.pos2d, 12.0, 420.0, def.color, 0.5, 5.0)
-		impact_flash_requested.emit(0.75)
-		AudioSfx.play("level_up", 0.04)
-	)
 
 
 func preview_stage(stage_id: String) -> void:
@@ -136,8 +120,6 @@ func start_new_run(stage_id: String = "") -> void:
 	waves_cleared = 0
 	elite_waves_cleared = 0
 	survived_seconds = 0.0
-	_reaper_window = 0.0
-	_reaper_consumed = false
 	_boss_ref = null
 	_boss_triggered = false
 	_shake_strength = 0.0
@@ -325,7 +307,6 @@ func stop_run() -> void:
 
 
 func _clear_entities() -> void:
-	dimension_marks.reset()
 	if mechanics != null:
 		mechanics.reset()
 	time_bubbles.clear()
@@ -442,7 +423,6 @@ func _process(delta: float) -> void:
 
 	if not player.is_dead():
 		survived_seconds += delta
-	_reaper_window = maxf(0.0, _reaper_window - delta)
 	var madness: float = player.get_madness_ratio()
 	vfx.step_vfx(delta, player.pos2d)
 	_step_camera(delta, madness)
@@ -497,7 +477,6 @@ func _process(delta: float) -> void:
 	else:
 		_phantom_spawn_timer = minf(_phantom_spawn_timer, 4.5)
 
-	dimension_marks.step(delta, self)
 	# 1. Step Player
 	player.step_player(player_dt, self)
 
@@ -978,7 +957,7 @@ func find_executable_target(from_pos: Vector2, move_dir: Vector2, max_range: flo
 	var best_score: float = INF
 	var r_sq: float = max_range * max_range
 	for e in _enemies:
-		if not is_instance_valid(e) or (not e.is_executable() and not is_reaper_target(e)):
+		if not is_instance_valid(e) or not e.is_executable():
 			continue
 		var rel: Vector2 = e.pos2d - from_pos
 		var d_sq: float = rel.length_squared()
@@ -1020,13 +999,7 @@ func on_player_perfect_dodge(pos: Vector2, dir: Vector2) -> void:
 	if player.has_relic("relic_chronos_shard"):
 		time_bubbles.append({"pos": pos, "timer": 3.5, "radius": 135.0})
 		vfx.spawn_ring(pos, 12.0, 135.0, GameData.COLOR_CYBER_CYAN, 3.5, 4.0)
-	_slowmo_timer = maxf(_slowmo_timer, (1.2 if player.synergy_mgr.is_awakened("syn_dodge_exec") else 0.40) + player.slowmo_bonus)
-	if player.synergy_mgr.is_awakened("syn_dodge_exec"):
-		_reaper_window = 1.2
-		_reaper_consumed = false
-		for enemy in _enemies:
-			if is_reaper_target(enemy):
-				vfx.spawn_text(enemy.pos2d + Vector2(0, -58), "▼ [U] 幻影斩杀", GameData.COLOR_ABYSS_CRIMSON, true)
+	_slowmo_timer = maxf(_slowmo_timer, 0.40 + player.slowmo_bonus)
 	add_shake(4.5)
 	add_zoom_punch(0.036)
 	impact_flash_requested.emit(0.55)
@@ -1333,11 +1306,9 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 		if e.is_boss:
 			e.stagger = 0.0
 			e.staggered_timer = 0.0
-			var boss_exec_dmg: float = e.max_hp * 0.11 * (1.0 + player.staggered_dmg_bonus) * (2.0 if _reaper_window > 0.0 and player.synergy_mgr.is_awakened("syn_dodge_exec") else 1.0)
+			var boss_exec_dmg: float = e.max_hp * 0.11 * (1.0 + player.staggered_dmg_bonus)
 			_apply_damage_to_enemy(e, boss_exec_dmg, slash_dir, true, GameData.COLOR_GOLD, 0.0)
 		else:
-			if is_reaper_target(e):
-				_reaper_consumed = true
 			_on_enemy_killed(e, slash_dir, true)
 
 	# Balanced Execution Shockwave (30 stagger): primes weakened enemies for Chain Execute
@@ -1691,11 +1662,9 @@ func perform_melee_slash(
 				if launches_bomber and e.ai_type == "bomber":
 					_launch_bomber_into_pack(e, hit_dir)
 				else:
-					var before_hp: float = e.hp
 					_apply_damage_to_enemy(e, dmg, hit_dir, is_crit, col, stagger_dmg, melee_kb, melee_hitstun, is_heavy_slash)
-					if slash_kind == "heavy" and player.synergy_mgr.is_awakened("syn_katana") and e.hp > 0.0:
-						dimension_marks.add(e, before_hp - e.hp)
-						vfx.spawn_cross_cut(e.pos2d, base_ang, GameData.COLOR_ABYSS_PURPLE, 78.0, 0.42)
+					if slash_kind == "heavy" and player.has_relic("relic_cthulhu_eye"):
+						_emit_relic_water_ring(e.pos2d)
 
 	if hits_count > 0:
 		add_shake(7.0 if slash_kind == "riposte" else (4.0 if is_heavy_slash else 2.0))
@@ -1898,17 +1867,7 @@ func fire_graze_retaliation(from_pos: Vector2, lv: int) -> void:
 		spawn_projectile(from_pos, Vector2.from_angle(ang), 620.0, dmg, GameData.COLOR_ABYSS_GREEN, true, 6.0, 0, 1.4, true, 8.5, 18.0, false)
 
 
-func is_reaper_target(enemy: EnemyActor) -> bool:
-	return _reaper_window > 0.0 and not _reaper_consumed and is_instance_valid(enemy) and enemy.hp > 0.0 and not enemy.is_boss and not enemy.is_phantom and not enemy.is_launched_bomb and enemy.pos2d.distance_to(player.pos2d) <= 340.0
 
-func _emit_parry_shock_ring(origin: Vector2) -> void:
-	vfx.spawn_ring(origin, 8.0, 150.0, GameData.COLOR_GOLD, 0.24, 4.0)
-	for enemy in _enemies:
-		if is_instance_valid(enemy) and enemy.pos2d.distance_to(origin) <= 150.0 + enemy.radius:
-			enemy.telegraph_timer = 0.0
-			enemy.lunge_timer = 0.0
-			enemy.lunge_hit_done = true
-			enemy.take_damage(0.0, (enemy.pos2d - origin).normalized(), 150.0, 20.0, 0.18, true)
 
 func on_player_neural_restart(origin: Vector2) -> void:
 	vfx.spawn_ring(origin, 8.0, 220.0, GameData.COLOR_CYBER_CYAN, 0.4, 5.0)

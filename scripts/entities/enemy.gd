@@ -920,8 +920,7 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 			_ground_glow_mat.albedo_color = Color(_ground_glow_base_col.r, _ground_glow_base_col.g, _ground_glow_base_col.b, _ground_glow_base_col.a * g_pulse)
 			_ground_glow.scale = Vector3(g_pulse, g_pulse, 1.0)
 
-	var reaper_marked: bool = arena.has_method("is_reaper_target") and bool(arena.call("is_reaper_target", self))
-	var can_exec: bool = is_executable() or reaper_marked
+	var can_exec: bool = is_executable()
 	if _exec_ring != null:
 		_exec_ring.visible = can_exec
 		if can_exec:

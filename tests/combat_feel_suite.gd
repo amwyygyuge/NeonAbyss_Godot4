@@ -129,12 +129,10 @@ func run_suite() -> void:
 			for i in range(3):
 				player.apply_upgrade(upgrade)
 	player.on_parry_success()
-	check(player.parry_counter_timer == 1.0 and player.parry_counter_charges == 2, "royal parry keeps two charges but same 1s deadline")
+	check(player.parry_counter_timer == 1.0 and player.parry_counter_charges == 1, "single gold charge inside the shared 1s deadline")
 	player.tick_riposte(0.4, arena)
 	player.consume_parry_counter()
-	check(is_equal_approx(player.parry_counter_timer, 0.6), "first royal hit never refreshes deadline")
-	player.tick_riposte(0.61, arena)
-	check(not player.consume_parry_counter(), "unused second royal charge expires")
+	check(player.parry_counter_timer == 0.0 and not player.consume_parry_counter(), "single gold charge consumed ends the window")
 
 	fresh()
 	player.on_parry_success()

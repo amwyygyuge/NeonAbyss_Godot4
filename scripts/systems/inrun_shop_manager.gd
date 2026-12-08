@@ -148,7 +148,7 @@ func _take_preferred(dest: Array[Dictionary], pool: Array[Dictionary], count: in
 		taken += 1
 
 
-func buy_offer(index: int, player: PlayerActor, reroll_callback: Callable = Callable()) -> Dictionary:
+func buy_offer(index: int, player: PlayerActor) -> Dictionary:
 	if index < 0 or index >= shelf.size():
 		return {"ok": false, "reason": "invalid_index"}
 	var offer: Dictionary = shelf[index]
@@ -157,7 +157,7 @@ func buy_offer(index: int, player: PlayerActor, reroll_callback: Callable = Call
 	var price: int = int(offer.get("price", 0))
 	if price < 0 or abyss_credits < price:
 		return {"ok": false, "reason": "insufficient_credits"}
-	var applied: bool = _apply_item(str(offer.category), str(offer.id), player, reroll_callback)
+	var applied: bool = _apply_item(str(offer.category), str(offer.id), player)
 	if not applied:
 		return {"ok": false, "reason": "cannot_apply"}
 	abyss_credits -= price
@@ -168,16 +168,12 @@ func buy_offer(index: int, player: PlayerActor, reroll_callback: Callable = Call
 	return {"ok": true, "offer": offer}
 
 
-func _apply_item(category: String, item_id: String, player: PlayerActor, reroll_callback: Callable) -> bool:
+func _apply_item(category: String, item_id: String, player: PlayerActor) -> bool:
 	match category:
 		"action":
 			return player.unlock_run_action(item_id)
 		"chassis":
-			if not player.apply_chassis_upgrade(item_id):
-				return false
-			if item_id == "reroll_charges" and reroll_callback.is_valid():
-				reroll_callback.call(1)
-			return true
+			return player.apply_chassis_upgrade(item_id)
 		"supply":
 			match item_id:
 				"supply_medkit":
@@ -189,9 +185,5 @@ func _apply_item(category: String, item_id: String, player: PlayerActor, reroll_
 				"supply_san_abyss":
 					player.modify_san(-22.0)
 					player.add_overdrive(30.0)
-					return true
-				"supply_reroll_ticket":
-					if reroll_callback.is_valid():
-						reroll_callback.call(1)
 					return true
 	return false

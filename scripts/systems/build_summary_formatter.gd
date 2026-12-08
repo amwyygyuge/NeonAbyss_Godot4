@@ -7,10 +7,6 @@ static func format_summary(summary: Dictionary) -> String:
 		str(summary.get("equipped_melee", "cyber_katana")),
 		str(summary.get("equipped_relic", "")) if str(summary.get("equipped_relic", "")) != "" else "未装备",
 	]
-	var counts: Dictionary = summary.get("synergies", {})
-	for sid in GameData.SYNERGY_DEFS:
-		var count: int = int(counts.get(sid, 0))
-		text += "%s · %d/3 %s\n" % [GameData.SYNERGY_DEFS[sid].name, mini(count, 3), "★ 已觉醒" if count >= 3 else "未觉醒"]
 	text += "\n本局黑市底盘插件\n"
 	var chassis: Dictionary = summary.get("chassis_levels", {})
 	var any_chassis: bool = false

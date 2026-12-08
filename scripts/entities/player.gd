@@ -19,8 +19,6 @@ signal aim_mode_changed(is_auto: bool)
 signal primary_weapon_changed(active_id: String, weapon_order: Array[String])
 signal combat_meters_changed(ammo: float, max_ammo: float, guard: float, max_guard: float, overdrive: float, od_active: bool, waves: int, exec_ready: bool)
 signal died()
-signal synergy_awakened(synergy_id: String)
-signal synergy_changed(counts: Dictionary)
 signal clean_parry()
 
 enum AnimState { IDLE, RUN, DASH, HIT, DEATH, BRACE, SLASH }
@@ -96,7 +94,6 @@ var weapon_levels: Dictionary = {
 	"abyss_tentacle": 0,
 }
 var upgrade_stacks: Dictionary = {}
-var synergy_mgr: SynergyManager = SynergyManager.new()
 var chassis_levels: Dictionary = {}
 var unlocked_run_actions: Dictionary = {}
 var revive_available: bool = false
@@ -106,9 +103,8 @@ var _second_dash_window: float = 0.0
 var _second_dash_available: bool = false
 var _dash_thrust_timer: float = 0.0
 var _quick_reload_timer: float = 0.0
-var _gunblade_switch_cd: float = 0.0
-var _double_volley_timer: float = 0.0
 var parry_counter_charges: int = 0
+var _guard_freeze_timer: float = 0.0
 
 # Gun-Blade Rig & Package 02 Armory/Overclock/Relic State
 var weapon_mount: WeaponMount3D = null
@@ -226,8 +222,6 @@ var _body_tilt_z: float = 0.0
 
 
 func _ready() -> void:
-	synergy_mgr.awakened.connect(func(sid: String) -> void: synergy_awakened.emit(sid))
-	synergy_mgr.changed.connect(func(counts: Dictionary) -> void: synergy_changed.emit(counts))
 	_load_animation_bank()
 	_build_3d_visuals()
 	reset_for_run()
@@ -634,7 +628,6 @@ func reset_for_run() -> void:
 		"abyss_tentacle": 0,
 	}
 	upgrade_stacks.clear()
-	synergy_mgr.reset()
 	chassis_levels.clear()
 	unlocked_run_actions.clear()
 	guard_chassis_regen = 1.0
@@ -646,9 +639,8 @@ func reset_for_run() -> void:
 	_second_dash_available = false
 	_dash_thrust_timer = 0.0
 	_quick_reload_timer = 0.0
-	_gunblade_switch_cd = 0.0
-	_double_volley_timer = 0.0
 	parry_counter_charges = 0
+	_guard_freeze_timer = 0.0
 	auto_aim = true
 	aim_dir = Vector2.RIGHT
 	_move_facing = Vector2.RIGHT
@@ -714,7 +706,6 @@ func get_build_summary() -> Dictionary:
 		"equipped_melee": active_melee_id,
 		"equipped_relic": active_relic_id,
 		"temp_shield": temp_shield,
-		"synergies": synergy_mgr.counts.duplicate(),
 		"chassis_levels": chassis_levels.duplicate(),
 		"actions": unlocked_run_actions.duplicate(),
 	}
@@ -750,10 +741,6 @@ func equip_primary_by_index(idx: int, arena: Node = null) -> void:
 		return
 	_primary_index = idx
 	active_primary_id = order[idx]
-	if synergy_mgr.is_awakened("syn_gunblade") and _gunblade_switch_cd <= 0.0:
-		add_sidearm_ammo(25.0)
-		_double_volley_timer = 1.2
-		_gunblade_switch_cd = 2.2
 	trigger_quickdraw_buff()
 	if weapon_mount != null:
 		weapon_mount.equip_sidearm(active_primary_id)
@@ -1011,15 +998,15 @@ func on_parry_success() -> void:
 	parry_counter_timer = RIPOSTE_DURATION
 	_parry_success_flash = 0.18
 	_riposte_spark_timer = 0.0
-	parry_counter_charges = 2 if synergy_mgr.is_awakened("syn_parry") else 1
+	parry_counter_charges = 1
 	clean_parry.emit()
 	_dash_cd_timer = 0.0 # Instantly resets Phase Dash for fluid counter-reposition!
 	_guard_hit_ripple = 1.0
 	invuln_timer = maxf(invuln_timer, 0.12)
 	var cyber_mode: bool = is_cyber_sync()
 	add_wave_charge(1) # Fuels Bullet-Harvest Sword Wave!
-	add_sidearm_ammo(46.0 if cyber_mode else 32.0)
-	add_guard_energy(28.0) # Net +10 Guard Energy on clean parry (vs -18 on whiff!)
+	add_sidearm_ammo(18.0 if cyber_mode else 14.0)
+	add_guard_energy(22.0) # Net +4 Guard Energy on clean parry (vs -18 on whiff!)
 	add_overdrive(16.0)
 	if cyber_mode:
 		neural_mark_charges = 1
@@ -1083,13 +1070,14 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 
 	# 2. Sustained Neural Guard damage reduction (front 145 deg arc only; costs Guard Energy)
 	if _is_guarding and is_parryable and in_front_arc and guard_energy > 4.0:
-		var energy_cost: float = amount * 1.45
+		var energy_cost: float = amount * 1.75
 		guard_energy = maxf(0.0, guard_energy - energy_cost)
 		var chip_dmg: float = maxf(1.0, amount * 0.22)
 		hp = maxf(hp - chip_dmg, 1.0)
 		hp_changed.emit(hp, max_hp)
 		invuln_timer = 0.24
 		_guard_hit_ripple = 1.0
+		_guard_freeze_timer = 0.6
 		weapon_mount.trigger_guard_impact()
 		var block_dir: Vector2 = -hit_dir.normalized() if hit_dir.length_squared() > 0.01 else aim_dir
 		_guard_facing_ang = block_dir.angle()
@@ -1186,7 +1174,6 @@ func apply_upgrade(upg: Dictionary) -> void:
 	var id: String = str(upg["id"])
 	if int(upgrade_stacks.get(id, 0)) >= int(upg.get("max_stacks", 1)):
 		return
-	synergy_mgr.add_upgrade(upg)
 	upgrade_stacks[id] = int(upgrade_stacks.get(id, 0)) + 1
 	var san_delta: float = float(upg.get("san_delta", 0.0))
 	if san_delta != 0.0:
@@ -1336,8 +1323,6 @@ func step_player(delta: float, arena: Node) -> void:
 	_second_dash_window = maxf(0.0, _second_dash_window - delta)
 	_dash_thrust_timer = maxf(0.0, _dash_thrust_timer - delta)
 	_quick_reload_timer = maxf(0.0, _quick_reload_timer - delta)
-	_gunblade_switch_cd = maxf(0.0, _gunblade_switch_cd - delta)
-	_double_volley_timer = maxf(0.0, _double_volley_timer - delta)
 	# Tick timers & lean passive regen
 	if invuln_timer > 0.0: invuln_timer -= delta
 	if _hit_flash > 0.0: _hit_flash -= delta
@@ -1388,10 +1373,10 @@ func step_player(delta: float, arena: Node) -> void:
 			overdrive_mode = OverdriveMode.NONE
 			san_changed.emit(san, max_san, get_san_state_label())
 
-	add_sidearm_ammo(delta * (12.0 if is_hyperclock() else (10.0 if is_overdrive() else 4.5)))
-	var guard_regen_mult: float = 1.30 if is_cyber_sync() else 1.0
-	if not _is_guarding and _parry_window_timer <= 0.0:
-		add_guard_energy(delta * (20.0 if _guard_break_timer <= 0.0 else 12.0) * guard_regen_mult * guard_chassis_regen)
+	var guard_regen_mult: float = 1.15 if is_cyber_sync() else 1.0
+	_guard_freeze_timer = maxf(0.0, _guard_freeze_timer - delta)
+	if not _is_guarding and _parry_window_timer <= 0.0 and _guard_freeze_timer <= 0.0:
+		add_guard_energy(delta * (16.0 if _guard_break_timer <= 0.0 else 12.0) * guard_regen_mult * guard_chassis_regen)
 	elif _is_guarding:
 		guard_energy = maxf(0.0, guard_energy - delta * 8.0)
 
@@ -1741,7 +1726,7 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 		_exec_heal_cd_timer = maxf(1.2, 6.5 - exec_heal_cd_reduction - gland_sub)
 		if arena.get("vfx") != null:
 			arena.get("vfx").spawn_text(pos2d + Vector2(0, -18), "+%d HP" % int(round(heal_amt)), Color(0.28, 1.0, 0.56, 1.0), false)
-	add_sidearm_ammo(42.0)
+	add_sidearm_ammo(20.0)
 	add_guard_energy(34.0)
 	add_overdrive(20.0)
 	extend_overdrive(0.85)
@@ -1934,11 +1919,7 @@ func apply_san_calibration(target_san: float) -> bool:
 		san_route_changed.emit("🟣 深渊狂化校准 // ABYSS FRENZY (SAN 25)", GameData.COLOR_ABYSS_PURPLE, false)
 	return true
 
-func consume_double_volley() -> bool:
-	if _double_volley_timer <= 0.0:
-		return false
-	_double_volley_timer = 0.0
-	return true
+
 
 func on_sidearm_fired() -> void:
 	_quick_reload_timer = 0.45
@@ -1994,7 +1975,7 @@ func try_phase_dash(direction: Vector2, arena: Node) -> bool:
 	if perfect_dodge:
 		_dash_cd_timer = 0.14
 		_dash_counter_timer = 1.65
-		add_sidearm_ammo(22.0 + float(graze_retaliate_level) * 8.0)
+		add_sidearm_ammo(16.0 + float(graze_retaliate_level) * 6.0)
 		add_overdrive(16.0 + float(graze_retaliate_level) * 4.0)
 		modify_san(2.0)
 		if graze_retaliate_level > 0 and arena.has_method("fire_graze_retaliation"):

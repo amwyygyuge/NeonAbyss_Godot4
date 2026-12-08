@@ -67,7 +67,7 @@ func buy_specific(category: String, item_id: String, price: int) -> bool:
 		"sale": false,
 		"sold": false,
 	}]
-	var res: Dictionary = arena.shop_mgr.buy_offer(0, player, game.add_reroll_charges)
+	var res: Dictionary = arena.shop_mgr.buy_offer(0, player)
 	return bool(res.get("ok", false))
 
 
@@ -126,7 +126,6 @@ func _run() -> void:
 	game._start_run()
 	arena.set_process(false)
 	check(arena.shop_mgr.abyss_credits == 0 and player.max_hp == 100.0 and player.san == 60.0 and not player.revive_available, "fresh run has zero meta stat inflation")
-	check(game.reroll_charges == 1, "fresh run starts with 1 base [R] reroll")
 	check(player.unlocked_run_actions.is_empty() and player.chassis_levels.is_empty(), "fresh run starts with empty actions & chassis")
 
 	var mob: EnemyActor = spawn_target(Vector2(100, 0), "cyber_husk", 10.0)
@@ -204,10 +203,6 @@ func _run() -> void:
 	check(player.max_guard_energy == 115.0 and is_equal_approx(player.guard_chassis_regen, 1.08), "max_guard raises capacity and regen")
 	check(buy_specific("chassis", "max_ammo", 40), "buy max_ammo Lv1")
 	check(player.max_sidearm_ammo == 115.0 and player.melee_ammo_bonus == 1.5, "max_ammo raises capacity and melee recovery")
-	check(buy_specific("chassis", "reroll_charges", 35), "buy reroll_charges Lv1")
-	check(game.reroll_charges == 2, "reroll_charges immediately adds +1 [R] charge")
-	check(buy_specific("supply", "supply_reroll_ticket", 25), "buy supply_reroll_ticket")
-	check(game.reroll_charges == 3, "supply_reroll_ticket adds +1 [R] charge")
 	player.hp = 50.0
 	check(buy_specific("supply", "supply_medkit", 35) and is_equal_approx(player.hp, 85.0), "supply_medkit heals +35 HP")
 	check(buy_specific("supply", "supply_san_cyber", 30) and is_equal_approx(player.san, 82.0), "supply_san_cyber adds +22 SAN")
@@ -244,7 +239,7 @@ func _run() -> void:
 	# --- 5. Re-verify all 6 in-run action modules in combat ---
 	game._start_run()
 	arena.set_process(false)
-	check(arena.shop_mgr.abyss_credits == 0 and player.max_hp == 100.0 and player.unlocked_run_actions.is_empty() and game.reroll_charges == 1, "new run completely resets credits, chassis, actions & rerolls")
+	check(arena.shop_mgr.abyss_credits == 0 and player.max_hp == 100.0 and player.unlocked_run_actions.is_empty(), "new run completely resets credits, chassis & actions")
 
 	arena.shop_mgr.abyss_credits = 2000
 	for aid in GameData.ACTION_UNLOCKS:
@@ -318,97 +313,12 @@ func _run() -> void:
 	player._perform_flash_execute(other, arena)
 	check(arena.executions == before_fourth, "fourth enhanced chain blocked inside same window")
 
-	# --- 6. All 4 Synergies (3/3 awakenings) ---
-	player.reset_for_run()
-	arena._clear_entities()
-	var awaken_count: Array[int] = [0]
-	player.synergy_awakened.connect(func(_id: String) -> void: awaken_count[0] += 1)
-	for i in range(3):
-		player.apply_upgrade(get_upgrade("cyber_iai_afterimage"))
-	check(player.synergy_mgr.is_awakened("syn_katana") and awaken_count[0] == 1, "3 katana layers awaken once")
-	player.apply_upgrade(get_upgrade("cyber_resonance_blade"))
-	check(awaken_count[0] == 1, "4th layer does not repeat awakening")
-	enemy = spawn_target(Vector2(60, 0))
-	arena.perform_melee_slash(Vector2.ZERO, Vector2.RIGHT, 96.0, 2.0, 1.0, 100.0, false, Color.CYAN, Color.MAGENTA, false, 1.0, false, "heavy")
-	check(arena.dimension_marks.marks.size() == 1, "heavy finisher records delayed dimension mark")
-	var after_first: float = enemy.hp
-	arena.dimension_marks.step(0.41, arena)
-	check(enemy.hp == after_first, "dimension mark waits full 0.42s")
-	arena.dimension_marks.step(0.09, arena)
-	check(is_equal_approx(after_first - enemy.hp, 65.0) and enemy.stagger == 25.0, "dimension mark deals 65% +24 posture")
 
-	player.reset_for_run()
-	arena._clear_entities()
-	for i in range(3):
-		player.apply_upgrade(get_upgrade("cyber_parry_arc"))
-	enemy = spawn_target(Vector2(50, 0))
-	enemy.telegraph_timer = 1.0
-	var before_parry_hp: float = enemy.hp
-	player.on_parry_success()
-	check(player.parry_counter_timer == 1.0 and player.parry_counter_charges == 2, "parry awakening grants two charges inside shared 1s deadline")
-	check(enemy.hp == before_parry_hp and enemy.stagger == 20.0 and enemy.telegraph_timer == 0.0, "parry shock ring deals 0 damage and +20 posture interrupt")
-	check(player.consume_parry_counter() and player.parry_counter_timer > 0.0 and player.consume_parry_counter() and not player.consume_parry_counter(), "two riposte charges consumed cleanly")
-
-	player.reset_for_run()
-	arena._clear_entities()
-	for i in range(3):
-		player.apply_upgrade(get_upgrade("cyber_gunblade_core"))
-	player.sidearm_ammo = 20.0
-	player.equip_primary_by_index(1, arena)
-	check(player.sidearm_ammo == 45.0 and player._double_volley_timer == 1.2, "gunblade switch grants +25 ammo & 1.2s double volley")
-	player.weapon_mount.trigger_sidearm_fire(Vector2.RIGHT, player, arena)
-	check(arena._projectiles.size() == 12, "shotgun double volley fires 12 pellets")
-	player.weapon_mount.sidearm_cooldown = 0.0
-	player.sidearm_ammo = 100.0
-	player.weapon_mount.trigger_sidearm_fire(Vector2.RIGHT, player, arena)
-	check(arena._projectiles.size() == 18, "next shotgun fires normal 6 pellets")
-	var ammo_before: float = player.sidearm_ammo
-	player.equip_primary_by_index(0, arena)
-	check(player.sidearm_ammo == ammo_before, "2.2s gunblade switch cooldown blocks ammo spam")
-
-	player.reset_for_run()
-	arena._clear_entities()
-	for i in range(3):
-		player.apply_upgrade(get_upgrade("cyber_thruster"))
-	enemy = spawn_target(Vector2(150, 0))
-	other = spawn_target(Vector2(260, 0))
-	var far_enemy: EnemyActor = spawn_target(Vector2(500, 0))
-	var boss: EnemyActor = spawn_target(Vector2(300, 0), "boss_cthulhu_os", 6000.0)
-	arena.on_player_perfect_dodge(Vector2.ZERO, Vector2.RIGHT)
-	check(arena.is_reaper_target(enemy) and not arena.is_reaper_target(far_enemy) and not arena.is_reaper_target(boss), "reaper marks only non-boss within 340px")
-	enemy._clamp_and_sync_visuals(0.016, Vector2.RIGHT, arena)
-	check(enemy._exec_diamond.visible, "reaper mark lights up execution diamond")
-	player._perform_flash_execute(enemy, arena)
-	check(not arena.is_reaper_target(other) and arena._reaper_consumed, "only one forced harvest per bullet-time")
-	boss.force_stagger()
-	var before_boss: float = boss.hp
-	player._perform_flash_execute(boss, arena)
-	check(is_equal_approx(before_boss - boss.hp, 1320.0), "boss takes 2x execution damage during reaper window")
-
-	# --- 7. [R] card reroll, pause build archive & result summary ---
+	# --- 7. Pause build archive & result summary ---
 	game._start_run()
 	arena.set_process(false)
 	game._pending_reward_pools.append("mixed")
 	game._open_next_upgrade_modal()
-	var key := InputEventKey.new()
-	key.keycode = KEY_R
-	key.pressed = true
-	game._unhandled_input(key)
-	check(game.reroll_charges == 1, "R blocked during 0.45s lock")
-	var old_ids: Array[String] = []
-	for choice in game._current_choices:
-		old_ids.append(str(choice.id))
-	game._process(0.46)
-	game._unhandled_input(key)
-	check(game.reroll_charges == 0 and game._levelup_lock_timer == 0.45, "KEY_R consumes charge and relocks")
-	var new_ids: Array[String] = []
-	for choice in game._current_choices:
-		new_ids.append(str(choice.id))
-	check(new_ids.size() == 3 and new_ids[0] != new_ids[1] and new_ids[1] != new_ids[2] and new_ids[0] != new_ids[2], "reroll yields 3 distinct cards")
-	var changed: bool = false
-	for id in new_ids:
-		changed = changed or id not in old_ids
-	check(changed, "reroll changes offered set")
 	game._process(0.46)
 	var choose := InputEventKey.new()
 	choose.keycode = KEY_ENTER
@@ -426,7 +336,7 @@ func _run() -> void:
 		and game.hud._pause_build_label.text.contains("深渊币：¢")
 		and game.hud._pause_build_label.text.contains("纳米骨骼强化")
 		and game.hud._pause_build_label.text.contains("二段相位冲刺"),
-		"ESC pause archive lists credits, chassis, actions & synergies"
+		"ESC pause archive lists credits, chassis & actions"
 	)
 	game._toggle_pause()
 
@@ -453,7 +363,7 @@ func _run() -> void:
 		await capture("pause_build")
 		game.hud.set_pause_visible(false)
 		var choices: Array[Dictionary] = [get_upgrade("cyber_parry_arc"), get_upgrade("cyber_iai_afterimage"), get_upgrade("eldritch_void_echo")]
-		game.hud.show_upgrade_choices(choices, {"syn_parry": 2, "syn_katana": 3}, 1)
+		game.hud.show_upgrade_choices(choices)
 		game.hud.set_upgrade_lock_progress(1.0, 1)
 		await capture("cards")
 
