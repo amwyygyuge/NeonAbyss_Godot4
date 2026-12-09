@@ -23,6 +23,7 @@ signal credits_updated(credits: int)
 signal interact_prompt_changed(is_visible: bool, title: String, subtitle: String, color: Color)
 signal room_transition_updated(alpha: float)
 signal coach_hint_requested(text: String)
+signal san_route_flashed(is_cyber: bool)
 
 var stage: Arena3DStage = null
 var vfx: Vfx3DLayer = null
@@ -1065,12 +1066,21 @@ func on_player_perfect_dodge(pos: Vector2, dir: Vector2) -> void:
 	score += 60
 
 
-func _on_player_san_route_changed(route_name: String, route_color: Color, _is_cyber: bool) -> void:
+func _on_player_san_route_changed(route_name: String, route_color: Color, is_cyber: bool) -> void:
 	if not active or player == null:
+		return
+	banner_requested.emit(route_name, route_color)
+	san_route_flashed.emit(is_cyber)
+	if vfx == null:
 		return
 	vfx.spawn_ring(player.pos2d, 10.0, 150.0, route_color, 0.34, 4.5)
 	vfx.spawn_glow(player.pos2d, route_color, 130.0, 0.28, 0.85)
-	banner_requested.emit(route_name, route_color)
+	if is_cyber:
+		vfx.spawn_ring(player.pos2d, 20.0, 480.0, GameData.COLOR_CYBER_CYAN, 0.55, 5.0)
+		add_zoom_punch(0.028)
+	else:
+		vfx.spawn_ring(player.pos2d, 20.0, 520.0, GameData.COLOR_ABYSS_PURPLE, 0.65, 5.5)
+		add_shake(5.5)
 
 
 func _spawn_sanity_phantom() -> void:

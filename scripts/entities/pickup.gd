@@ -24,6 +24,7 @@ func setup(pos: Vector2, p_kind: String, p_value: float) -> void:
 
 	_visual = MeshInstance3D.new()
 	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.roughness = 0.2
 	mat.metallic = 0.4
 	mat.emission_enabled = true

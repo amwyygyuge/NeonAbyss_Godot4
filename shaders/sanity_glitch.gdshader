@@ -6,6 +6,7 @@ uniform float injury : hint_range(0.0, 1.0) = 0.0;
 uniform float hit_flash : hint_range(0.0, 1.0) = 0.0;
 uniform float impact_flash : hint_range(0.0, 1.0) = 0.0;
 uniform float time_sec = 0.0;
+uniform float cyber_pulse : hint_range(0.0, 1.0) = 0.0;
 
 float rand1d(float n) {
 	return fract(sin(n * 91.3458) * 47453.5453);
@@ -87,6 +88,11 @@ void fragment() {
 	vec2 hit_edge_v = abs(centered) * 2.0;
 	float hit_rim = max(smoothstep(0.58, 0.96, dist), smoothstep(0.82, 1.0, max(hit_edge_v.x, hit_edge_v.y)));
 	col = mix(col, vec3(0.94, 0.08, 0.16), hit_flash * (0.025 + hit_rim * 0.42));
+	if (cyber_pulse > 0.001) {
+		float radial_boost = (1.0 - smoothstep(0.0, 0.42, dist)) * cyber_pulse;
+		col = mix(col, col * vec3(0.82, 1.08, 1.12) + vec3(0.0, 0.04, 0.06) * cyber_pulse, 0.65);
+		col += vec3(0.0, 0.08, 0.12) * radial_boost * (0.5 + 0.5 * sin(time_sec * 18.0));
+	}
 
 	COLOR = vec4(col, 1.0);
 }

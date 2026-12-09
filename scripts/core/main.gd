@@ -15,6 +15,8 @@ var _hit_flash: float = 0.0
 var _impact_flash: float = 0.0
 var _injury_smooth: float = 0.0
 var _shader_time: float = 0.0
+var _san_route_pulse: float = 0.0
+var _san_route_pulse_cyber: float = 0.0
 var _pending_reward_pools: Array[String] = []
 var _unlock_doors_after_modal: bool = false
 var _current_choices: Array[Dictionary] = []
@@ -122,6 +124,7 @@ func _connect_signals() -> void:
 	arena.coach_hint_requested.connect(hud.show_coach_hint)
 	arena.interact_prompt_changed.connect(overlay.update_interact_prompt)
 	arena.room_transition_updated.connect(overlay.set_transition_alpha)
+	arena.san_route_flashed.connect(_on_san_route_flash)
 
 	overlay.dev_action_requested.connect(_on_dev_action)
 
@@ -140,13 +143,22 @@ func _process(delta: float) -> void:
 		target_injury = clampf((0.65 - hp_ratio) / 0.50, 0.0, 1.0)
 	_injury_smooth = lerpf(_injury_smooth, target_injury, minf(delta * 4.2, 1.0))
 
+	_san_route_pulse = maxf(0.0, _san_route_pulse - delta * 1.8)
+	_san_route_pulse_cyber = maxf(0.0, _san_route_pulse_cyber - delta * 1.8)
 	if _shader_mat != null:
-		var madness: float = arena.player.get_madness_ratio() if state != GameState.TITLE else 0.15
+		var base_madness: float = arena.player.get_madness_ratio() if state != GameState.TITLE else 0.15
+		var madness: float = minf(1.0, base_madness + _san_route_pulse * 0.55)
 		_shader_mat.set_shader_parameter("madness", madness)
 		_shader_mat.set_shader_parameter("injury", _injury_smooth)
 		_shader_mat.set_shader_parameter("hit_flash", _hit_flash)
 		_shader_mat.set_shader_parameter("impact_flash", _impact_flash)
 		_shader_mat.set_shader_parameter("time_sec", _shader_time)
+		_shader_mat.set_shader_parameter("cyber_pulse", _san_route_pulse_cyber)
+
+
+func _on_san_route_flash(is_cyber: bool) -> void:
+	_san_route_pulse = 1.0 if not is_cyber else 0.0
+	_san_route_pulse_cyber = 1.0 if is_cyber else 0.0
 
 
 func _unhandled_input(event: InputEvent) -> void:

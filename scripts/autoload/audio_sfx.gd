@@ -458,6 +458,15 @@ func start_bgm(track: String = "battle", fade_sec: float = 0.85) -> void:
 func start_title_bgm() -> void:
 	set_menu_duck(false)
 	set_madness(0.0)
+	if OS.has_feature("web"):
+		# Web 单线程：AudioWorklet driver 在首帧 process 后才就绪，推迟一帧避免静音
+		_start_title_bgm_deferred.call_deferred()
+		return
+	start_bgm("title", 0.9)
+	start_ambience(true)
+
+
+func _start_title_bgm_deferred() -> void:
 	start_bgm("title", 0.9)
 	start_ambience(true)
 

@@ -271,9 +271,11 @@ func _apply_theme_environment(theme: Dictionary) -> void:
 		env.ssr_enabled = not compat
 		env.volumetric_fog_enabled = not compat
 		env.ambient_light_color = theme.get("ambient_color", Color(0.14, 0.21, 0.34, 1.0))
-		env.ambient_light_energy = float(theme.get("ambient_energy", 0.58)) * (1.42 if compat else 1.0)
-		env.tonemap_exposure = 1.15 if compat else 1.06
-		env.glow_intensity = 0.64 if compat else 0.56
+		env.ambient_light_energy = float(theme.get("ambient_energy", 0.58)) * (1.65 if compat else 1.0)
+		env.tonemap_exposure = 1.22 if compat else 1.06
+		env.glow_intensity = 0.76 if compat else 0.56
+		env.glow_bloom = 0.18 if compat else 0.10
+		env.adjustment_brightness = 1.08 if compat else 1.00
 		env.volumetric_fog_albedo = theme.get("fog_albedo", Color(0.15, 0.23, 0.40, 1.0))
 	if _sun_light != null:
 		_sun_light.light_color = theme.get("key_color", Color(0.72, 0.85, 1.0, 1.0))
@@ -297,7 +299,7 @@ func _setup_lighting() -> void:
 
 	var rim := DirectionalLight3D.new()
 	rim.light_color = Color(0.36, 0.20, 0.66, 1.0)
-	rim.light_energy = 0.36 if _use_compat_lighting() else 0.30
+	rim.light_energy = 0.52 if _use_compat_lighting() else 0.30
 	rim.shadow_enabled = false
 	rim.rotation_degrees = Vector3(-32.0, -148.0, 0.0)
 	add_child(rim)
@@ -497,7 +499,7 @@ func _build_helipad_floor_and_pit(_room: RoomData, theme: Dictionary) -> void:
 	_pit_light = OmniLight3D.new()
 	_pit_light.position = Vector3(0.0, -0.45, 0.0)
 	_pit_light.light_color = Color(0.62, 0.16, 0.98, 1.0)
-	_pit_light.light_energy = 4.6 * (1.25 if _use_compat_lighting() else 1.0)
+	_pit_light.light_energy = 4.6 * (1.45 if _use_compat_lighting() else 1.0)
 	_pit_light.omni_range = 10.5
 	_pit_light.omni_attenuation = 1.25
 	_pit_light.light_volumetric_fog_energy = 2.2
@@ -575,7 +577,7 @@ func _build_modular_rooftop_parapet(_room: RoomData, theme: Dictionary) -> void:
 		var l := OmniLight3D.new()
 		l.position = ws[0]
 		l.light_color = ws[1]
-		l.light_energy = float(ws[2]) * (1.28 if _use_compat_lighting() else 1.0)
+		l.light_energy = float(ws[2]) * (1.45 if _use_compat_lighting() else 1.0)
 		l.omni_range = float(ws[3]) * (1.15 if _use_compat_lighting() else 1.0)
 		l.omni_attenuation = 1.32
 		l.light_volumetric_fog_energy = 1.4
@@ -1036,7 +1038,7 @@ func step_stage(delta: float, target_2d: Vector2, kick_2d: Vector2, shake_2d: Ve
 				holder.position = bp + Vector3(randf_range(-0.08, 0.08), 0.0, randf_range(-0.08, 0.08)) * (sh / 0.16)
 
 	# Dynamic neon wash lights reacting to Wave Intensity
-	var compat_mult: float = 1.28 if _use_compat_lighting() else 1.0
+	var compat_mult: float = 1.42 if _use_compat_lighting() else 1.0
 	for i in range(_neon_lights.size()):
 		var l := _neon_lights[i]
 		if is_instance_valid(l) and i < _neon_base_colors.size():

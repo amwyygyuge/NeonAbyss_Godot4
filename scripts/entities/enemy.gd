@@ -310,6 +310,8 @@ func _build_3d_visuals(cfg: Dictionary) -> void:
 		_sprite_mat.set_shader_parameter("foot_ao_strength", foot_ao)
 		_sprite_mat.set_shader_parameter("normal_depth", norm_d)
 		_sprite_mat.set_shader_parameter("dissolve_color", accent_color)
+		var is_compat: float = 1.0 if (OS.has_feature("web") or RenderingServer.get_current_rendering_method() == "gl_compatibility") else 0.0
+		_sprite_mat.set_shader_parameter("compat_mode", is_compat)
 		_sprite.material_override = _sprite_mat
 
 	# Subtle additive neon floor pool under enemies -> visually couples sprites onto wet PBR tiles

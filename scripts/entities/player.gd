@@ -294,6 +294,8 @@ func _build_3d_visuals() -> void:
 		_sprite_mat.set_shader_parameter("specular_val", 0.38)
 		_sprite_mat.set_shader_parameter("foot_ao_strength", 0.18)
 		_sprite_mat.set_shader_parameter("normal_depth", 0.80)
+		var is_compat: float = 1.0 if (OS.has_feature("web") or RenderingServer.get_current_rendering_method() == "gl_compatibility") else 0.0
+		_sprite_mat.set_shader_parameter("compat_mode", is_compat)
 		_sprite.material_override = _sprite_mat
 	add_child(_sprite)
 

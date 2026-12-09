@@ -131,11 +131,11 @@ void fragment() {
 	float pit_rim_glow = 1.0 - smoothstep(pit_radius - 0.05, pit_radius + 0.55, dist_center);
 	vec3 pit_glow_col = mix(vec3(0.56, 0.16, 0.96), vec3(1.0, 0.14, 0.36), abyss_breach * 0.75);
 	float pit_pulse = 0.78 + 0.22 * sin(time_sec * (3.2 + abyss_breach * 4.5));
-	emissive_acc += pit_glow_col * pit_rim_glow * (1.15 + abyss_breach * 1.1) * pit_pulse;
+	emissive_acc += pit_glow_col * pit_rim_glow * (1.15 + abyss_breach * 1.1 + compat_boost * 0.65) * pit_pulse;
 
 	// Puddle fake skylight neon reflection sheen (compensates for no SSR on WebGL2!)
 	vec3 neon_reflect = mix(vec3(0.0, 0.42, 0.62), vec3(0.68, 0.12, 0.42), smoothstep(-6.0, 6.0, wp.x));
-	emissive_acc += neon_reflect * puddle_mask * (0.10 + compat_boost * 0.14 + ripple * 0.18);
+	emissive_acc += neon_reflect * puddle_mask * (0.10 + compat_boost * 0.26 + ripple * 0.22);
 
 	// =========================================================================
 	// 6. SAN-REACTIVE FLOOR MORPH HOOKS (High-SAN Cyber Grid <-> Low-SAN Abyss)
@@ -177,11 +177,11 @@ void fragment() {
 	float border_ao = smoothstep(0.0, 0.85, min(edge_dist.x, edge_dist.y));
 	base_albedo *= mix(0.68, 1.0, border_ao);
 
-	ALBEDO = base_albedo * (1.0 + compat_boost * 0.18);
+	ALBEDO = base_albedo * (1.0 + compat_boost * 0.28);
 	NORMAL_MAP = base_norm;
 	NORMAL_MAP_DEPTH = mix(0.55, 0.12, puddle_mask);
 	ROUGHNESS = clamp(base_rough, 0.06, 0.95);
 	METALLIC = base_metal;
-	SPECULAR = 0.68 + compat_boost * 0.18;
+	SPECULAR = 0.68 + compat_boost * 0.28;
 	EMISSION = emissive_acc;
 }

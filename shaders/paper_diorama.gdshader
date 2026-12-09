@@ -37,6 +37,10 @@ uniform float telegraph_amount : hint_range(0.0, 1.0) = 0.0;
 uniform float dissolve_amount : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 dissolve_color : source_color = vec4(0.0, 0.95, 1.0, 1.0);
 
+// Web gl_compatibility 补偿：SSIL/SSAO 关闭后 ambient 过亮导致精灵发黑，
+// 用自发光补偿缺失的 PBR 环境散射贡献
+uniform float compat_mode : hint_range(0.0, 1.0) = 0.0;
+
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
 	p += dot(p, p + 45.32);
@@ -111,8 +115,9 @@ void fragment() {
 		tele_em = telegraph_color.rgb * (telegraph_amount * 0.42) * mix(vec3(0.18), tex.rgb * 1.4 + vec3(0.16), ink_keep);
 	}
 
+	vec3 compat_em = compat_mode > 0.001 ? tex.rgb * base_tint * albedo_gain * 0.22 * compat_mode * ink_keep : vec3(0.0);
 	ALBEDO = base_col;
-	EMISSION = tex_em + flash_em + tele_em + dissolve_em;
+	EMISSION = tex_em + flash_em + tele_em + dissolve_em + compat_em;
 	ROUGHNESS = mix(0.95, roughness_val, ink_keep);
 	METALLIC = 0.08 * ink_keep;
 	SPECULAR = specular_val * ink_keep;

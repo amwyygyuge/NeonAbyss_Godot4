@@ -8,6 +8,14 @@ extends StageMechanics
 ## 4. Boss Phase 2 R'lyeh Gaze / Slumbering Eye (420 HP weakpoint, -7 SAN/s when facing Boss, shatter -> -10% HP & 4.5s stagger)
 
 const S: float = Arena3DStage.WORLD_SCALE
+const CANISTER_GLB_PATH: String = "res://assets/models/prop_ballast_canister.glb"
+const EYE_GLB_PATH: String = "res://assets/models/boss_sleeping_eye.glb"
+## 罐体 GLB 高 1.1u，缩到约 1.0u 贴合原碰撞半径 22px。
+const CANISTER_GLB_SCALE: float = 0.9
+## 眼球 GLB 直径 2.4u，缩到约 1.2u 可见。
+const EYE_GLB_SCALE: float = 0.5
+const EYE_HEIGHT: float = 3.2
+
 
 var tide_cooldown: float = 14.8
 var tide_telegraph_timer: float = 0.0
@@ -23,8 +31,8 @@ var eye_timer: float = 0.0
 var eye_reopen_timer: float = 0.0
 var eye_pos2d: Vector2 = Vector2.ZERO
 var _eye_boss_ref: WeakRef = null
-var _eye_mesh: MeshInstance3D = null
-var _eye_ring: MeshInstance3D = null
+var _eye_mesh: Node3D = null
+var _eye_ring: Node3D = null
 var _san_drain_accum: float = 0.0
 var _time: float = 0.0
 ## 井潮间隔由幕表驱动：第三幕收容失效时才缩到 4.2s。
@@ -87,6 +95,28 @@ func on_wave_start(wave_num: int, arena: CombatArena) -> void:
 func spawn_canister(pos: Vector2) -> Dictionary:
 	var root := Node3D.new()
 	root.position = Arena3DStage.to_world(pos, 0.0)
+	var body: Node3D = _instantiate_glb(CANISTER_GLB_PATH, CANISTER_GLB_SCALE)
+	if body != null:
+		root.add_child(body)
+	else:
+		body = _add_canister_fallback(root)
+	add_child(root)
+
+	var entry: Dictionary = {
+		"pos2d": pos,
+		"radius": 22.0,
+		"launched": false,
+		"vel": Vector2.ZERO,
+		"launch_timer": 0.0,
+		"node": root,
+		"body": body,
+	}
+	canisters.append(entry)
+	return entry
+
+
+## GLB 缺失时的几何回退：圆柱罐体 + 青色环；返回罐体节点。
+func _add_canister_fallback(root: Node3D) -> Node3D:
 	var body := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 0.22
@@ -119,19 +149,7 @@ func spawn_canister(pos: Vector2) -> Dictionary:
 	rmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	ring.material_override = rmat
 	root.add_child(ring)
-	add_child(root)
-
-	var entry: Dictionary = {
-		"pos2d": pos,
-		"radius": 22.0,
-		"launched": false,
-		"vel": Vector2.ZERO,
-		"launch_timer": 0.0,
-		"node": root,
-		"body": body,
-	}
-	canisters.append(entry)
-	return entry
+	return body
 
 
 func spawn_egg_sac(pos: Vector2) -> Dictionary:
@@ -213,20 +231,48 @@ func _retire_eye() -> void:
 
 func _build_eye_visual() -> void:
 	_clear_eye_visual()
-	_eye_mesh = MeshInstance3D.new()
+	var eye_world: Vector3 = Arena3DStage.to_world(eye_pos2d, EYE_HEIGHT)
+	_eye_mesh = Node3D.new()
+	_eye_mesh.position = eye_world
+	var inst: Node3D = _instantiate_glb(EYE_GLB_PATH, EYE_GLB_SCALE)
+	if inst != null:
+		_eye_mesh.add_child(inst)
+	else:
+		_add_eye_fallback(_eye_mesh)
+	add_child(_eye_mesh)
+
+	_eye_ring = Node3D.new()
+	var ring_mi := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.62
+	tm.outer_radius = 0.72
+	ring_mi.mesh = tm
+	var rmat := StandardMaterial3D.new()
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rmat.albedo_color = Color(0.55, 0.08, 0.65, 0.7)
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	ring_mi.material_override = rmat
+	_eye_ring.add_child(ring_mi)
+	_eye_ring.position = eye_world
+	add_child(_eye_ring)
+
+
+## GLB 缺失时的几何回退：球体眼球 + 瞳孔。
+func _add_eye_fallback(parent: Node3D) -> void:
+	var orb := MeshInstance3D.new()
 	var sp := SphereMesh.new()
 	sp.radius = 0.46
 	sp.height = 0.92
-	_eye_mesh.mesh = sp
+	orb.mesh = sp
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.albedo_color = Color(0.3, 0.7, 0.12, 1.0)
 	mat.emission_enabled = true
 	mat.emission = Color(0.55, 1.0, 0.18, 1.0)
 	mat.emission_energy_multiplier = 0.3
-	_eye_mesh.material_override = mat
-	_eye_mesh.position = Arena3DStage.to_world(eye_pos2d, 3.2)
-	add_child(_eye_mesh)
+	orb.material_override = mat
+	parent.add_child(orb)
 	var pupil := MeshInstance3D.new()
 	var pupil_shape := SphereMesh.new()
 	pupil_shape.radius = 0.19
@@ -237,21 +283,20 @@ func _build_eye_visual() -> void:
 	pupil_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	pupil_mat.albedo_color = Color(0.02, 0.01, 0.04)
 	pupil.material_override = pupil_mat
-	_eye_mesh.add_child(pupil)
+	parent.add_child(pupil)
 
-	_eye_ring = MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	tm.inner_radius = 0.62
-	tm.outer_radius = 0.72
-	_eye_ring.mesh = tm
-	var rmat := StandardMaterial3D.new()
-	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	rmat.albedo_color = Color(0.55, 0.08, 0.65, 0.7)
-	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	rmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_eye_ring.material_override = rmat
-	_eye_ring.position = Arena3DStage.to_world(eye_pos2d, 3.2)
-	add_child(_eye_ring)
+
+## 资产缺失时返回 null，调用方走几何回退。
+func _instantiate_glb(path: String, model_scale: float) -> Node3D:
+	if not ResourceLoader.exists(path):
+		return null
+	var scene := load(path) as PackedScene
+	if scene == null:
+		return null
+	var inst := scene.instantiate() as Node3D
+	if inst != null:
+		inst.scale = Vector3.ONE * model_scale
+	return inst
 
 
 func _clear_eye_visual() -> void:
@@ -411,7 +456,7 @@ func step(delta: float, arena: CombatArena) -> void:
 			eye_reopen_timer -= delta
 			eye_pos2d = boss.pos2d + Vector2(0.0, -44.0)
 			if is_instance_valid(_eye_mesh):
-				_eye_mesh.position = Arena3DStage.to_world(eye_pos2d, 3.2 + sin(_time * 4.5) * 0.12)
+				_eye_mesh.position = Arena3DStage.to_world(eye_pos2d, EYE_HEIGHT + sin(_time * 4.5) * 0.12)
 				_eye_mesh.rotation.y = 0.0
 			if is_instance_valid(_eye_ring):
 				_eye_ring.position = _eye_mesh.position
