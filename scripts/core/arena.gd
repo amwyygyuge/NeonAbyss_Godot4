@@ -771,10 +771,10 @@ func _step_director(delta: float) -> void:
 
 	if director.state == RunDirector.StageState.BOSS_FIGHT:
 		# Periodic light adds during Boss fight (gives players ammo/execution fountains!)
-		if not st.boss_adds.is_empty() and _count_non_phantom_enemies() < 4:
+		if not st.boss_adds.is_empty() and _count_non_phantom_enemies() < 5:
 			_boss_add_timer -= delta
 			if _boss_add_timer <= 0.0:
-				_boss_add_timer = 11.5
+				_boss_add_timer = 9.5
 				var add_id: String = st.boss_adds[randi() % st.boss_adds.size()]
 				_spawn_enemy(add_id, _pick_spawn_position(), director.get_wave_difficulty() * 0.85)
 		return
@@ -844,7 +844,7 @@ func _on_wave_cleared() -> void:
 	add_zoom_punch(0.035)
 	AudioSfx.play_ui("level_up", 0.04, 1.0)
 	var pre_boss: bool = (director.wave_number == director.total_waves - 1)
-	var msg: String = "⚠ 终战前整备 · 选择【补给舱】或【血肉献祭】迎战首领 ⚠" if pre_boss else ("第 %d 波清除 // 场地中央已升起双路线强化终端 [F]" % director.wave_number)
+	var msg: String = "※ 终战前整备 · 选择【补给舱】或【血肉献祭】迎战首领 ※" if pre_boss else ("第 %d 波清除 // 场地中央已升起双路线强化终端 [F]" % director.wave_number)
 	banner_requested.emit(msg, GameData.COLOR_ABYSS_CRIMSON if pre_boss else GameData.COLOR_GOLD)
 	_spawn_inter_wave_terminals()
 
@@ -869,7 +869,7 @@ func _trigger_boss() -> void:
 	_boss_ref.boss_act_changed.connect(_on_boss_act_changed)
 	if protocols.boss_starts_enraged():
 		_boss_ref.force_boss_phase_two()
-	banner_requested.emit("⚠ 封锁告破：%s 降临 ⚠" % _boss_ref.display_name, GameData.COLOR_ABYSS_CRIMSON)
+	banner_requested.emit("※ 封锁告破：%s 降临 ※" % _boss_ref.display_name, GameData.COLOR_ABYSS_CRIMSON)
 	vfx.spawn_explosion(pos, 120.0, GameData.COLOR_ABYSS_PURPLE, true, 10)
 	boss_spawned.emit(_boss_ref.display_name, _boss_ref.hp, _boss_ref.max_hp)
 
@@ -926,7 +926,7 @@ func _spawn_enemy(eid: String, pos: Vector2, diff_scale: float) -> EnemyActor:
 ## 古神协议的数值修正统一在出生点施加一次，敌人自身只读自己的字段。
 func _apply_run_modifiers(e: EnemyActor) -> void:
 	e.protocols = protocols
-	e.attack_rate_mult = protocols.enemy_attack_rate_mult()
+	e.attack_rate_mult = protocols.enemy_attack_rate_mult() * GameData.BASE_ENEMY_CADENCE
 	e.speed *= protocols.enemy_speed_mult()
 
 
@@ -1107,7 +1107,7 @@ func _spawn_sanity_phantom() -> void:
 	_entity_root.add_child(ph)
 	_enemies.append(ph)
 	vfx.spawn_ring(sp, 6.0, 68.0, GameData.COLOR_ABYSS_PURPLE, 0.28, 3.0)
-	vfx.spawn_text(sp + Vector2(0, -34), "👁 理智幻影! [L]弹反反噬", GameData.COLOR_ABYSS_PURPLE, true)
+	vfx.spawn_text(sp + Vector2(0, -34), "◎ 理智幻影! [L]弹反反噬", GameData.COLOR_ABYSS_PURPLE, true)
 
 
 func spawn_abyss_frenzy_tentacles(origin: Vector2, dir: Vector2, base_dmg: float) -> void:
@@ -1143,7 +1143,7 @@ func on_player_overdrive_start(pos: Vector2, is_hyperclock: bool = false) -> voi
 	if is_hyperclock:
 		vfx.spawn_explosion(pos, 175.0, GameData.COLOR_CYBER_CYAN, false, 8)
 		vfx.spawn_ring(pos, 12.0, 240.0, GameData.COLOR_CYBER_CYAN, 0.36, 5.0)
-		banner_requested.emit("🔵 战术超频 // 全场减速 · 节弹必暴穿透", GameData.COLOR_CYBER_CYAN)
+		banner_requested.emit("◆ 战术超频 // 全场减速 · 节弹必暴穿透", GameData.COLOR_CYBER_CYAN)
 		for e in _enemies:
 			if is_instance_valid(e) and e.pos2d.distance_to(pos) <= 230.0:
 				var push_d: Vector2 = (e.pos2d - pos).normalized()
@@ -1152,7 +1152,7 @@ func on_player_overdrive_start(pos: Vector2, is_hyperclock: bool = false) -> voi
 	else:
 		vfx.spawn_explosion(pos, 175.0, GameData.COLOR_ABYSS_PURPLE, false, 8)
 		vfx.spawn_ring(pos, 12.0, 210.0, GameData.COLOR_CYBER_MAGENTA, 0.36, 5.0)
-		banner_requested.emit("🟣 深渊降临 // 每刀剑气触手 · 嗜血狂暴", GameData.COLOR_ABYSS_PURPLE)
+		banner_requested.emit("◇ 深渊降临 // 每刀剑气触手 · 嗜血狂暴", GameData.COLOR_ABYSS_PURPLE)
 		for e in _enemies:
 			if is_instance_valid(e) and e.pos2d.distance_to(pos) <= 210.0:
 				var push_d: Vector2 = (e.pos2d - pos).normalized()
@@ -1288,7 +1288,7 @@ func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> 
 			player.heal(5.0)
 			vfx.spawn_explosion(ph_pos, 120.0, GameData.COLOR_ABYSS_PURPLE, true, 10)
 			vfx.spawn_ring(ph_pos, 10.0, 130.0, GameData.COLOR_GOLD, 0.30, 4.2)
-			vfx.spawn_text(ph_pos + Vector2(0, -40), "⚡ 幻影反噬！+24% 超载 +5 生命", GameData.COLOR_GOLD, true)
+			vfx.spawn_text(ph_pos + Vector2(0, -40), "◆ 幻影反噬！+24% 超载 +5 生命", GameData.COLOR_GOLD, true)
 			add_style_points("phantom_parry", 36.0)
 			_enemies.erase(e)
 			e.queue_free()
@@ -1298,7 +1298,7 @@ func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> 
 			if player.is_cyber_sync():
 				# Cyber Sync Signature: Neural Lock-On Beam marks counter-target for next sidearm crit!
 				vfx.spawn_beam(p_pos, e.pos2d, GameData.COLOR_CYBER_CYAN, 14.0, 0.24)
-				vfx.spawn_text(p_pos + Vector2(0, -56), "🎯 神经标记就绪 [I]必暴穿透!", GameData.COLOR_CYBER_CYAN, false)
+				vfx.spawn_text(p_pos + Vector2(0, -56), "◎ 神经标记就绪 [I]必暴穿透!", GameData.COLOR_CYBER_CYAN, false)
 
 			# High-Payoff Sekiro Posture Rule: Zero lethal parry-spam damage, HUGE posture break!
 			# Regular mob -> instant 100% Stagger ([U] Execute ready!) | Elite -> 55% Stagger | Boss -> +115 Stagger!
@@ -1377,7 +1377,7 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 		if e.is_boss:
 			e.stagger = 0.0
 			e.staggered_timer = 0.0
-			var boss_exec_dmg: float = e.max_hp * 0.11 * (1.0 + player.staggered_dmg_bonus)
+			var boss_exec_dmg: float = e.max_hp * 0.08 * (1.0 + player.staggered_dmg_bonus)
 			_apply_damage_to_enemy(e, boss_exec_dmg, slash_dir, true, GameData.COLOR_GOLD, 0.0)
 		else:
 			_on_enemy_killed(e, slash_dir, true)
@@ -1856,7 +1856,7 @@ func fire_rail_laser(
 	is_crit: bool,
 	stagger_dmg: float = 65.0,
 	launches_bomber: bool = false,
-	staggered_boss_mult: float = 1.40
+	staggered_boss_mult: float = 1.15
 ) -> void:
 	var norm_dir: Vector2 = dir.normalized()
 	var end_pos: Vector2 = from_pos + norm_dir * length
@@ -1942,7 +1942,7 @@ func fire_graze_retaliation(from_pos: Vector2, lv: int) -> void:
 
 func on_player_neural_restart(origin: Vector2) -> void:
 	vfx.spawn_ring(origin, 8.0, 220.0, GameData.COLOR_CYBER_CYAN, 0.4, 5.0)
-	vfx.spawn_text(origin + Vector2(0, -52), "⚡ 神经重启!", GameData.COLOR_GOLD, true)
+	vfx.spawn_text(origin + Vector2(0, -52), "◆ 神经重启!", GameData.COLOR_GOLD, true)
 	for enemy in _enemies:
 		if is_instance_valid(enemy) and enemy.pos2d.distance_to(origin) <= 220.0:
 			enemy.take_damage(0.0, (enemy.pos2d - origin).normalized(), 560.0, 30.0, 0.5, true)

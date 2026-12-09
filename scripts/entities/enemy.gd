@@ -466,7 +466,7 @@ func add_stagger(amount: float) -> bool:
 	stagger = minf(stagger + amount, max_stagger)
 	_refresh_bars()
 	if stagger >= max_stagger:
-		force_stagger(3.5 if not is_boss else 3.2)
+		force_stagger(3.5 if not is_boss else 2.8)
 		return true
 	return false
 
@@ -532,7 +532,9 @@ func take_damage(
 		var incoming_from_front: bool = facing_dir.normalized().dot(-kb_dir.normalized()) >= 0.50
 		if incoming_from_front:
 			armor_mult = clampf(1.0 - front_armor_ratio, 0.1, 1.0)
-	var final_dmg: float = amount * armor_mult * (1.28 if staggered_timer > 0.0 else 1.0)
+	# 首领失衡窗口只吃 1.10 倍：一次弹反 + 轨道炮无法直接打空血条；杂兵保留完整 1.28 处决窗口。
+	var stagger_hit_mult: float = ((1.10 if is_boss else 1.28) if staggered_timer > 0.0 else 1.0)
+	var final_dmg: float = amount * armor_mult * stagger_hit_mult
 	hp -= final_dmg
 	_hp_trail_delay = 0.14
 	last_hit_interrupted = false

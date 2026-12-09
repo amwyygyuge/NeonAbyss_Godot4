@@ -104,7 +104,7 @@ func _check_in_run() -> void:
 	check(elite_count == 1, "elite surge adds exactly one elite on wave 1")
 
 	var probe: EnemyActor = arena._spawn_enemy("cyber_husk", Vector2(260, 0), 1.0)
-	check(is_equal_approx(probe.attack_rate_mult, 1.18), "spawned enemies tick cooldowns 18% faster")
+	check(is_equal_approx(probe.attack_rate_mult, 1.18 * GameData.BASE_ENEMY_CADENCE), "spawned enemies tick cooldowns 18% faster on the global baseline")
 	check(is_equal_approx(probe.speed, float(GameData.ENEMIES["cyber_husk"]["speed"]) * 1.18), "spawned enemies move 18% faster")
 	check(probe.protocols.is_active("proto_glass_hero"), "enemies share the run's pact snapshot")
 
