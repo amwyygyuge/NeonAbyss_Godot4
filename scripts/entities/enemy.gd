@@ -439,7 +439,7 @@ func is_executable() -> bool:
 	if is_boss:
 		return false
 	if ai_type == "elite_reaper":
-		return hp <= max_hp * 0.28
+		return hp <= max_hp * 0.35
 	return hp <= max_hp * 0.36
 
 

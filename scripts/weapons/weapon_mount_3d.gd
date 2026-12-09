@@ -329,14 +329,14 @@ func trigger_katana_combo(
 		launches_bomber = true
 		can_cut_bullets = true
 	elif is_finisher:
-		dmg_mult_step = 1.55
+		dmg_mult_step = 1.70
 		stagger_mult = 1.95
 		radius_mult = 1.16
 		arc_bonus = 34.0
 		launches_bomber = true
 		can_cut_bullets = true
 	elif combo_step >= 2:
-		dmg_mult_step = 1.14
+		dmg_mult_step = 1.20
 		stagger_mult = 1.15
 		radius_mult = 1.04
 		arc_bonus = 10.0

@@ -94,7 +94,7 @@ func _run() -> void:
 		if sid == "rail_cannon":
 			check(e.hp < e.max_hp, "rail original beam hits")
 		else:
-			check(arena._projectiles.size() == (2 if sid == "pulse_rifle" else 6), sid + " original projectile count")
+			check(arena._projectiles.size() == int(GameData.PRIMARY_WEAPONS[sid]["base_projectiles"]), sid + " original projectile count")
 	clean()
 	e = target(Vector2(60, 0))
 	check(player.active_melee_id == "cyber_katana" and player.get_melee_combo_max() == 3, "fixed original katana three-hit combo")
