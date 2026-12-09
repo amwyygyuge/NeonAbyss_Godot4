@@ -217,7 +217,7 @@ func _build_dev_panel() -> void:
 	_dev_panel.add_child(vb)
 
 	var hdr := Label.new()
-	hdr.text = "⚙ 零九区调试工具 [F1 开关]"
+	hdr.text = "≡ 零九区调试工具 [F1 开关]"
 	_style_display_lbl(hdr, 15, GameData.COLOR_GOLD)
 	vb.add_child(hdr)
 

@@ -143,7 +143,7 @@ func _refresh() -> void:
 	var credits_lbl := _label("¢ 深渊币  %d" % shop_mgr.abyss_credits, 22, GameData.COLOR_CYBER_CYAN, false)
 	header.add_child(credits_lbl)
 
-	var refresh_btn := host._make_button("↻ 刷新 [R] (¢%d)" % shop_mgr.refresh_cost, GameData.COLOR_GOLD, Vector2(186, 40), 13)
+	var refresh_btn := host._make_button("→ 刷新 [R] (¢%d)" % shop_mgr.refresh_cost, GameData.COLOR_GOLD, Vector2(186, 40), 13)
 	refresh_btn.disabled = shop_mgr.abyss_credits < shop_mgr.refresh_cost
 	refresh_btn.focus_mode = Control.FOCUS_ALL
 	refresh_btn.pressed.connect(func() -> void: refresh_requested.emit())

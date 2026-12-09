@@ -529,7 +529,7 @@ func _on_shop_buy_offer(index: int) -> void:
 	if bool(res.get("ok", false)):
 		var offer: Dictionary = res["offer"]
 		AudioSfx.play_ui("level_up", 0.04)
-		hud.shop_modal.set_feedback("✓ 已购入 %s · 本局立即生效！" % str(offer.get("name", "")), true)
+		hud.shop_modal.set_feedback("√ 已购入 %s · 本局立即生效！" % str(offer.get("name", "")), true)
 	else:
 		AudioSfx.play_ui("ui_hover", 0.03)
 		hud.shop_modal.set_feedback("× 无法购买：深渊币不足或已售罄", false)
@@ -540,7 +540,7 @@ func _on_shop_refresh() -> void:
 		return
 	if arena.shop_mgr.refresh_stock(arena.player):
 		AudioSfx.play_ui("ui_click", 0.04)
-		hud.shop_modal.set_feedback("↻ 货架已刷新！本波下次刷新费用 ¢%d" % arena.shop_mgr.refresh_cost, false)
+		hud.shop_modal.set_feedback("→ 货架已刷新！本波下次刷新费用 ¢%d" % arena.shop_mgr.refresh_cost, false)
 	else:
 		hud.shop_modal.set_feedback("× 深渊币不足，无法刷新货架", false)
 
@@ -550,7 +550,7 @@ func _on_shop_san_preset(value: float) -> void:
 		return
 	if arena.player.apply_san_calibration(value):
 		AudioSfx.play_ui("ui_click", 0.04)
-		hud.shop_modal.set_feedback("✓ 理智已实时校准至 %d" % int(value), true)
+		hud.shop_modal.set_feedback("√ 理智已实时校准至 %d" % int(value), true)
 		hud.shop_modal._schedule_refresh()
 
 

@@ -1049,10 +1049,10 @@ func modify_san(delta_san: float) -> void:
 		_last_san_tier = new_route
 		if new_route == SanRoute.CYBER_SYNC:
 			AudioSfx.play("level_up", 0.05, -2.5)
-			san_route_changed.emit("🔵 精密义体协议同步 // 赛博同调（弹反窗+ · 神经标记必暴）", GameData.COLOR_CYBER_CYAN, true)
+			san_route_changed.emit("◆ 精密义体协议同步 // 赛博同调（弹反窗+ · 神经标记必暴）", GameData.COLOR_CYBER_CYAN, true)
 		elif new_route == SanRoute.ABYSS_FRENZY:
 			AudioSfx.play("overdrive", 0.04, -1.0)
-			san_route_changed.emit("🟣 深渊狂化觉醒 // 狂化姿态（触手追击 · 嗜血 · 幻影反噬）", GameData.COLOR_ABYSS_PURPLE, false)
+			san_route_changed.emit("◇ 深渊狂化觉醒 // 狂化姿态（触手追击 · 嗜血 · 幻影反噬）", GameData.COLOR_ABYSS_PURPLE, false)
 	san_changed.emit(san, max_san, get_san_state_label())
 
 
@@ -1645,7 +1645,7 @@ func step_player(delta: float, arena: Node) -> void:
 		_overdrive_ready_announced = true
 		if arena.get("vfx") != null:
 			var ult_col: Color = GameData.COLOR_CYBER_CYAN if san >= 75.0 else GameData.COLOR_ABYSS_PURPLE
-			var ult_txt: String = "⚡ 战术超频就绪 [O]!" if san >= 75.0 else "⚡ 深渊降临就绪 [O]!"
+			var ult_txt: String = "◆ 战术超频就绪 [O]!" if san >= 75.0 else "◆ 深渊降临就绪 [O]!"
 			arena.get("vfx").spawn_ring(pos2d, 10.0, 96.0, ult_col, 0.30, 3.8)
 			arena.get("vfx").spawn_text(pos2d + Vector2(0, -44), ult_txt, ult_col, true)
 	elif overdrive_meter < 95.0:
@@ -1925,9 +1925,9 @@ func apply_san_calibration(target_san: float) -> bool:
 	_last_san_tier = new_route
 	san_changed.emit(san, max_san, get_san_state_label())
 	if new_route == SanRoute.CYBER_SYNC:
-		san_route_changed.emit("🔵 精密义体协议校准 // 赛博同调（理智 80）", GameData.COLOR_CYBER_CYAN, true)
+		san_route_changed.emit("◆ 精密义体协议校准 // 赛博同调（理智 80）", GameData.COLOR_CYBER_CYAN, true)
 	elif new_route == SanRoute.ABYSS_FRENZY:
-		san_route_changed.emit("🟣 深渊狂化校准 // 狂化姿态（理智 25）", GameData.COLOR_ABYSS_PURPLE, false)
+		san_route_changed.emit("◇ 深渊狂化校准 // 狂化姿态（理智 25）", GameData.COLOR_ABYSS_PURPLE, false)
 	return true
 
 
@@ -1942,7 +1942,7 @@ func on_melee_hit(arena: Node) -> void:
 		if weapon_mount != null:
 			weapon_mount.sidearm_cooldown = 0.0
 		if arena.get("vfx") != null:
-			arena.get("vfx").spawn_text(pos2d + Vector2(0, -40), "⚡ 瞬切装填!", GameData.COLOR_GOLD, true)
+			arena.get("vfx").spawn_text(pos2d + Vector2(0, -40), "◆ 瞬切装填!", GameData.COLOR_GOLD, true)
 
 func try_phase_dash(direction: Vector2, arena: Node) -> bool:
 	var second_dash: bool = has_run_action("act_double_dash") and _second_dash_available and _second_dash_window > 0.0

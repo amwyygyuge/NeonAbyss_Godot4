@@ -30,6 +30,9 @@ static func display_font() -> Font:
 	if _display_cache != null:
 		return _display_cache
 	var bundled: Font = _load_font_file(DISPLAY_PATH)
+	if bundled is FontFile:
+		# Smiley Sans 只带正文常用字；◆ ◎ ※ ■ 等符号缺字，Web 无系统字体回退会渲染成豆腐块。
+		(bundled as FontFile).fallbacks = [ui_font(Weight.REGULAR)]
 	_display_cache = bundled if bundled != null else ui_font(Weight.BOLD)
 	return _display_cache
 

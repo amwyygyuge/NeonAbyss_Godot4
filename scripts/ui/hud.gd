@@ -682,7 +682,7 @@ func _build_ui() -> void:
 	dock_wrap.add_child(_exec_prompt_panel)
 
 	_exec_prompt_label = Label.new()
-	_exec_prompt_label.text = "⚡ 按 [U] 瞬闪斩杀! (回血 + 满弹药 + 连锁冲击波)"
+	_exec_prompt_label.text = "◆ 按 [U] 瞬闪斩杀! (回血 + 满弹药 + 连锁冲击波)"
 	_style_label(_exec_prompt_label, 14, GameData.COLOR_GOLD, 3)
 	_exec_prompt_panel.add_child(_exec_prompt_label)
 
@@ -768,7 +768,7 @@ func _build_ui() -> void:
 	ammo_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row_meters.add_child(ammo_col)
 	_ammo_label = Label.new()
-	_ammo_label.text = "弹药 [I] 100  ⚡0/3"
+	_ammo_label.text = "弹药 [I] 100  ◆0/3"
 	_style_label(_ammo_label, 10, Color(1.0, 0.76, 0.26), 2)
 	ammo_col.add_child(_ammo_label)
 	var ammo_pack := _make_gradient_bar(Color(0.75, 0.32, 0.08), Color(1.0, 0.78, 0.22), 7.0, 158.0)
@@ -911,7 +911,7 @@ func _build_title_screen() -> void:
 	start_btn.pressed.connect(func() -> void: start_game_pressed.emit())
 	title_btn_row.add_child(start_btn)
 
-	var audio_btn := _make_button("⚙  音频设置", Color(0.56, 0.84, 1.0), Vector2(168, 64), 15)
+	var audio_btn := _make_button("≡  音频设置", Color(0.56, 0.84, 1.0), Vector2(168, 64), 15)
 	audio_btn.pressed.connect(func() -> void:
 		AudioSfx.play_ui("ui_click", 0.04)
 		if _audio_modal != null:
@@ -964,13 +964,13 @@ func _build_upgrade_screen() -> void:
 	hdr_vb.add_child(hdr)
 
 	var hint := Label.new()
-	hint.text = "🔵 理智 ≥ 75【精密义体】(宽弹反 · 神经标记必暴 · 战术超频)   |   🟣 理智 ≤ 30【深渊狂化】(触手追击 · 嗜血 · 幻影反噬)"
+	hint.text = "◆ 理智 ≥ 75【精密义体】(宽弹反 · 神经标记必暴 · 战术超频)   |   ◇ 理智 ≤ 30【深渊狂化】(触手追击 · 嗜血 · 幻影反噬)"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_label(hint, 13, Color(0.76, 0.88, 0.98), 2)
 	hdr_vb.add_child(hint)
 
 	_upgrade_lock_lbl = Label.new()
-	_upgrade_lock_lbl.text = "🔒 防误触锁定中... 即将解锁选择"
+	_upgrade_lock_lbl.text = "■ 防误触锁定中... 即将解锁选择"
 	_upgrade_lock_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_label(_upgrade_lock_lbl, 12, GameData.COLOR_GOLD, 2)
 	hdr_vb.add_child(_upgrade_lock_lbl)
@@ -1020,7 +1020,7 @@ func _build_title_audio_modal() -> void:
 
 	vb.add_child(_build_audio_mixer_box())
 
-	var close_btn := _make_button("✓  确认并关闭", GameData.COLOR_CYBER_CYAN, Vector2(220, 44), 15)
+	var close_btn := _make_button("√  确认并关闭", GameData.COLOR_CYBER_CYAN, Vector2(220, 44), 15)
 	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	close_btn.pressed.connect(func() -> void:
 		AudioSfx.play_ui("ui_click", 0.04)
@@ -1189,12 +1189,12 @@ func _build_pause_screen() -> void:
 	btn_resume.pressed.connect(func() -> void: resume_pressed.emit())
 	vbox.add_child(btn_resume)
 
-	var btn_boss := _make_button("⚡ 立即召唤关底首领 (试玩)", GameData.COLOR_ABYSS_PURPLE, Vector2(330, 46), 15)
+	var btn_boss := _make_button("◆ 立即召唤关底首领 (试玩)", GameData.COLOR_ABYSS_PURPLE, Vector2(330, 46), 15)
 	btn_boss.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn_boss.pressed.connect(func() -> void: summon_boss_pressed.emit())
 	vbox.add_child(btn_boss)
 
-	var btn_restart := _make_button("↻  重新开始本局", GameData.COLOR_CYBER_MAGENTA, Vector2(330, 46), 15)
+	var btn_restart := _make_button("→  重新开始本局", GameData.COLOR_CYBER_MAGENTA, Vector2(330, 46), 15)
 	btn_restart.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn_restart.pressed.connect(func() -> void: restart_game_pressed.emit())
 	vbox.add_child(btn_restart)
@@ -1230,7 +1230,7 @@ func _build_result_screen() -> void:
 	_style_label(_result_body, 17, Color(0.88, 0.94, 1.0), 2)
 	vbox.add_child(_result_body)
 
-	var btn_again := _make_button("↻  再来一局", GameData.COLOR_CYBER_CYAN, Vector2(320, 58), 18)
+	var btn_again := _make_button("→  再来一局", GameData.COLOR_CYBER_CYAN, Vector2(320, 58), 18)
 	btn_again.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn_again.pressed.connect(func() -> void: restart_game_pressed.emit())
 	vbox.add_child(btn_again)
@@ -1375,7 +1375,7 @@ func set_upgrade_lock_progress(progress: float, focus_idx: int) -> void:
 		_upgrade_lock_bar.color = GameData.COLOR_CYBER_CYAN if not _upgrade_locked else GameData.COLOR_GOLD
 	if _upgrade_lock_lbl != null:
 		if _upgrade_locked:
-			_upgrade_lock_lbl.text = "🔒 防误触锁定中... 即将解锁选择（已屏蔽 J/K/L 误触）"
+			_upgrade_lock_lbl.text = "■ 防误触锁定中... 即将解锁选择（已屏蔽 J/K/L 误触）"
 			_upgrade_lock_lbl.add_theme_color_override("font_color", GameData.COLOR_GOLD)
 		else:
 			_upgrade_lock_lbl.text = "[A / D 或 ← / →] 切换选中   ·   [回车 / 空格] 确认装载   ·   [1-3] 首次聚焦 / 再按确认"
@@ -1399,7 +1399,7 @@ func set_upgrade_focus(focus_idx: int) -> void:
 		if i < _upgrade_pick_btns.size() and is_instance_valid(_upgrade_pick_btns[i]):
 			var btn: Button = _upgrade_pick_btns[i]
 			if _upgrade_locked:
-				btn.text = "🔒 锁定中..." if is_sel else "等待解锁 [%d]" % (i + 1)
+				btn.text = "■ 锁定中..." if is_sel else "等待解锁 [%d]" % (i + 1)
 			else:
 				btn.text = "▶ 确认装载 [回车/空格]" if is_sel else "按 [%d] 聚焦预览" % (i + 1)
 
@@ -1438,7 +1438,7 @@ func update_hp(hp: float, max_hp: float) -> void:
 	_hp_bar.value = hp
 	var r: float = clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
 	var col: Color = Color(0.24, 1.0, 0.62) if r > 0.60 else (Color(1.0, 0.80, 0.22) if r > 0.35 else GameData.COLOR_ABYSS_CRIMSON)
-	_hp_label.text = ("⚠ 生命垂危  %d / %d" if r <= 0.35 else "生命  %d / %d") % [int(ceil(hp)), int(round(max_hp))]
+	_hp_label.text = ("※ 生命垂危  %d / %d" if r <= 0.35 else "生命  %d / %d") % [int(ceil(hp)), int(round(max_hp))]
 	_hp_label.add_theme_color_override("font_color", col)
 	if _hp_fill_grad != null:
 		_hp_fill_grad.set_color(0, col.darkened(0.45))
@@ -1448,7 +1448,7 @@ func update_hp(hp: float, max_hp: float) -> void:
 func update_san(san: float, max_san: float, state_name: String) -> void:
 	_san_bar.max_value = max_san
 	_san_bar.value = san
-	var badge: String = "🔵" if san >= 75.0 else ("🟣" if san <= 30.0 else "⚪")
+	var badge: String = "◆" if san >= 75.0 else ("◇" if san <= 30.0 else "○")
 	_san_label.text = "%s 理智 %d · %s" % [badge, int(round(san)), state_name]
 	var col: Color = GameData.COLOR_CYBER_CYAN if san >= 75.0 else (Color(0.68, 0.80, 0.96) if san > 30.0 else GameData.COLOR_ABYSS_CRIMSON)
 	_san_label.add_theme_color_override("font_color", col)
@@ -1472,7 +1472,7 @@ func update_combat_meters(
 		_ammo_bar.max_value = max_ammo
 		_ammo_bar.value = ammo
 	if _ammo_label != null:
-		var wave_tag: String = "⚡剑气满!" if wave_charges >= 3 else ("⚡%d/3" % wave_charges)
+		var wave_tag: String = "◆剑气满!" if wave_charges >= 3 else ("◆%d/3" % wave_charges)
 		_ammo_label.text = "弹药 [I] %d%%  %s" % [int(round(ammo)), wave_tag]
 		_ammo_label.add_theme_color_override("font_color", GameData.COLOR_GOLD if wave_charges >= 3 else Color(1.0, 0.76, 0.26))
 
@@ -1488,10 +1488,10 @@ func update_combat_meters(
 	if _overdrive_label != null:
 		var is_cyber_ult: bool = _san_bar != null and _san_bar.value >= 75.0
 		if overdrive_active:
-			_overdrive_label.text = "🔵 战术超频中!" if is_cyber_ult else "🟣 深渊降临中!"
+			_overdrive_label.text = "◆ 战术超频中!" if is_cyber_ult else "◇ 深渊降临中!"
 			_overdrive_label.add_theme_color_override("font_color", GameData.COLOR_CYBER_CYAN if is_cyber_ult else GameData.COLOR_CYBER_MAGENTA)
 		elif overdrive >= 99.5:
-			_overdrive_label.text = "⚡ [O] 战术超频!" if is_cyber_ult else "⚡ [O] 深渊降临!"
+			_overdrive_label.text = "◆ [O] 战术超频!" if is_cyber_ult else "◆ [O] 深渊降临!"
 			_overdrive_label.add_theme_color_override("font_color", GameData.COLOR_CYBER_CYAN if is_cyber_ult else GameData.COLOR_GOLD)
 		else:
 			_overdrive_label.text = "超载 [O] %d%%" % int(round(overdrive))

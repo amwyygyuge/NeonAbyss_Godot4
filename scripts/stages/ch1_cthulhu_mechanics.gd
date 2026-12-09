@@ -224,7 +224,7 @@ func _open_slumbering_eye(boss: EnemyActor, arena: CombatArena) -> void:
 	eye_pos2d = boss.pos2d + Vector2(0.0, -44.0)
 	_build_eye_visual()
 	if arena != null:
-		arena.banner_requested.emit("👁 拉莱耶凝视开启：背身规避精神侵蚀 · 击破「沉眠之眼」重创首领！", GameData.COLOR_ABYSS_GREEN)
+		arena.banner_requested.emit("◎ 拉莱耶凝视开启：背身规避精神侵蚀 · 击破「沉眠之眼」重创首领！", GameData.COLOR_ABYSS_GREEN)
 		if arena.vfx != null:
 			arena.vfx.spawn_ring(eye_pos2d, 14.0, 140.0, GameData.COLOR_ABYSS_GREEN, 0.38, 4.5)
 
@@ -360,7 +360,7 @@ func step(delta: float, arena: CombatArena) -> void:
 				tide_telegraph_timer = 1.2
 				if arena.vfx != null:
 					arena.vfx.spawn_ring(Vector2.ZERO, 20.0, 140.0, GameData.COLOR_ABYSS_PURPLE, 1.15, 5.0)
-					arena.vfx.spawn_text(Vector2(0.0, -40.0), "🌊 深海梦境潮汐涌动！([K] 穿环 / 掩体规避)", Color(0.36, 1.0, 0.72), true)
+					arena.vfx.spawn_text(Vector2(0.0, -40.0), "≈ 深海梦境潮汐涌动！([K] 穿环 / 掩体规避)", Color(0.36, 1.0, 0.72), true)
 
 	for i in range(tide_rings.size() - 1, -1, -1):
 		var r: Dictionary = tide_rings[i]
@@ -465,7 +465,7 @@ func step(delta: float, arena: CombatArena) -> void:
 						_san_drain_accum = 0.0
 						arena.add_shake(1.8)
 						if arena.vfx != null:
-							arena.vfx.spawn_text(arena.player.pos2d + Vector2(0, -42), "👁 凝视侵蚀 -理智", GameData.COLOR_ABYSS_GREEN, false)
+							arena.vfx.spawn_text(arena.player.pos2d + Vector2(0, -42), "◎ 凝视侵蚀 -理智", GameData.COLOR_ABYSS_GREEN, false)
 			if eye_timer <= 0.0:
 				eye_active = false
 				_clear_eye_visual()
@@ -498,7 +498,7 @@ func kick_canister(index: int, dir: Vector2, arena: CombatArena) -> bool:
 	AudioSfx.play("shotgun", 0.08, -1.0)
 	if arena.vfx != null:
 		arena.vfx.spawn_ring(c.pos2d, 8.0, 56.0, GameData.COLOR_GOLD, 0.18, 3.0)
-		arena.vfx.spawn_text(c.pos2d + Vector2(0, -30), "💥 压载罐轰飞！", GameData.COLOR_GOLD, true)
+		arena.vfx.spawn_text(c.pos2d + Vector2(0, -30), "※ 压载罐轰飞！", GameData.COLOR_GOLD, true)
 	return true
 
 
@@ -551,7 +551,7 @@ func damage_slumbering_eye(dmg: float, arena: CombatArena) -> bool:
 	eye_hp -= dmg
 	if arena.vfx != null:
 		arena.vfx.spawn_impact_star(eye_pos2d, GameData.COLOR_GOLD, 1.1, 0.08, 1.55)
-		arena.vfx.spawn_text(eye_pos2d, "👁 -%d" % int(round(dmg)), GameData.COLOR_GOLD, false)
+		arena.vfx.spawn_text(eye_pos2d, "◎ -%d" % int(round(dmg)), GameData.COLOR_GOLD, false)
 	if eye_hp <= 0.0:
 		eye_active = false
 		_clear_eye_visual()

@@ -366,7 +366,7 @@ func trigger_katana_combo(
 
 	if parry_riposte and arena.get("vfx") != null:
 		arena.get("vfx").spawn_ring(player.pos2d, 8.0, 66.0, GameData.COLOR_GOLD, 0.20, 3.2)
-		arena.get("vfx").spawn_text(player.pos2d + Vector2(0, -36), "⚡ 金光反击斩!", GameData.COLOR_GOLD, true)
+		arena.get("vfx").spawn_text(player.pos2d + Vector2(0, -36), "◆ 金光反击斩!", GameData.COLOR_GOLD, true)
 
 	player._melee_swing_counter += 1
 	player.on_weapon_action("melee_heavy" if (parry_riposte or is_finisher) else "melee_slash", swing_sign, _aim_dir, hit_col)
@@ -484,10 +484,10 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 
 	if parry_riposte and arena.get("vfx") != null:
 		arena.get("vfx").spawn_ring(muzzle_pos, 6.0, 62.0, GameData.COLOR_GOLD, 0.20, 3.2)
-		arena.get("vfx").spawn_text(player.pos2d + Vector2(0, -36), "⚡ 金光反击处决枪!", GameData.COLOR_GOLD, true)
+		arena.get("vfx").spawn_text(player.pos2d + Vector2(0, -36), "◆ 金光反击处决枪!", GameData.COLOR_GOLD, true)
 	elif neural_marked and arena.get("vfx") != null:
 		arena.get("vfx").spawn_ring(muzzle_pos, 6.0, 56.0, GameData.COLOR_CYBER_CYAN, 0.18, 3.0)
-		arena.get("vfx").spawn_text(player.pos2d + Vector2(0, -34), "🎯 神经标记必暴!", GameData.COLOR_CYBER_CYAN, true)
+		arena.get("vfx").spawn_text(player.pos2d + Vector2(0, -34), "◎ 神经标记必暴!", GameData.COLOR_CYBER_CYAN, true)
 
 	if cat == "charge_rail":
 		var range_len: float = float(scfg.get("range", 800.0))
