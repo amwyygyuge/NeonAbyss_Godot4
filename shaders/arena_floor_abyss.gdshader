@@ -54,13 +54,18 @@ float value_noise(vec2 p) {
 	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
+// WebGL2 只跑三层噪声：地面覆盖大半屏，省一层就是省 25% 的哈希运算。
 float fbm(vec2 p) {
-	float v = 0.0;
-	float amp = 0.5;
-	for (int i = 0; i < 4; i++) {
-		v += amp * value_noise(p);
+	float v = 0.5 * value_noise(p);
+	p *= 2.07;
+	v += 0.25 * value_noise(p);
+	p *= 2.07;
+	v += 0.125 * value_noise(p);
+	if (compat_boost < 0.5) {
 		p *= 2.07;
-		amp *= 0.5;
+		v += 0.0625 * value_noise(p);
+	} else {
+		v *= 0.9375 / 0.875; // 补回少一层噪声损失的动态范围，保持水洼阈值不变
 	}
 	return v;
 }

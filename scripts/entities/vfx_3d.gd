@@ -199,7 +199,7 @@ func clear_all() -> void:
 		_spark_mm.multimesh.visible_instance_count = 0
 	if _line_mesh != null:
 		_line_mesh.clear_surfaces()
-	if _text_canvas != null:
+	if _text_canvas != null and not _texts.is_empty():
 		_text_canvas.queue_redraw()
 
 

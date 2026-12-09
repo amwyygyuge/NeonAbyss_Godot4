@@ -26,6 +26,7 @@ signal coach_hint_requested(text: String)
 signal san_route_flashed(is_cyber: bool)
 
 var stage: Arena3DStage = null
+var _stage_preview_ready: bool = false
 var vfx: Vfx3DLayer = null
 var player: PlayerActor = null
 var director: RunDirector = RunDirector.new()
@@ -108,6 +109,8 @@ func preview_stage(stage_id: String) -> void:
 	var stage_data: RoomData = RoomLibrary.get_stage(stage_id)
 	stage.load_room(stage_data)
 	stage.reset_camera(Vector2.ZERO)
+	# 标题页已经建过同一个房间：首局直接复用，省掉一次整场 GLB/灯光/材质重建。
+	_stage_preview_ready = true
 
 
 func start_new_run(stage_id: String = "") -> void:
@@ -160,7 +163,10 @@ func start_new_run(stage_id: String = "") -> void:
 	interact_prompt_changed.emit(false, "", "", GameData.COLOR_CYBER_CYAN)
 
 	var st_data: RoomData = director.start_stage(selected_stage_id)
-	stage.load_room(st_data)
+	var reuse_preview_stage: bool = _stage_preview_ready and stage.current_stage_id == st_data.id
+	_stage_preview_ready = false
+	if not reuse_preview_stage:
+		stage.load_room(st_data)
 	AudioSfx.start_bgm("battle")
 	AudioSfx.start_ambience(false)
 	stage.set_stage_intensity(0)

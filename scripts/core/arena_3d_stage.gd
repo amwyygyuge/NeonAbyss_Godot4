@@ -73,6 +73,9 @@ var _beacon_lights: Array[OmniLight3D] = []
 var _rain_mesh: MultiMeshInstance3D = null
 var _rain_drops: Array[Vector3] = []
 var _time: float = 0.0
+## 灯光/广告牌这类装饰动画按 15Hz 更新：省下每帧的灯光与材质重传（WebGL2 上开销明显）。
+var _deco_accum: float = 0.0
+const DECO_TICK: float = 0.066
 
 var _prop_scenes: Dictionary = {}
 var _arch_scenes: Dictionary = {}
@@ -637,7 +640,9 @@ func _build_modular_rooftop_parapet(_room: RoomData, theme: Dictionary) -> void:
 		[Vector3(-half.x + 0.9, 1.4, 0.0), neon_b, 2.1, 9.5],
 		[Vector3(half.x - 0.9, 1.4, 0.0), neon_a, 2.1, 9.5],
 	]
-	for ws in wash_specs:
+	var wash_step: int = 2 if _use_compat_lighting() else 1 # WebGL2 每像素光照更贵：隔一盏取对角线
+	for wi in range(0, wash_specs.size(), wash_step):
+		var ws: Array = wash_specs[wi]
 		var l := OmniLight3D.new()
 		l.position = ws[0]
 		l.light_color = ws[1]
@@ -709,6 +714,8 @@ func _build_corner_beacon_towers_and_searchlights(_room: RoomData, _theme: Dicti
 		if beacon_scene != null:
 			var b_node := _place_glb_normalized(beacon_scene, _room_root, cpos, crot, Vector3(1.85, 4.35, 1.85), true)
 			register_san_reactive_component(b_node, "landmark")
+		if _use_compat_lighting() and idx % 2 == 1:
+			continue # 对角只留两盏；塔体与警示色仍靠自发光网格
 
 		var bl := OmniLight3D.new()
 		bl.position = cpos + Vector3(0.0, 4.25, 0.0)
@@ -1035,6 +1042,10 @@ func reset_camera(target_2d: Vector2) -> void:
 
 func step_stage(delta: float, target_2d: Vector2, kick_2d: Vector2, shake_2d: Vector2, zoom_punch: float, madness: float, hyperclock: float = 0.0) -> void:
 	_time += delta
+	_deco_accum += delta
+	var deco_due: bool = _deco_accum >= DECO_TICK
+	if deco_due:
+		_deco_accum = 0.0
 	set_san_visual_state(madness, hyperclock)
 	var target_breach: float = 0.0 if _stage_intensity == 0 else (0.52 if _stage_intensity == 1 else 1.0)
 	_abyss_breach_smooth = lerpf(_abyss_breach_smooth, target_breach, minf(delta * 2.4, 1.0))
@@ -1072,7 +1083,7 @@ func step_stage(delta: float, target_2d: Vector2, kick_2d: Vector2, shake_2d: Ve
 		_pit_light.light_energy = (4.4 + _abyss_breach_smooth * 2.8) * p_pulse * (1.22 if _use_compat_lighting() else 1.0)
 
 	# Animate sweeping rooftop searchlight beams
-	for si in range(_searchlights.size()):
+	for si in range(_searchlights.size() if deco_due else 0):
 		var sl := _searchlights[si]
 		if is_instance_valid(sl):
 			var sweep_y: float = sin(_time * 0.55 + float(si) * 2.2) * 34.0
@@ -1080,7 +1091,7 @@ func step_stage(delta: float, target_2d: Vector2, kick_2d: Vector2, shake_2d: Ve
 			sl.rotation_degrees = Vector3(26.0 + cos(_time * 0.38 + float(si)) * 8.0, sweep_y, tilt_z)
 
 	# Billboard electrical flicker: SAN 越低闪烁越凶，并逐渐被深渊色污染
-	for bm_i in range(_billboard_mats.size()):
+	for bm_i in range(_billboard_mats.size() if deco_due else 0):
 		var bm := _billboard_mats[bm_i]
 		var flicker_hz: float = lerpf(SAN_FLICKER_BASE_HZ, SAN_FLICKER_ABYSS_HZ, _san_madness_smooth)
 		var flk: float = 1.32 + 0.10 * sin(_time * flicker_hz + float(bm_i) * 1.9)
@@ -1091,7 +1102,7 @@ func step_stage(delta: float, target_2d: Vector2, kick_2d: Vector2, shake_2d: Ve
 		bm.albedo_color = Color(billboard_tint.r, billboard_tint.g, billboard_tint.b, 0.96)
 
 	# Corner aviation warning beacons
-	for bi in range(_beacon_lights.size()):
+	for bi in range(_beacon_lights.size() if deco_due else 0):
 		var bl := _beacon_lights[bi]
 		if is_instance_valid(bl):
 			var blink_hz: float = lerpf(4.2 if _stage_intensity < 2 else 8.8, 12.5, _san_madness_smooth)
@@ -1112,7 +1123,7 @@ func step_stage(delta: float, target_2d: Vector2, kick_2d: Vector2, shake_2d: Ve
 
 	# Dynamic neon wash lights reacting to Wave Intensity
 	var compat_mult: float = 1.42 if _use_compat_lighting() else 1.0
-	for i in range(_neon_lights.size()):
+	for i in range(_neon_lights.size() if deco_due else 0):
 		var l := _neon_lights[i]
 		if is_instance_valid(l) and i < _neon_base_colors.size():
 			var base_c: Color = _neon_base_colors[i]

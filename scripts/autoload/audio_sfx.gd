@@ -163,8 +163,8 @@ func _ready() -> void:
 	_load_audio_settings()
 	_apply_bus_volumes()
 	_setup_players()
-	_build_fallback_sfx_bank()
 	_load_canvas_audio_assets()
+	_build_fallback_sfx_bank()
 
 
 func _load_audio_settings() -> void:
@@ -676,51 +676,68 @@ func _play_pitched(sfx_name: String, base_pitch: float, pitch_jitter: float, vol
 
 # --- Minimal Fallback Synthesis (only used if WAV files are missing) ---
 
-func _build_fallback_sfx_bank() -> void:
-	_sfx_cache["shoot"] = _make_wave(0.08, 760.0, 240.0, "saw", 0.34)
-	_sfx_cache["shotgun"] = _make_wave(0.24, 240.0, 52.0, "noise_mix", 0.50)
-	_sfx_cache["laser"] = _make_wave(0.28, 1240.0, 140.0, "square", 0.44)
-	_sfx_cache["rail_charge"] = _make_wave(0.65, 220.0, 1420.0, "sine", 0.36)
-	_sfx_cache["katana_slash"] = _make_wave(0.16, 1380.0, 280.0, "saw", 0.40)
-	_sfx_cache["katana_deflect"] = _make_chord(0.18, [1480.0, 2217.0], 0.40)
-	_sfx_cache["drone_shot"] = _make_wave(0.06, 1460.0, 820.0, "sine", 0.22)
-	_sfx_cache["tentacle"] = _make_wave(0.22, 260.0, 82.0, "noise_mix", 0.44)
-	_sfx_cache["hit"] = _make_wave(0.065, 360.0, 105.0, "square", 0.32)
-	_sfx_cache["crit_hit"] = _make_wave(0.11, 1420.0, 320.0, "square", 0.42)
-	_sfx_cache["kill"] = _make_wave(0.18, 520.0, 78.0, "noise_mix", 0.44)
-	_sfx_cache["heavy_kill"] = _make_wave(0.32, 310.0, 44.0, "noise_mix", 0.56)
-	_sfx_cache["explosion"] = _make_wave(0.30, 220.0, 42.0, "noise_mix", 0.50)
-	_sfx_cache["enemy_shoot"] = _make_wave(0.10, 460.0, 190.0, "sine", 0.24)
-	_sfx_cache["hazard_warn"] = _make_wave(0.18, 920.0, 1380.0, "square", 0.30)
-	_sfx_cache["dash"] = _make_wave(0.14, 300.0, 1040.0, "sine", 0.36)
-	_sfx_cache["footstep"] = _make_wave(0.05, 190.0, 90.0, "noise_mix", 0.18)
-	_sfx_cache["weapon_switch"] = _make_wave(0.09, 640.0, 1180.0, "square", 0.28)
-	_sfx_cache["hurt"] = _make_wave(0.26, 200.0, 52.0, "saw", 0.54)
-	_sfx_cache["player_death"] = _make_wave(0.65, 340.0, 48.0, "saw", 0.50)
-	_sfx_cache["graze"] = _make_wave(0.09, 1340.0, 1880.0, "sine", 0.28)
-	_sfx_cache["pickup"] = _make_wave(0.10, 620.0, 1180.0, "sine", 0.24)
-	_sfx_cache["pickup_xp"] = _make_wave(0.10, 620.0, 1180.0, "sine", 0.24)
-	_sfx_cache["pickup_hp"] = _make_chord(0.18, [523.25, 783.99], 0.30)
-	_sfx_cache["pickup_san"] = _make_chord(0.20, [440.0, 659.25, 987.77], 0.30)
-	_sfx_cache["level_up"] = _make_chord(0.45, [293.66, 440.0, 587.33, 880.0], 0.38)
-	_sfx_cache["pick_cyber"] = _make_chord(0.24, [587.33, 880.0], 0.34)
-	_sfx_cache["pick_eldritch"] = _make_chord(0.32, [146.83, 220.0, 311.13], 0.38)
-	_sfx_cache["wave_banner"] = _make_chord(0.28, [440.0, 659.25], 0.32)
-	_sfx_cache["victory"] = _make_chord(0.85, [261.63, 329.63, 392.0, 523.25], 0.44)
-	_sfx_cache["defeat"] = _make_chord(0.85, [196.0, 233.08, 293.66], 0.44)
-	_sfx_cache["boss_alarm"] = _make_wave(0.65, 165.0, 120.0, "saw", 0.54)
-	_sfx_cache["ui_click"] = _make_wave(0.05, 880.0, 660.0, "sine", 0.24)
-	_sfx_cache["ui_hover"] = _make_wave(0.03, 1280.0, 1480.0, "sine", 0.16)
-	_sfx_cache["parry"] = _make_chord(0.32, [1046.5, 1567.98, 2349.32, 3135.96], 0.52)
-	_sfx_cache["guard_block"] = _make_wave(0.14, 520.0, 180.0, "square", 0.42)
-	_sfx_cache["execute"] = _make_chord(0.38, [196.0, 587.33, 1174.66, 1760.0], 0.56)
-	_sfx_cache["slowmo"] = _make_wave(0.34, 480.0, 95.0, "sine", 0.46)
-	_sfx_cache["overdrive"] = _make_chord(0.55, [110.0, 220.0, 329.63, 659.25], 0.56)
-	_sfx_cache["iai_slash"] = _make_wave(0.22, 1680.0, 260.0, "saw", 0.48)
-	_sfx_cache["stagger_break"] = _make_chord(0.26, [440.0, 659.25, 1318.5], 0.44)
-	_sfx_cache["warn_parry"] = _make_wave(0.11, 1480.0, 1980.0, "sine", 0.24)
-	_sfx_cache["warn_unblock"] = _make_wave(0.16, 420.0, 220.0, "saw", 0.30)
+## 程序化兜底音效表：只在对应 WAV 缺失时才合成，避免启动时白算 43 条波形。
+const FALLBACK_WAVES: Dictionary = {
+	"shoot": [0.08, 760.0, 240.0, "saw", 0.34],
+	"shotgun": [0.24, 240.0, 52.0, "noise_mix", 0.5],
+	"laser": [0.28, 1240.0, 140.0, "square", 0.44],
+	"rail_charge": [0.65, 220.0, 1420.0, "sine", 0.36],
+	"katana_slash": [0.16, 1380.0, 280.0, "saw", 0.4],
+	"drone_shot": [0.06, 1460.0, 820.0, "sine", 0.22],
+	"tentacle": [0.22, 260.0, 82.0, "noise_mix", 0.44],
+	"hit": [0.065, 360.0, 105.0, "square", 0.32],
+	"crit_hit": [0.11, 1420.0, 320.0, "square", 0.42],
+	"kill": [0.18, 520.0, 78.0, "noise_mix", 0.44],
+	"heavy_kill": [0.32, 310.0, 44.0, "noise_mix", 0.56],
+	"explosion": [0.3, 220.0, 42.0, "noise_mix", 0.5],
+	"enemy_shoot": [0.1, 460.0, 190.0, "sine", 0.24],
+	"hazard_warn": [0.18, 920.0, 1380.0, "square", 0.3],
+	"dash": [0.14, 300.0, 1040.0, "sine", 0.36],
+	"footstep": [0.05, 190.0, 90.0, "noise_mix", 0.18],
+	"weapon_switch": [0.09, 640.0, 1180.0, "square", 0.28],
+	"hurt": [0.26, 200.0, 52.0, "saw", 0.54],
+	"player_death": [0.65, 340.0, 48.0, "saw", 0.5],
+	"graze": [0.09, 1340.0, 1880.0, "sine", 0.28],
+	"pickup": [0.1, 620.0, 1180.0, "sine", 0.24],
+	"pickup_xp": [0.1, 620.0, 1180.0, "sine", 0.24],
+	"boss_alarm": [0.65, 165.0, 120.0, "saw", 0.54],
+	"ui_click": [0.05, 880.0, 660.0, "sine", 0.24],
+	"ui_hover": [0.03, 1280.0, 1480.0, "sine", 0.16],
+	"guard_block": [0.14, 520.0, 180.0, "square", 0.42],
+	"slowmo": [0.34, 480.0, 95.0, "sine", 0.46],
+	"iai_slash": [0.22, 1680.0, 260.0, "saw", 0.48],
+	"warn_parry": [0.11, 1480.0, 1980.0, "sine", 0.24],
+	"warn_unblock": [0.16, 420.0, 220.0, "saw", 0.3],
+}
 
+const FALLBACK_CHORDS: Dictionary = {
+	"katana_deflect": [0.18, [1480.0, 2217.0], 0.4],
+	"pickup_hp": [0.18, [523.25, 783.99], 0.3],
+	"pickup_san": [0.2, [440.0, 659.25, 987.77], 0.3],
+	"level_up": [0.45, [293.66, 440.0, 587.33, 880.0], 0.38],
+	"pick_cyber": [0.24, [587.33, 880.0], 0.34],
+	"pick_eldritch": [0.32, [146.83, 220.0, 311.13], 0.38],
+	"wave_banner": [0.28, [440.0, 659.25], 0.32],
+	"victory": [0.85, [261.63, 329.63, 392.0, 523.25], 0.44],
+	"defeat": [0.85, [196.0, 233.08, 293.66], 0.44],
+	"parry": [0.32, [1046.5, 1567.98, 2349.32, 3135.96], 0.52],
+	"execute": [0.38, [196.0, 587.33, 1174.66, 1760.0], 0.56],
+	"overdrive": [0.55, [110.0, 220.0, 329.63, 659.25], 0.56],
+	"stagger_break": [0.26, [440.0, 659.25, 1318.5], 0.44],
+}
+
+
+func _build_fallback_sfx_bank() -> void:
+	for key in FALLBACK_WAVES:
+		if _sfx_cache.has(key):
+			continue
+		var p: Array = FALLBACK_WAVES[key]
+		_sfx_cache[key] = _make_wave(p[0], p[1], p[2], p[3], p[4])
+	for key in FALLBACK_CHORDS:
+		if _sfx_cache.has(key):
+			continue
+		var p: Array = FALLBACK_CHORDS[key]
+		_sfx_cache[key] = _make_chord(p[0], p[1], p[2])
 
 func _make_wave(duration: float, f_start: float, f_end: float, wave_type: String, gain: float) -> AudioStreamWAV:
 	var count: int = int(duration * SAMPLE_RATE)

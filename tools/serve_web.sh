@@ -5,6 +5,7 @@
 #   ./tools/serve_web.sh -p 9000         # 指定端口
 #   ./tools/serve_web.sh --no-export     # 跳过导出，直接发布现有 build/web
 #   ./tools/serve_web.sh --http          # 用普通 HTTP 发布（局域网浏览器会静音，仅调试用）
+#   ./tools/serve_web.sh --no-compress   # 跳过 gzip 预压缩（默认后台压缩 wasm/pck 并带 Cache 头）
 #   GODOT_BIN=/path/to/godot ./tools/serve_web.sh
 #
 # 默认使用自签 HTTPS：浏览器只在 HTTPS 或 localhost 下开放 AudioWorklet，普通 HTTP 的局域网地址会完全没有声音。
@@ -17,6 +18,7 @@ CERT_DIR="$ROOT/build/.lan-cert"
 PORT=8000
 DO_EXPORT=1
 USE_HTTPS=1
+DO_COMPRESS=1
 GODOT_BIN="${GODOT_BIN:-godot}"
 EXPORT_PRESET="Web"
 
@@ -69,6 +71,8 @@ while [ $# -gt 0 ]; do
       DO_EXPORT=0; shift ;;
     --http)
       USE_HTTPS=0; shift ;;
+    --no-compress)
+      DO_COMPRESS=0; shift ;;
     -h|--help)
       usage; exit 0 ;;
     *)
@@ -152,13 +156,16 @@ echo ""
 PORCELAIN_SERVER_DIR="$OUT_DIR" \
 PORCELAIN_TLS_CERT="$TLS_CERT" \
 PORCELAIN_TLS_KEY="$TLS_KEY" \
-python3 - "$PORT" <<'PY'
+PORCELAIN_COMPRESS="$DO_COMPRESS" \
+python3 - "$PORT" <<'PYSRV'
 import functools
+import gzip
 import http.server
 import os
 import socketserver
 import ssl
 import sys
+import threading
 
 
 class LanHandler(http.server.SimpleHTTPRequestHandler):
@@ -175,11 +182,78 @@ class LanHandler(http.server.SimpleHTTPRequestHandler):
         # 跨源隔离头：Godot Web 音频/线程需要，HTTPS 下才生效。
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
-        self.send_header("Cache-Control", "no-store")
+        # no-cache = 允许落盘、每次用 ETag/Last-Modified 复验；命中即 304，不再重传整包。
+        self.send_header("Cache-Control", "no-cache")
         super().end_headers()
 
     def log_message(self, fmt, *args):
         sys.stderr.write("  %s\n" % (fmt % args))
+
+    def _encoded_path(self):
+        """返回 (预压缩文件路径, 编码)；客户端不支持或文件缺失时返回 (None, None)。"""
+        accepts = self.headers.get("Accept-Encoding", "")
+        plain = self.translate_path(self.path)
+        for suffix, encoding in ((".br", "br"), (".gz", "gzip")):
+            if encoding not in accepts:
+                continue
+            candidate = plain + suffix
+            if not os.path.isfile(candidate):
+                continue
+            # 源文件重新导出过就忽略旧压缩包，避免把上一版内容发给浏览器。
+            if os.path.getmtime(candidate) >= os.path.getmtime(plain):
+                return candidate, encoding
+        return None, None
+
+    def do_GET(self):
+        encoded, encoding = self._encoded_path()
+        if not encoded:
+            return super().do_GET()
+        plain = self.translate_path(self.path)
+        stat = os.stat(plain)
+        etag = 'W/"%d-%d"' % (int(stat.st_mtime), stat.st_size)
+        self.send_response(200 if self.headers.get("If-None-Match") != etag else 304)
+        self.send_header("ETag", etag)
+        self.send_header("Content-Type", self.guess_type(plain))
+        self.send_header("Vary", "Accept-Encoding")
+        if self.headers.get("If-None-Match") == etag:
+            self.end_headers()
+            return
+        self.send_header("Content-Encoding", encoding)
+        self.send_header("Content-Length", str(os.path.getsize(encoded)))
+        self.end_headers()
+        with open(encoded, "rb") as handle:
+            self.wfile.write(handle.read())
+
+
+def compress_async(root):
+    """后台把 wasm/pck/js 压成 .gz；源文件更新过就重压，页面首开不阻塞。"""
+    # pck 里已经是压缩过的图/音频，gzip 只能省几个百分点，不值得写一份 78MB 副本；
+    # 浏览器侧靠 Service Worker 做整包缓存。
+    targets = ["index.wasm", "index.js",
+               "index.audio.worklet.js", "index.audio.position.worklet.js"]
+
+    def work():
+        for name in targets:
+            src = os.path.join(root, name)
+            dst = src + ".gz"
+            if not os.path.isfile(src):
+                continue
+            if os.path.isfile(dst) and os.path.getmtime(dst) >= os.path.getmtime(src):
+                continue
+            tmp = dst + ".tmp"
+            try:
+                with open(src, "rb") as fin, gzip.open(tmp, "wb", compresslevel=6) as fout:
+                    while True:
+                        chunk = fin.read(4 * 1024 * 1024)
+                        if not chunk:
+                            break
+                        fout.write(chunk)
+                os.replace(tmp, dst)  # 原子替换：半成品不会以正式文件名出现在磁盘上
+                sys.stderr.write("  预压缩完成：%s (%.1f MB)\n" % (name, os.path.getsize(dst) / 1048576.0))
+            except OSError as err:
+                sys.stderr.write("  预压缩失败：%s (%s)\n" % (name, err))
+
+    threading.Thread(target=work, daemon=True).start()
 
 
 def main():
@@ -187,6 +261,8 @@ def main():
     root = os.environ["PORCELAIN_SERVER_DIR"]
     cert = os.environ.get("PORCELAIN_TLS_CERT", "")
     key = os.environ.get("PORCELAIN_TLS_KEY", "")
+    if os.environ.get("PORCELAIN_COMPRESS", "1") == "1":
+        compress_async(root)
     socketserver.TCPServer.allow_reuse_address = True
     handler = functools.partial(LanHandler, directory=root)
     with socketserver.ThreadingTCPServer(("0.0.0.0", port), handler) as httpd:
@@ -203,4 +279,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-PY
+PYSRV

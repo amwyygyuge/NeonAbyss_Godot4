@@ -294,23 +294,66 @@ const engine = new Engine(GODOT_CONFIG);
 			displayFailureNotice(missingMsg);
 		}
 	} else {
-		setStatusMode('progress');
-		engine.startGame({
-			'onProgress': function (current, total) {
-				if (current > 0 && total > 0) {
-					statusProgress.value = current;
-					statusProgress.max = total;
-					statusPercent.textContent = '资源解压中 ' + Math.round(current / total * 100) + '%';
-				} else {
-					statusProgress.removeAttribute('value');
-					statusProgress.removeAttribute('max');
-				}
-			},
-		}).then(() => {
-			setStatusMode('hidden');
-		}, displayFailureNotice);
+		// 先把 Service Worker claim 到当前页面，再开局：这样首访的 pck/wasm 就会被写进
+		// Cache Storage，二次访问直接走缓存而不是重新下载整个包。
+		startWhenControlled(function () {
+			setStatusMode('progress');
+			engine.startGame({
+				'onProgress': function (current, total) {
+					if (current > 0 && total > 0) {
+						statusProgress.value = current;
+						statusProgress.max = total;
+						statusPercent.textContent = '资源解压中 ' + Math.round(current / total * 100) + '%';
+					} else {
+						statusProgress.removeAttribute('value');
+						statusProgress.removeAttribute('max');
+					}
+				},
+			}).then(() => {
+				setStatusMode('hidden');
+			}, displayFailureNotice);
+		});
 	}
 }());
+
+// Claim the PWA service worker before the engine starts fetching the pack, so the
+// first visit already populates the cache. Never block startup on it.
+function startWhenControlled(start) {
+	const swUrl = GODOT_CONFIG['serviceWorker'];
+	if (!swUrl || !('serviceWorker' in navigator)) {
+		start();
+		return;
+	}
+	let started = false;
+	const go = function () {
+		if (started) {
+			return;
+		}
+		started = true;
+		start();
+	};
+	const fallback = setTimeout(go, 2500);
+	navigator.serviceWorker.register(swUrl).then(function (registration) {
+		return navigator.serviceWorker.ready.then(function () {
+			if (navigator.serviceWorker.controller) {
+				clearTimeout(fallback);
+				go();
+				return;
+			}
+			navigator.serviceWorker.addEventListener('controllerchange', function () {
+				clearTimeout(fallback);
+				go();
+			}, { once: true });
+			if (registration.active) {
+				registration.active.postMessage('claim');
+			}
+		});
+	}).catch(function (err) {
+		console.warn('Service worker unavailable:', err);
+		clearTimeout(fallback);
+		go();
+	});
+}
 		</script>
 	</body>
 </html>
