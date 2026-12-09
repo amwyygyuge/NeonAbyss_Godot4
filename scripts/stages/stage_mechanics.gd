@@ -57,6 +57,11 @@ func on_boss_phase_changed(phase: int, boss: EnemyActor, arena: CombatArena) -> 
 	pass
 
 
+## 首领三幕推进（激光/弱点/章节机关按幕开关）。`def` 是幕数据表项。
+func on_boss_act_changed(act: int, def: Dictionary, boss: EnemyActor, arena: CombatArena) -> void:
+	pass
+
+
 ## Feeds the perfect-dodge / bullet-time check with chapter-owned threats.
 func check_dodge_threat(p_pos: Vector2) -> bool:
 	return false

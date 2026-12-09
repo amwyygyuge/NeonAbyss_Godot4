@@ -119,6 +119,7 @@ func _connect_signals() -> void:
 	arena.radar_updated.connect(hud.update_radar)
 	arena.radar_layout_updated.connect(hud.update_radar_layout)
 	arena.room_reward_triggered.connect(_on_room_reward_triggered)
+	arena.coach_hint_requested.connect(hud.show_coach_hint)
 	arena.interact_prompt_changed.connect(overlay.update_interact_prompt)
 	arena.room_transition_updated.connect(overlay.set_transition_alpha)
 
@@ -279,6 +280,10 @@ func _on_dev_action(action: String, arg: Variant) -> void:
 			overlay.set_dev_san_floor_label(sf_on)
 		"set_san":
 			arena.dev_set_san(float(arg))
+		"reset_tutorial":
+			SaveManager.reset_tutorial_seen()
+			arena.coach.bind_seen(SaveManager.tutorial_seen)
+			hud.show_coach_hint("情境教学已重置：下次遇到会重新提示")
 
 
 func _start_run() -> void:

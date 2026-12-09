@@ -80,6 +80,11 @@ func on_boss_phase_changed(phase: int, boss: EnemyActor, arena: CombatArena) -> 
 		plugin.on_boss_phase_changed(phase, boss, arena)
 
 
+func on_boss_act_changed(act: int, def: Dictionary, boss: EnemyActor, arena: CombatArena) -> void:
+	for plugin in _active:
+		plugin.on_boss_act_changed(act, def, boss, arena)
+
+
 func check_dodge_threat(p_pos: Vector2) -> bool:
 	for plugin in _active:
 		if plugin.check_dodge_threat(p_pos):

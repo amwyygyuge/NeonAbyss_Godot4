@@ -132,37 +132,33 @@ const STAGE_BLUEPRINTS: Dictionary = {
 		],
 		"waves": [
 			{
-				"title": "第 1 波 // 零九停机坪 · 封锁警报",
+				"title": "第 1 波 // 封锁警报 · 黄光弹反",
 				"is_elite": false,
 				"batches": [
 					{"delay": 0.45, "trigger_remaining": 0, "spawns": [
 						{"id": "cyber_husk", "count": 3, "sp": 1},
-						{"id": "eyeball_drone", "count": 2, "sp": 2},
 					]},
 					{"delay": 0.50, "trigger_remaining": 2, "spawns": [
 						{"id": "cyber_husk", "count": 2, "sp": 4},
+					]},
+				],
+			},
+			{
+				"title": "第 2 波 // 武装镇压 · 弹反弹幕 / 闪避红圈",
+				"is_elite": false,
+				"batches": [
+					{"delay": 0.40, "trigger_remaining": 0, "spawns": [
+						{"id": "cyber_husk", "count": 3, "sp": 2},
+						{"id": "eyeball_drone", "count": 2, "sp": 1},
+					]},
+					{"delay": 0.55, "trigger_remaining": 3, "spawns": [
+						{"id": "cyber_husk", "count": 2, "sp": 5},
 						{"id": "neon_bomber", "count": 2, "sp": 3},
 					]},
 				],
 			},
 			{
-				"title": "第 2 波 // 霓虹爆破空降",
-				"is_elite": false,
-				"batches": [
-					{"delay": 0.40, "trigger_remaining": 0, "spawns": [
-						{"id": "cyber_husk", "count": 3, "sp": 2},
-						{"id": "neon_bomber", "count": 3, "sp": 3},
-						{"id": "eyeball_drone", "count": 2, "sp": 1},
-					]},
-					{"delay": 0.55, "trigger_remaining": 3, "spawns": [
-						{"id": "deep_one_raider", "count": 2, "sp": 1},
-						{"id": "cyber_husk", "count": 2, "sp": 5},
-						{"id": "eyeball_drone", "count": 2, "sp": 6},
-					]},
-				],
-			},
-			{
-				"title": "第 3 波 // 封锁松动 · 血肉滋生",
+				"title": "第 3 波 // 封锁松动 · 卵囊与梦潮",
 				"is_elite": false,
 				"batches": [
 					{"delay": 0.40, "trigger_remaining": 0, "spawns": [

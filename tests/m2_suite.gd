@@ -239,18 +239,18 @@ func _run() -> void:
 	player.reset_for_run()
 	boss.pos2d = Vector2(0.0, -760.0)
 	player.pos2d = Vector2(0.0, -160.0)
+	boss.acts.set_act(1)
 	boss.reset_laser_state()
-	boss._boss_phase = 1
 	boss._laser_armed = true
 	boss._laser_cd = 0.0
 	boss.step_enemy(0.02, player.pos2d, 0.0, arena)
-	check(not boss.is_laser_active(), "phase1 never opens the abyss laser")
+	check(not boss.is_laser_active(), "act 1 never opens the abyss laser")
+	boss.acts.set_act(2)
 	boss.reset_laser_state()
-	boss._boss_phase = 2
 	boss._laser_armed = true
 	boss._laser_cd = 0.0
 	boss.step_enemy(0.02, player.pos2d, 0.0, arena)
-	check(boss.is_laser_charging() and not boss.is_laser_lethal(), "phase2 crimson telegraph before the sweep")
+	check(boss.is_laser_charging() and not boss.is_laser_lethal(), "act 2 crimson telegraph before the sweep")
 	var hp_laser: float = player.hp
 	step_boss(boss, boss.LASER_TELEGRAPH + 0.04, player.pos2d)
 	check(boss.is_laser_lethal(), "telegraph escalates into a lethal beam")

@@ -22,6 +22,7 @@ signal shop_requested()
 signal credits_updated(credits: int)
 signal interact_prompt_changed(is_visible: bool, title: String, subtitle: String, color: Color)
 signal room_transition_updated(alpha: float)
+signal coach_hint_requested(text: String)
 
 var stage: Arena3DStage = null
 var vfx: Vfx3DLayer = null
@@ -30,6 +31,7 @@ var director: RunDirector = RunDirector.new()
 var shop_mgr: InRunShopManager = InRunShopManager.new()
 var mechanics: StageMechanicsRegistry = null
 var protocols: ProtocolRules = ProtocolRules.new()
+var coach: CoachDirector = null
 
 var _enemies: Array[EnemyActor] = []
 var _projectiles: Array[Projectile] = []
@@ -94,6 +96,11 @@ func _ready() -> void:
 	shop_mgr.credits_changed.connect(_on_credits_changed)
 	player.san_route_changed.connect(_on_player_san_route_changed)
 
+	coach = CoachDirector.new()
+	coach.bind_seen(SaveManager.tutorial_seen)
+	coach.hint_requested.connect(func(text: String) -> void: coach_hint_requested.emit(text))
+	add_child(coach)
+
 
 func preview_stage(stage_id: String) -> void:
 	selected_stage_id = stage_id
@@ -112,6 +119,9 @@ func start_new_run(stage_id: String = "") -> void:
 	protocols = ProtocolRules.from_active(SaveManager.active_protocols)
 	player.protocols = protocols
 	shop_mgr.reset_for_run()
+	if coach != null:
+		coach.reset()
+		coach.bind_seen(SaveManager.tutorial_seen)
 	elapsed = 0.0
 	kills = 0
 	score = 0
@@ -456,6 +466,9 @@ func _process(delta: float) -> void:
 			var decay_rate: float = 11.0 + _style_pts * 0.08
 			_style_pts = maxf(0.0, _style_pts - decay_rate * delta)
 			_emit_style_rank()
+	if coach != null:
+		coach.step(delta)
+		coach.notice_ammo(player.sidearm_ammo)
 
 	player.tick_riposte(delta, self)
 	if _hitstop_timer > 0.0:
@@ -641,14 +654,19 @@ func _process(delta: float) -> void:
 	if _radar_timer <= 0.0:
 		_radar_timer = 0.05
 		var pts: Array = []
+		var has_exec: bool = false
 		for e in _enemies:
 			if is_instance_valid(e):
+				if e.is_executable():
+					has_exec = true
 				pts.append({
 					"pos": e.pos2d,
 					"boss": e.is_boss,
 					"elite": e.ai_type == "elite_reaper",
 					"exec": e.is_executable(),
 				})
+		if has_exec:
+			coach.notice_executable()
 		radar_updated.emit(p_pos, player.facing_angle, pts, _enemies.size())
 
 
@@ -841,6 +859,7 @@ func _trigger_boss() -> void:
 	if st != null and st.boss_title_override != "":
 		_boss_ref.display_name = st.boss_title_override
 	_boss_ref.boss_phase_changed.connect(_on_boss_phase_changed)
+	_boss_ref.boss_act_changed.connect(_on_boss_act_changed)
 	if protocols.boss_starts_enraged():
 		_boss_ref.force_boss_phase_two()
 	banner_requested.emit("⚠ 封锁告破：%s 降临 ⚠" % _boss_ref.display_name, GameData.COLOR_ABYSS_CRIMSON)
@@ -859,6 +878,19 @@ func _on_boss_phase_changed(phase: int) -> void:
 		vfx.spawn_glitch_cubes(_boss_ref.pos2d, GameData.COLOR_ABYSS_GREEN, 18)
 		boss_hp_updated.emit(_boss_ref.hp, _boss_ref.max_hp, phase)
 
+
+
+## 幕推进演出：横幅与轻重打击感，具体机关开关交给章节插件。
+func _on_boss_act_changed(act: int, def: Dictionary) -> void:
+	add_shake(12.0)
+	add_zoom_punch(0.04)
+	trigger_hitstop(0.07)
+	if _boss_ref == null or not is_instance_valid(_boss_ref):
+		return
+	vfx.spawn_ring(_boss_ref.pos2d, 22.0, 340.0, GameData.COLOR_ABYSS_PURPLE, 0.42, 5.0)
+	vfx.spawn_glitch_cubes(_boss_ref.pos2d, GameData.COLOR_ABYSS_PURPLE, 10)
+	boss_hp_updated.emit(_boss_ref.hp, _boss_ref.max_hp, act)
+	mechanics.on_boss_act_changed(act, def, _boss_ref, self)
 
 func _pick_spawn_position() -> Vector2:
 	var half: Vector2 = stage.current_half_size if stage != null else GameData.ARENA_HALF_SIZE
@@ -1020,6 +1052,7 @@ func check_perfect_dodge_threat(p_pos: Vector2) -> bool:
 
 
 func on_player_perfect_dodge(pos: Vector2, dir: Vector2) -> void:
+	coach.notice_success("perfect_dodge")
 	_slowmo_timer = maxf(_slowmo_timer, 0.40 + player.slowmo_bonus)
 	add_shake(4.5)
 	add_zoom_punch(0.036)
@@ -1206,6 +1239,7 @@ func _reflect_projectile_by_parry(pr: Projectile, p_pos: Vector2) -> void:
 
 
 func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> void:
+	coach.notice_success("parry")
 	parries += 1
 	score += 100
 	shop_mgr.add_credits(4)
@@ -1297,6 +1331,7 @@ func resolve_enemy_melee_attack(attacker: EnemyActor, dmg: float, hit_dir: Vecto
 
 
 func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: Vector2, target: Node3D, chain_idx: int) -> void:
+	coach.notice_success("execute")
 	executions += 1
 	score += 150 + chain_idx * 60
 	shop_mgr.add_credits(5)

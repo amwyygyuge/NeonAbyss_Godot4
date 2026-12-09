@@ -245,6 +245,11 @@ func _build_dev_panel() -> void:
 	b_refill.pressed.connect(func() -> void: dev_action_requested.emit("refill", null))
 	row2.add_child(b_refill)
 
+	var b_reset_coach := _make_btn("重置情境教学", GameData.COLOR_CYBER_WHITE)
+	b_reset_coach.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_reset_coach.pressed.connect(func() -> void: dev_action_requested.emit("reset_tutorial", null))
+	row2.add_child(b_reset_coach)
+
 	var row3 := HBoxContainer.new()
 	row3.add_theme_constant_override("separation", 4)
 	vb.add_child(row3)

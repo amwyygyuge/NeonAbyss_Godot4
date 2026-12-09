@@ -27,6 +27,10 @@ var _eye_mesh: MeshInstance3D = null
 var _eye_ring: MeshInstance3D = null
 var _san_drain_accum: float = 0.0
 var _time: float = 0.0
+## 井潮间隔由幕表驱动：第三幕收容失效时才缩到 4.2s。
+var _tide_interval: float = Ch1BossActs.tide_interval_for_ratio(1.0)
+## 第三幕关闭沉眠之眼后永久退役，旧的三阶段钩子不得把它重新打开。
+var _eye_retired: bool = false
 
 
 func plugin_id() -> String:
@@ -38,8 +42,10 @@ func supported_stages() -> PackedStringArray:
 
 
 func reset() -> void:
-	tide_cooldown = 14.8
+	tide_cooldown = Ch1BossActs.tide_interval_for_ratio(1.0)
 	tide_telegraph_timer = 0.0
+	_tide_interval = Ch1BossActs.tide_interval_for_ratio(1.0)
+	_eye_retired = false
 	for r in tide_rings:
 		if is_instance_valid(r.get("mesh")):
 			r["mesh"].queue_free()
@@ -75,7 +81,7 @@ func on_wave_start(wave_num: int, arena: CombatArena) -> void:
 		var safe_p: Vector2 = arena.stage.resolve_obstacle_push(sp, 28.0) if arena.stage != null else sp
 		spawn_canister(safe_p)
 	if wave_num == 3:
-		tide_cooldown = 14.8
+		tide_cooldown = _tide_interval
 
 
 func spawn_canister(pos: Vector2) -> Dictionary:
@@ -164,13 +170,26 @@ func spawn_egg_sac(pos: Vector2) -> Dictionary:
 func on_boss_phase_changed(phase: int, boss: EnemyActor, arena: CombatArena) -> void:
 	if phase != 2:
 		return
-	arena.banner_requested.emit("⚠ 克苏鲁系统二阶段：深渊核心过载 ⚠", GameData.COLOR_ABYSS_PURPLE)
 	_eye_boss_ref = weakref(boss)
 	_open_slumbering_eye(boss, arena)
 
 
+## 幕推进：横幅、弱点开关与井潮节奏的唯一入口（视觉切相不再各自发横幅）。
+func on_boss_act_changed(act: int, def: Dictionary, boss: EnemyActor, arena: CombatArena) -> void:
+	var banner: String = str(def.get("banner", ""))
+	if banner != "":
+		arena.banner_requested.emit(banner, GameData.COLOR_ABYSS_PURPLE)
+	_tide_interval = float(def.get("tide_interval", _tide_interval))
+	tide_cooldown = minf(tide_cooldown, _tide_interval)
+	if bool(def.get("eye_enabled", false)):
+		_eye_boss_ref = weakref(boss)
+		_open_slumbering_eye(boss, arena)
+	elif act >= Ch1BossActs.ACT_COUNT:
+		_retire_eye()
+
+
 func _open_slumbering_eye(boss: EnemyActor, arena: CombatArena) -> void:
-	if not is_instance_valid(boss) or boss.hp <= 0.0:
+	if _eye_retired or eye_active or not is_instance_valid(boss) or boss.hp <= 0.0:
 		return
 	eye_active = true
 	eye_max_hp = 420.0
@@ -183,6 +202,13 @@ func _open_slumbering_eye(boss: EnemyActor, arena: CombatArena) -> void:
 		arena.banner_requested.emit("👁 拉莱耶凝视开启：背身规避精神侵蚀 · 击破「沉眠之眼」重创首领！", GameData.COLOR_ABYSS_GREEN)
 		if arena.vfx != null:
 			arena.vfx.spawn_ring(eye_pos2d, 14.0, 140.0, GameData.COLOR_ABYSS_GREEN, 0.38, 4.5)
+
+
+## 弱点关闭：本场战斗不再重开，避免第三幕又长出眼睛。
+func _retire_eye() -> void:
+	_eye_retired = true
+	eye_active = false
+	_clear_eye_visual()
 
 
 func _build_eye_visual() -> void:
@@ -238,6 +264,8 @@ func _clear_eye_visual() -> void:
 
 
 func trigger_dream_tide(arena: CombatArena) -> Dictionary:
+	if arena.coach != null:
+		arena.coach.notice_pit_surge()
 	var ring_mesh := MeshInstance3D.new()
 	var tm := TorusMesh.new()
 	tm.inner_radius = 0.94
@@ -288,7 +316,7 @@ func step(delta: float, arena: CombatArena) -> void:
 			tide_telegraph_timer -= delta
 			if tide_telegraph_timer <= 0.0:
 				trigger_dream_tide(arena)
-				tide_cooldown = 14.8
+				tide_cooldown = _tide_interval
 		else:
 			tide_cooldown -= delta
 			if tide_cooldown <= 0.0:

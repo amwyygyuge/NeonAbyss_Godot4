@@ -13,6 +13,7 @@ const HORIZONTAL_FIELDS := [
 	"equipped_melee",
 	"equipped_relic",
 	"active_protocols",
+	"tutorial_seen",
 ]
 
 ## 首通第一章的永久横向解锁；首通结算与 `new_unlocks` 共用这一份表。
@@ -40,6 +41,8 @@ var unlocked_relics: Dictionary = {}
 var equipped_melee: String = "cyber_katana"
 var equipped_relic: String = ""
 var active_protocols: Array[String] = []
+## 情境教学已读表：每条提示只出现一次，`F1` 面板可整表重置。
+var tutorial_seen: Dictionary = {}
 var last_run_summary: Dictionary = {}
 
 
@@ -130,6 +133,19 @@ func set_equipped_relic(relic_id: String) -> bool:
 func is_stage_cleared() -> bool:
 	return bool(stage_cleared.get(STAGE_ID, false)) or bool(stage_cleared.get(LEGACY_STAGE_ID, false))
 
+
+func mark_tutorial_seen(rule_id: String) -> void:
+	if bool(tutorial_seen.get(rule_id, false)):
+		return
+	tutorial_seen[rule_id] = true
+	_commit()
+
+
+func reset_tutorial_seen() -> void:
+	if tutorial_seen.is_empty():
+		return
+	tutorial_seen.clear()
+	_commit()
 
 func get_protocol_heat() -> int:
 	return ProtocolRules.from_active(active_protocols).heat()

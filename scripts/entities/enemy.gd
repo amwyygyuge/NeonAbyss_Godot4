@@ -8,8 +8,17 @@ extends Node3D
 ## - Stagger -> Executable [U] red-gold lock-on ring + spinning diamond, Bomber Bowling physics
 
 signal boss_phase_changed(phase: int)
+## 章节首领的幕推进广播（普通敌人从不发射）；`def` 是幕数据，含横幅文案。
+signal boss_act_changed(act: int, def: Dictionary)
 
 const S: float = Arena3DStage.WORLD_SCALE
+
+## 首领通用节奏（默认二阶段提速）；章节首领可覆盖成自己的幕表。
+const BOSS_PHASE2_MOVE_MULT: float = 1.28
+const BOSS_PHASE1_SPIRAL: float = 1.05
+const BOSS_PHASE2_SPIRAL: float = 1.70
+const BOSS_PHASE1_PATTERN_CD: float = 1.55
+const BOSS_PHASE2_PATTERN_CD: float = 1.05
 
 var pos2d: Vector2 = Vector2.ZERO
 var enemy_id: String = "cyber_husk"
@@ -78,6 +87,8 @@ var last_hit_interrupted: bool = false
 var _time: float = 0.0
 var _knockback: Vector2 = Vector2.ZERO
 var _boss_phase: int = 1
+## 二阶段入场阈值：默认半血；第一章首领改成七成血以对齐三幕剧本。
+var boss_phase_two_ratio: float = 0.5
 var _boss_pattern_idx: int = 0
 var _boss_spiral_angle: float = 0.0
 
@@ -555,7 +566,7 @@ func take_damage(
 		var cryo_stag_mult: float = 1.40 if cryo_timer > 0.0 else 1.0
 		add_stagger(stagger_dmg * cryo_stag_mult)
 	_refresh_bars()
-	if is_boss and _boss_phase == 1 and hp <= max_hp * 0.5:
+	if is_boss and _boss_phase == 1 and hp <= max_hp * boss_phase_two_ratio:
 		force_boss_phase_two()
 	return hp <= 0.0
 
@@ -792,11 +803,13 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 	return true
 
 
-func _begin_telegraph(dur: float, kind: String, dir: Vector2, _arena: Node = null) -> void:
+func _begin_telegraph(dur: float, kind: String, dir: Vector2, arena: Node = null) -> void:
 	telegraph_duration = dur
 	telegraph_timer = dur
 	telegraph_kind = kind
 	lunge_dir = dir.normalized()
+	if arena != null and arena.get("coach") != null:
+		arena.coach.notice_telegraph(kind, pos2d)
 
 
 func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node) -> void:
@@ -1012,17 +1025,17 @@ func spawn_death_dissolve(parent_node: Node) -> void:
 
 func _step_boss(delta: float, player_pos: Vector2, dir: Vector2, dist: float, arena: Node) -> void:
 	if dist > 230.0:
-		pos2d += dir * get_move_speed() * (1.28 if _boss_phase == 2 else 1.0) * delta
+		pos2d += dir * get_move_speed() * boss_move_mult() * delta
 	else:
 		var orbit := Vector2(-dir.y, dir.x)
 		pos2d += orbit * get_move_speed() * 0.8 * delta
 
-	_boss_spiral_angle += delta * (1.7 if _boss_phase == 2 else 1.05)
+	_boss_spiral_angle += delta * boss_spiral_speed()
 	_shoot_timer -= cadence_delta(delta)
 	if _shoot_timer <= 0.0:
 		_boss_pattern_idx = (_boss_pattern_idx + 1) % 3
 		if _boss_phase == 1:
-			_shoot_timer = 1.55
+			_shoot_timer = boss_pattern_cooldown()
 			match _boss_pattern_idx:
 				0:
 					AudioSfx.play("enemy_shoot", 0.08, 3.0)
@@ -1045,7 +1058,7 @@ func _step_boss(delta: float, player_pos: Vector2, dir: Vector2, dist: float, ar
 						var offset := Vector2.from_angle(randf() * TAU) * randf_range(0.0, 130.0)
 						arena.call("spawn_hazard_zone", player_pos + offset, 80.0, 22.0, 0.96, GameData.COLOR_ABYSS_PURPLE)
 		else:
-			_shoot_timer = 1.05
+			_shoot_timer = boss_pattern_cooldown()
 			match _boss_pattern_idx:
 				0:
 					AudioSfx.play("enemy_shoot", 0.08, 3.5)
@@ -1078,6 +1091,19 @@ func get_move_speed() -> float:
 ## 攻击节奏（协议「疾风深渊」）：冷却只按这个速率走，移动速度另由 speed 承担。
 func cadence_delta(delta: float) -> float:
 	return delta * attack_rate_mult
+
+
+## 首领走位倍率：默认二阶段 +28%，章节首领按幕表覆盖。
+func boss_move_mult() -> float:
+	return BOSS_PHASE2_MOVE_MULT if _boss_phase == 2 else 1.0
+
+
+func boss_spiral_speed() -> float:
+	return BOSS_PHASE2_SPIRAL if _boss_phase == 2 else BOSS_PHASE1_SPIRAL
+
+
+func boss_pattern_cooldown() -> float:
+	return BOSS_PHASE2_PATTERN_CD if _boss_phase == 2 else BOSS_PHASE1_PATTERN_CD
 
 
 func _build_placeholder_body(target_h_m: float) -> void:

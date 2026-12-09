@@ -47,6 +47,13 @@ var _boss_bar: ProgressBar = null
 var _banner_panel: PanelContainer = null
 var _banner_label: Label = null
 var _banner_timer: float = 0.0
+## 情境教学提示：一次触发，淡入后自动淡出，不接输入。
+const COACH_HOLD := 2.6
+const COACH_FADE_IN := 6.0
+const COACH_FADE_OUT := 2.2
+var _coach_label: Label = null
+var _coach_timer: float = 0.0
+var _coach_fade: float = 0.0
 var _minimap: _TacticalMinimap = null
 var _chain_box: VBoxContainer = null
 var _chain_label: Label = null
@@ -145,6 +152,10 @@ func _process(delta: float) -> void:
 			_banner_panel.visible = false
 		elif _banner_timer < 0.6:
 			_banner_panel.modulate.a = _banner_timer / 0.6
+	if _coach_label != null:
+		_coach_timer = maxf(0.0, _coach_timer - delta)
+		_coach_fade = minf(1.0, _coach_fade + delta * COACH_FADE_IN) if _coach_timer > 0.0 else maxf(0.0, _coach_fade - delta * COACH_FADE_OUT)
+		_coach_label.modulate.a = _coach_fade
 	if _title_logo_lbl != null and _title_panel.visible:
 		_logo_phase += delta * 2.1
 		var glow: float = 1.0 + 0.06 * sin(_logo_phase)
@@ -640,6 +651,19 @@ func _build_ui() -> void:
 	dock_wrap.add_theme_constant_override("separation", 4)
 	dock_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(dock_wrap)
+
+	_coach_label = Label.new()
+	_coach_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_coach_label.offset_left = -420
+	_coach_label.offset_right = 420
+	_coach_label.offset_top = -196
+	_coach_label.offset_bottom = -160
+	_coach_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_coach_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_coach_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_style_display_label(_coach_label, 17, GameData.COLOR_GOLD, 3)
+	_coach_label.modulate.a = 0.0
+	_hud_root.add_child(_coach_label)
 
 	_exec_prompt_panel = PanelContainer.new()
 	_exec_prompt_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -1673,6 +1697,14 @@ func show_banner(text: String, color: Color) -> void:
 	_banner_panel.modulate.a = 1.0
 	_banner_panel.visible = true
 	_banner_timer = 2.6
+
+
+## 底部情境教学条：文案由 `CoachDirector` 决定，HUD 只负责淡入淡出。
+func show_coach_hint(text: String) -> void:
+	if _coach_label == null or text == "":
+		return
+	_coach_label.text = text
+	_coach_timer = COACH_HOLD
 
 
 class _TacticalMinimap extends Control:

@@ -11,11 +11,8 @@ enum LaserState { IDLE, CHARGING, SWEEPING }
 
 const TENTACLE_RANGE := 260.0
 const TENTACLE_TELEGRAPH := 0.55
-const TENTACLE_CD_PHASE1 := 7.4
-const TENTACLE_CD_PHASE2 := 6.2
 const TENTACLE_COOLDOWN_INITIAL := 5.5
 
-const LASER_COOLDOWN := 15.0
 const LASER_PHASE2_DELAY := 3.0
 const LASER_TELEGRAPH := 0.9
 const LASER_SWEEP_TIME := 2.6
@@ -37,6 +34,9 @@ var _laser_sweep_sign: float = 1.0
 var _laser_reach: float = LASER_RANGE
 var _laser_beam_timer: float = 0.0
 var _laser_armed: bool = false
+
+## 三幕剧本：能力开关与节奏参数全部来自 `Ch1BossActs`，本类只做查询。
+var acts: BossActMachine = BossActMachine.new()
 
 
 func is_laser_active() -> bool:
@@ -61,7 +61,7 @@ func laser_cooldown() -> float:
 
 func reset_laser_state() -> void:
 	_laser_state = LaserState.IDLE
-	_laser_cd = LASER_COOLDOWN
+	_laser_cd = float(_act_def("laser_cd"))
 	_laser_timer = 0.0
 	_laser_beam_timer = 0.0
 	_laser_armed = false
@@ -74,8 +74,8 @@ func is_lethal_beam_threat(p_pos: Vector2) -> bool:
 ## Perfect parry never kills, but it must visibly disrupt the pattern it interrupted.
 func on_player_parried() -> void:
 	super.on_player_parried()
-	tentacle_cooldown = TENTACLE_CD_PHASE2 if _boss_phase == 2 else TENTACLE_CD_PHASE1
-	_shoot_timer = maxf(_shoot_timer, 1.55 if _boss_phase == 1 else 1.05)
+	tentacle_cooldown = _tentacle_cd()
+	_shoot_timer = maxf(_shoot_timer, boss_pattern_cooldown())
 
 
 ## Posture break cancels the committed laser instead of letting it resume after the stun.
@@ -85,7 +85,17 @@ func force_stagger(duration: float = 3.5) -> void:
 		_end_laser()
 
 
+## 首领出生：二阶段阈值与幕表对齐，避免视觉切相和招式解锁各用一套血量。
+func setup(id: String, spawn_pos: Vector2, difficulty_scale: float = 1.0) -> void:
+	super.setup(id, spawn_pos, difficulty_scale)
+	boss_phase_two_ratio = Ch1BossActs.PHASE_TWO_RATIO
+	acts.reset()
+	tentacle_cooldown = TENTACLE_COOLDOWN_INITIAL
+	reset_laser_state()
+
+
 func _step_boss(delta: float, player_pos: Vector2, dir: Vector2, dist: float, arena: Node) -> void:
+	_step_act(arena)
 	if _laser_state == LaserState.CHARGING:
 		_step_laser_charge(delta, arena)
 		return
@@ -93,7 +103,7 @@ func _step_boss(delta: float, player_pos: Vector2, dir: Vector2, dist: float, ar
 		_step_laser_sweep(delta, player_pos, arena)
 		return
 
-	_arm_phase2_laser()
+	_arm_laser()
 	_laser_cd = maxf(0.0, _laser_cd - cadence_delta(delta))
 	tentacle_cooldown -= cadence_delta(delta)
 	if _try_begin_laser(player_pos, arena):
@@ -103,15 +113,52 @@ func _step_boss(delta: float, player_pos: Vector2, dir: Vector2, dist: float, ar
 	super._step_boss(delta, player_pos, dir, dist, arena)
 
 
-func _arm_phase2_laser() -> void:
-	if _laser_armed or _boss_phase < 2:
+## 幕推进：血量跨过剧本阈值时解锁能力并广播一次，演出由 `CombatArena` 负责。
+func _step_act(arena: Node) -> void:
+	var ratio: float = hp / maxf(max_hp, 1.0)
+	if not acts.step(ratio):
+		return
+	if acts.act_number() >= 2:
+		force_boss_phase_two()
+	if acts.is_enabled("laser_enabled"):
+		_arm_laser()
+	boss_act_changed.emit(acts.act_number(), acts.def())
+
+
+func _act_def(key: String) -> Variant:
+	return acts.def().get(key, 0.0)
+
+
+func _tentacle_cd() -> float:
+	return float(_act_def("tentacle_cd")) / _frenzy_bonus()
+
+
+## 协议「狂怒」让首领出生即二阶段：只收紧第一幕节奏，激光仍由幕开关决定。
+func _frenzy_bonus() -> float:
+	return Ch1BossActs.FRENZY_RATE_BONUS if (_boss_phase == 2 and acts.index() == 0) else 1.0
+
+
+func boss_move_mult() -> float:
+	return float(_act_def("move_mult")) * _frenzy_bonus()
+
+
+func boss_spiral_speed() -> float:
+	return float(_act_def("spiral_speed")) * _frenzy_bonus()
+
+
+func boss_pattern_cooldown() -> float:
+	return float(_act_def("pattern_cooldown")) / _frenzy_bonus()
+
+
+func _arm_laser() -> void:
+	if _laser_armed or not acts.is_enabled("laser_enabled"):
 		return
 	_laser_armed = true
 	_laser_cd = LASER_PHASE2_DELAY
 
 
 func _try_begin_laser(player_pos: Vector2, arena: Node) -> bool:
-	if not _laser_armed or _boss_phase < 2 or _laser_cd > 0.0:
+	if not _laser_armed or not acts.is_enabled("laser_enabled") or _laser_cd > 0.0:
 		return false
 	var to_player: Vector2 = player_pos - pos2d
 	if to_player.length_squared() <= 1.0:
@@ -136,7 +183,7 @@ func _try_begin_laser(player_pos: Vector2, arena: Node) -> bool:
 func _try_begin_tentacle(dist: float, dir: Vector2, arena: Node) -> bool:
 	if tentacle_cooldown > 0.0 or dist > TENTACLE_RANGE:
 		return false
-	tentacle_cooldown = TENTACLE_CD_PHASE2 if _boss_phase == 2 else TENTACLE_CD_PHASE1
+	tentacle_cooldown = _tentacle_cd()
 	_attack_cycle += 1
 	_begin_telegraph(TENTACLE_TELEGRAPH, "boss_tentacle_sweep", dir, arena)
 	AudioSfx.play("warn_parry", 0.05, 0.0)
@@ -208,4 +255,4 @@ func _end_laser() -> void:
 	_laser_state = LaserState.IDLE
 	_laser_timer = 0.0
 	_laser_beam_timer = 0.0
-	_laser_cd = LASER_COOLDOWN
+	_laser_cd = float(_act_def("laser_cd"))
