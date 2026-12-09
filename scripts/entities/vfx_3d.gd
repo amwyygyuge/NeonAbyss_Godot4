@@ -26,6 +26,11 @@ var _tex_impact_star: Texture2D = null
 var _tex_slash_brush: Texture2D = null
 
 var _lights: Array[Dictionary] = []
+## Web 用贴地光晕精灵替代临时 OmniLight：Compatibility 下每多一盏灯都是全场逐像素成本，
+## 而且灯数变化会触发着色器变体编译（切枪/首次拾取那样的一顿）。
+var _glow_sprites: Array[Dictionary] = []
+var _glow_tex: Texture2D = null
+var _glow_compat: bool = false
 var _smokes: Array[Dictionary] = []
 var _flames: Array[Dictionary] = []
 var _decals: Array[Dictionary] = []
@@ -72,6 +77,7 @@ func _ready() -> void:
 	_tex_impact_star = _load_tex("res://assets/textures/vfx/vfx_impact_star.png")
 	_tex_slash_brush = _load_tex("res://assets/textures/vfx/vfx_slash_brush.png")
 
+	_glow_compat = OS.has_feature("web") or RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	_font = FontLibrary.ui_font(FontLibrary.Weight.BOLD)
 
 	_debris_mesh_box = BoxMesh.new()
@@ -142,6 +148,10 @@ func clear_all() -> void:
 		if is_instance_valid(d["node"]):
 			d["node"].queue_free()
 	_lights.clear()
+	for g in _glow_sprites:
+		if is_instance_valid(g.get("node")):
+			g["node"].queue_free()
+	_glow_sprites.clear()
 	for d in _smokes:
 		if is_instance_valid(d["node"]):
 			d["node"].queue_free()
@@ -417,6 +427,9 @@ func spawn_debris(pos: Vector2, tint: Color, count: int = 8, impulse_scale: floa
 
 
 func spawn_glow(pos: Vector2, color: Color, radius_2d: float, duration: float = 0.25, alpha: float = 0.45) -> void:
+	if _glow_compat:
+		_spawn_glow_sprite(pos, color, radius_2d, duration, alpha)
+		return
 	if _lights.size() >= 18:
 		var old: Dictionary = _lights.pop_front()
 		if is_instance_valid(old["node"]):
@@ -437,6 +450,42 @@ func spawn_glow(pos: Vector2, color: Color, radius_2d: float, duration: float = 
 		"life": duration,
 		"max_life": maxf(duration, 0.05),
 		"base_energy": energy,
+	})
+
+
+func _spawn_glow_sprite(pos: Vector2, color: Color, radius_2d: float, duration: float, alpha: float) -> void:
+	if _glow_tex == null:
+		_glow_tex = load("res://assets/textures/vfx/ground_glow.png") as Texture2D
+	if _glow_tex == null:
+		return
+	if _glow_sprites.size() >= 24:
+		var old: Dictionary = _glow_sprites.pop_front()
+		if is_instance_valid(old["node"]):
+			old["node"].queue_free()
+	var sprite := Sprite3D.new()
+	sprite.texture = _glow_tex
+	sprite.shaded = false
+	sprite.transparent = true
+	sprite.rotation_degrees.x = -90.0
+	sprite.position = Arena3DStage.to_world(pos, 0.035)
+	sprite.pixel_size = clampf(radius_2d * S * 2.6, 0.6, 6.0) / maxf(float(_glow_tex.get_width()), 1.0)
+	sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_texture = _glow_tex
+	mat.albedo_color = Color(color.r, color.g, color.b, clampf(alpha, 0.0, 1.0))
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	sprite.material_override = mat
+	add_child(sprite)
+	_glow_sprites.append({
+		"node": sprite,
+		"mat": mat,
+		"base_alpha": clampf(alpha, 0.0, 1.0),
+		"life": duration,
+		"max_life": maxf(duration, 0.05),
 	})
 
 
@@ -1024,6 +1073,20 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 		else:
 			var t: float = float(d["life"]) / float(d["max_life"])
 			(d["node"] as OmniLight3D).light_energy = float(d["base_energy"]) * (t * t)
+
+	# 1b. Web 贴地光晕精灵淡出
+	for i in range(_glow_sprites.size() - 1, -1, -1):
+		var gd: Dictionary = _glow_sprites[i]
+		var node: Sprite3D = gd["node"]
+		gd["life"] = float(gd["life"]) - delta
+		if float(gd["life"]) <= 0.0 or not is_instance_valid(node):
+			if is_instance_valid(node):
+				node.queue_free()
+			_glow_sprites.remove_at(i)
+			continue
+		var gt: float = float(gd["life"]) / float(gd["max_life"])
+		var tint: Color = (gd["mat"] as StandardMaterial3D).albedo_color
+		(gd["mat"] as StandardMaterial3D).albedo_color = Color(tint.r, tint.g, tint.b, float(gd["base_alpha"]) * gt * gt)
 
 	# 2. Lit billowing smoke clouds
 	for i in range(_smokes.size() - 1, -1, -1):

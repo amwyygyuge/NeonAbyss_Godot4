@@ -24,22 +24,62 @@ var _levelup_lock_timer: float = 0.0
 var _upgrade_focus_idx: int = 1
 
 
+## Web 首帧要摆的东西太多（GLB、字体、整场舞台），一次做完 Chrome 会判定页面无响应。
+## 这里把启动切成几帧，每帧只做一件事；桌面端仍走同步路径，测试依赖同步建好 arena。
+
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_apply_global_cjk_theme()
+	if OS.has_feature("web"):
+		_boot_web.call_deferred()
+		return
+	_build_hud()
+	_build_overlay()
+	_setup_post_process_layer()
+	_build_arena()
+	_finish_boot()
 
+
+func _boot_web() -> void:
+	_apply_web_quality()
+	# 先出标题：玩家立刻看到界面，后面几帧再补 3D 舞台。
+	_build_hud()
+	hud.show_title()
+	await get_tree().process_frame
+	_build_overlay()
+	await get_tree().process_frame
+	_setup_post_process_layer()
+	await get_tree().process_frame
+	_build_arena()
+	await get_tree().process_frame
+	_finish_boot()
+
+
+## Web（尤其是 M1 Air 这类核显/无风扇机器）：省掉多重采样与最贵的那级后处理。
+func _apply_web_quality() -> void:
+	var vp := get_viewport()
+	if vp != null:
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+
+
+func _build_hud() -> void:
+	hud = GameHUD.new()
+	add_child(hud)
+
+
+func _build_overlay() -> void:
+	overlay = RoomOverlayUI.new()
+	add_child(overlay)
+
+
+func _build_arena() -> void:
 	arena = CombatArena.new()
 	arena.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(arena)
 
-	_setup_post_process_layer()
 
-	hud = GameHUD.new()
-	add_child(hud)
-
-	overlay = RoomOverlayUI.new()
-	add_child(overlay)
-
+func _finish_boot() -> void:
 	_connect_signals()
 	arena.preview_stage(RoomLibrary.DEFAULT_STAGE_ID)
 	hud.show_title()

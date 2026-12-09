@@ -6,6 +6,7 @@ extends Node3D
 ## - Sidearm Quick-Fire (I): Instantly snaps out equipped firearm (Pulse Rifle / Neon Shotgun / Rail Cannon) mid-combo!
 
 const HAND_TEX_PATH := "res://assets/weapons/cyber_grip_hand.png"
+const KATANA_TEX_PATH := "res://assets/weapons/weapon_cyber_katana.png"
 
 var weapon_id: String = "cyber_katana"
 var active_melee_id: String = "cyber_katana"
@@ -51,6 +52,8 @@ var riposte_ratio: float = 0.0
 var _guard_impact: float = 0.0
 var _melee_hit_timer: float = 0.0
 var _pending_melee: Callable
+## 切枪时不再现场 load：开局把所有武器贴图读进缓存，切换只做赋值。
+var _weapon_tex_cache: Dictionary = {}
 
 func cancel_pending_melee() -> void:
 	_pending_melee = Callable()
@@ -139,7 +142,18 @@ func _ready() -> void:
 	_charge_beam.visible = false
 	_muzzle_marker.add_child(_charge_beam)
 
+	_preload_weapon_textures()
 	_apply_visual_weapon("cyber_katana")
+
+
+func _preload_weapon_textures() -> void:
+	for wid in GameData.PRIMARY_WEAPONS:
+		var cfg: Dictionary = GameData.PRIMARY_WEAPONS[wid]
+		var tex_path: String = str(cfg.get("texture_path", ""))
+		if tex_path != "" and ResourceLoader.exists(tex_path):
+			_weapon_tex_cache[wid] = load(tex_path) as Texture2D
+	if ResourceLoader.exists(KATANA_TEX_PATH):
+		_weapon_tex_cache["cyber_katana"] = load(KATANA_TEX_PATH) as Texture2D
 
 
 func set_active_melee(_new_melee_id: String) -> void:
@@ -166,9 +180,9 @@ func _apply_visual_weapon(vis_id: String) -> void:
 	config = {} if is_melee_vis else GameData.PRIMARY_WEAPONS[vis_id]
 	_equip_pop = 0.58
 	_draw_flash = 0.18
-	var tex_path: String = str(config.get("texture_path", "res://assets/weapons/weapon_cyber_katana.png" if is_melee_vis else ""))
-	if tex_path != "" and ResourceLoader.exists(tex_path):
-		_weapon_sprite.texture = load(tex_path) as Texture2D
+	var cached: Texture2D = _weapon_tex_cache.get(vis_id, null)
+	if cached != null:
+		_weapon_sprite.texture = cached
 
 	var px_size: float = 0.0026
 	if is_melee_vis:

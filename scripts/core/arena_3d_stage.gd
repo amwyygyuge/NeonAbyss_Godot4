@@ -73,6 +73,8 @@ var _beacon_lights: Array[OmniLight3D] = []
 var _rain_mesh: MultiMeshInstance3D = null
 var _rain_drops: Array[Vector3] = []
 var _time: float = 0.0
+var _scenes_ready: bool = false
+var _pending_room: RoomData = null
 ## 灯光/广告牌这类装饰动画按 15Hz 更新：省下每帧的灯光与材质重传（WebGL2 上开销明显）。
 var _deco_accum: float = 0.0
 const DECO_TICK: float = 0.066
@@ -95,12 +97,16 @@ static func to_2d(v: Vector3) -> Vector2:
 
 func _ready() -> void:
 	is_web_compat = OS.has_feature("web") or (RenderingServer.get_current_rendering_method() == "gl_compatibility")
-	_preload_3d_scenes()
 	_setup_environment()
 	_setup_lighting()
 	_build_cyber_rain()
 	_setup_camera()
-	load_room(RoomLibrary.get_stage())
+	if is_web_compat:
+		_build_stage_async.call_deferred()
+	else:
+		_preload_3d_scenes()
+		_scenes_ready = true
+		load_room(RoomLibrary.get_stage())
 
 
 func _use_compat_lighting() -> bool:
@@ -202,31 +208,51 @@ func _collect_meshes(node: Node) -> void:
 		_collect_meshes(child)
 
 
-func _preload_3d_scenes() -> void:
-	var prop_paths: Dictionary = {
-		"gurney": "res://assets/models/prop_gurney.glb",
-		"terminal": "res://assets/models/prop_terminal.glb",
-		"crate": "res://assets/models/prop_crate.glb",
-	}
-	for k in prop_paths.keys():
-		var p: String = str(prop_paths[k])
-		if ResourceLoader.exists(p):
-			_prop_scenes[k] = load(p) as PackedScene
+const PROP_SCENE_PATHS: Dictionary = {
+	"gurney": "res://assets/models/prop_gurney.glb",
+	"terminal": "res://assets/models/prop_terminal.glb",
+	"crate": "res://assets/models/prop_crate.glb",
+}
+const ARCH_SCENE_PATHS: Dictionary = {
+	"pillar": "res://assets/models/arch_pillar.glb",
+	"barrier": "res://assets/models/arch_barrier.glb",
+	"beacon": "res://assets/models/arch_beacon_tower.glb",
+	"pit_ring": "res://assets/models/arch_pit_ring.glb",
+}
 
-	var arch_paths: Dictionary = {
-		"pillar": "res://assets/models/arch_pillar.glb",
-		"barrier": "res://assets/models/arch_barrier.glb",
-		"beacon": "res://assets/models/arch_beacon_tower.glb",
-		"pit_ring": "res://assets/models/arch_pit_ring.glb",
-	}
-	for k in arch_paths.keys():
-		var p: String = str(arch_paths[k])
-		if ResourceLoader.exists(p):
-			_arch_scenes[k] = load(p) as PackedScene
+
+func _preload_3d_scenes() -> void:
+	for k in PROP_SCENE_PATHS:
+		_load_scene_into(_prop_scenes, k, str(PROP_SCENE_PATHS[k]))
+	for k in ARCH_SCENE_PATHS:
+		_load_scene_into(_arch_scenes, k, str(ARCH_SCENE_PATHS[k]))
+
+
+func _load_scene_into(into: Dictionary, key: String, path: String) -> void:
+	if not ResourceLoader.exists(path):
+		return
+	var scene := load(path) as PackedScene
+	if scene != null:
+		into[key] = scene
+
+
+## Web：GLB 逐个跨帧加载，避免一个长任务把主线程堵死（Chrome 会弹“页面无响应”）。
+func _build_stage_async() -> void:
+	for k in PROP_SCENE_PATHS:
+		await get_tree().process_frame
+		_load_scene_into(_prop_scenes, k, str(PROP_SCENE_PATHS[k]))
+	for k in ARCH_SCENE_PATHS:
+		await get_tree().process_frame
+		_load_scene_into(_arch_scenes, k, str(ARCH_SCENE_PATHS[k]))
+	_scenes_ready = true
+	load_room(_pending_room if _pending_room != null else RoomLibrary.get_stage())
 
 
 func load_room(room: RoomData) -> void:
 	if room == null:
+		return
+	if not _scenes_ready:
+		_pending_room = room
 		return
 	current_stage_id = room.id
 	current_half_size = room.half_size
@@ -343,6 +369,10 @@ func _apply_theme_environment(theme: Dictionary) -> void:
 		env.tonemap_exposure = COMPAT_EXPOSURE if compat else DESKTOP_EXPOSURE
 		env.glow_intensity = COMPAT_GLOW_INTENSITY if compat else DESKTOP_GLOW_INTENSITY
 		env.glow_bloom = COMPAT_GLOW_BLOOM if compat else DESKTOP_GLOW_BLOOM
+		if compat:
+			# 最宽的两级辉光模糊占大头调，Web 上关掉对观感影响很小。
+			env.set_glow_level(5, 0.0)
+			env.set_glow_level(6, 0.0)
 		env.volumetric_fog_albedo = theme.get("fog_albedo", Color(0.15, 0.23, 0.40, 1.0))
 	if _sun_light != null:
 		_sun_light.light_color = theme.get("key_color", Color(0.72, 0.85, 1.0, 1.0))
@@ -360,7 +390,8 @@ func _setup_lighting() -> void:
 	_sun_light.shadow_normal_bias = 0.65
 	_sun_light.shadow_opacity = 0.84
 	_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	_sun_light.directional_shadow_max_distance = 42.0
+	# WebGL2 阴影贴图分辨率吃紧：拉近取景距离能少渲一大片场景外投影体。
+	_sun_light.directional_shadow_max_distance = 30.0 if _use_compat_lighting() else 42.0
 	_sun_light.rotation_degrees = Vector3(-50.0, 26.0, 0.0)
 	add_child(_sun_light)
 
