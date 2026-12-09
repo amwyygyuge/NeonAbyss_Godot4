@@ -1,9 +1,8 @@
-[gd_resource type="AudioBusLayout" load_steps=2 format=3]
+[gd_resource type="AudioBusLayout" format=3 uid="uid://bf40ifg3ofbxl"]
 
 [sub_resource type="AudioEffectLowPassFilter" id="AudioEffectLowPassFilter_bgm"]
 resource_name = "LowPass"
 cutoff_hz = 20000.0
-resonance = 0.5
 
 [resource]
 bus/1/name = &"BGM"
