@@ -129,20 +129,17 @@
 
 ---
 
-## 7. 场景组件随 SAN 变化预留架构（本期仅留口子，暂不启用）
+## 7. 场景组件配色边界（SAN 不参与装饰物染色）
 
-为方便后续将**外景霓虹广告牌、能源锚桩、护栏、摩天楼窗灯、可破坏家具**也接入 SAN 双向异变，`Arena3DStage` 已在底层预留完整零开销协议：
+SAN 双向异变**只作用于地板与节奏**，不参与任何场景装饰物配色：
 
-1. **总控开关**：`Arena3DStage.enable_prop_san_morph: bool = false`（默认为 `false`，运行期直接早退，零性能开销）。
-2. **统一组件注册表**：所有 3D 场景组件在创建时均已调用：
-   ```gdscript
-   register_san_reactive_component(node: Node3D, role: String, cyber_meta: Dictionary = {}, abyss_meta: Dictionary = {})
-   ```
-   支持 5 类角色标签：`"billboard"`（霓虹大牌）、`"landmark"`（井环/灯塔）、`"pillar"`（锚桩）、`"prop"`（护栏/可破坏家具）、`"skyline"`（远景大楼）。
-3. **每帧驱动钩子**：`Arena3DStage._update_san_reactive_components(delta, madness, hyperclock)` 已接入主循环。未来实装时只需：
-   - 为 `billboard` 准备一张低 SAN 异变图（如古神邪眼/乱码招牌），填入 `abyss_meta["tex"]` 并在 `madness > 0.65` 时按脉冲切换；
-   - 为 `pillar` / `landmark` 挂载可选血肉藤蔓子网格或切换自发光色带；
-   - 将 `enable_prop_san_morph = true` 即可全图生效，无需改动任何业务流程代码。
+| 层 | SAN 是否影响 | 说明 |
+| :--- | :--- | :--- |
+| 地板 `arena_floor_abyss.gdshader` | 是 | `san_madness` / `san_cyber_overclock` / `abyss_breach` 三个 uniform 驱动暗紫脉络与青蓝战术网格 |
+| 环境光 / 主光 / 雨丝色 | 是 | `step_stage` 内低 SAN 时向 `SAN_AMBIENT_ABYSS` / `SAN_KEY_ABYSS` / `SAN_RAIN_ABYSS` 插值，压暗并偏暖红 |
+| 建筑、锚桩、护栏、摩天楼、广告牌、警示灯 | 否 | 恒为关卡原色；此前尝试的组件级叠加染色（`register_san_reactive_component` + 共享 emissive overlay、广告牌色调偏移）已移除，避免整场发红、削弱敌人红圈与弹幕的读招优先级 |
+
+节奏类反馈（灯频、广告牌掉落闪断频率）仍随 SAN 加快，但颜色不改。
 
 ---
 
