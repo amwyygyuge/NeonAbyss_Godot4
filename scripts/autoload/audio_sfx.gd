@@ -257,20 +257,14 @@ func reset_audio_defaults() -> void:
 	settings_changed.emit()
 
 
+## 总线由 `default_bus_layout.tres` 声明。Web 单线程下运行时 `AudioServer.add_bus()` 会打乱
+## JS 侧总线数组并切断 Master→destination（godot#119026），所以这里只取布局里已有的低通。
 func _setup_audio_buses() -> void:
-	for bus_name in [BUS_BGM, BUS_AMBIENCE, BUS_SFX, BUS_UI]:
-		if AudioServer.get_bus_index(bus_name) < 0:
-			var idx: int = AudioServer.bus_count
-			AudioServer.add_bus(idx)
-			AudioServer.set_bus_name(idx, bus_name)
-			AudioServer.set_bus_send(idx, "Master")
-
 	var bgm_idx: int = AudioServer.get_bus_index(BUS_BGM)
-	if bgm_idx >= 0:
-		_bgm_lpf = AudioEffectLowPassFilter.new()
-		_bgm_lpf.cutoff_hz = 20000.0
-		_bgm_lpf.resonance = 0.5
-		AudioServer.add_bus_effect(bgm_idx, _bgm_lpf)
+	if bgm_idx < 0 or AudioServer.get_bus_effect_count(bgm_idx) <= 0:
+		push_error("AudioSfx: default_bus_layout.tres 缺少 BGM 总线或低通效果")
+		return
+	_bgm_lpf = AudioServer.get_bus_effect(bgm_idx, 0) as AudioEffectLowPassFilter
 
 
 func _setup_players() -> void:

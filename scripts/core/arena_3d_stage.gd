@@ -11,6 +11,27 @@ extends Node3D
 const WORLD_SCALE: float = 0.01 # 100 logical px = 1.0 meter
 const PIT_RADIUS_WORLD: float = 2.45
 
+## Compatibility(Web) 与 Forward+ 的亮度对齐系数：同机位同 SAN 截图实测，
+## Compatibility 无 SSAO/SSIL/体积雾，直接套桌面参数会偏亮，所以主光与环境光要压低。
+const COMPAT_KEY_MULT: float = 0.6
+const COMPAT_AMBIENT_MULT: float = 0.30
+const COMPAT_EXPOSURE: float = 0.88
+const COMPAT_GLOW_INTENSITY: float = 0.70
+const COMPAT_GLOW_BLOOM: float = 0.10
+## SAN 驱动的整场景异变参数（低 SAN 腐蚀 / 高 SAN 精密）。
+const SAN_ABYSS_TINT: Color = Color(0.86, 0.10, 0.34, 1.0)
+const SAN_CYBER_TINT: Color = Color(0.0, 0.78, 1.0, 1.0)
+const SAN_OVERLAY_ENERGY: float = 0.22
+const SAN_AMBIENT_ABYSS: Color = Color(0.34, 0.07, 0.26, 1.0)
+const SAN_KEY_ABYSS: Color = Color(1.0, 0.42, 0.62, 1.0)
+const SAN_RAIN_ABYSS: Color = Color(0.95, 0.22, 0.34, 1.0)
+const SAN_BILLBOARD_GLITCH_THRESHOLD: float = 0.45
+const SAN_FLICKER_BASE_HZ: float = 3.4
+const SAN_FLICKER_ABYSS_HZ: float = 9.0
+const DESKTOP_EXPOSURE: float = 1.06
+const DESKTOP_GLOW_INTENSITY: float = 0.56
+const DESKTOP_GLOW_BLOOM: float = 0.10
+
 var camera: Camera3D = null
 var current_half_size: Vector2 = Vector2(1160.0, 820.0)
 var current_theme: Dictionary = {}
@@ -25,11 +46,13 @@ var _stage_intensity: int = 0 # 0 = Wave 1..3 Sealed, 1 = Wave 4..6 Leaking, 2 =
 
 # --- SAN Reactive Visual Architecture Hooks ---
 var enable_floor_san_morph: bool = true      # Live: drives arena_floor_abyss.gdshader SAN uniforms
-var enable_prop_san_morph: bool = false      # Reserved hook: set true once dual-state prop assets are wired
+var enable_prop_san_morph: bool = true       # Prop / pillar / skyline emissive overlay driven by SAN
 var _san_madness_smooth: float = 0.0         # 0..1 (low SAN corruption)
 var _san_hyperclock_smooth: float = 0.0      # 0..1 (high SAN cyber grid)
 var _abyss_breach_smooth: float = 0.0        # 0..1 (wave escalation / pit breach)
-var _san_reactive_components: Array[Dictionary] = [] # Reserved registry for future component SAN morphing
+var _san_reactive_components: Array[Dictionary] = []
+var _san_overlay_active: bool = false
+var _san_overlay_mats: Array[StandardMaterial3D] = []
 
 var _world_env: WorldEnvironment = null
 var _sun_light: DirectionalLight3D = null
@@ -110,8 +133,9 @@ func set_san_visual_state(madness_ratio: float, hyperclock_ratio: float) -> void
 	_san_hyperclock_smooth = lerpf(_san_hyperclock_smooth, clampf(hyperclock_ratio, 0.0, 1.0), 0.10)
 
 
-## Reserved Registration API for Future Component-Level SAN Morphing (Billboards / Pillars / Props / Skyline).
-## Components registered here are tracked cleanly with zero runtime overhead while enable_prop_san_morph == false.
+## Component-level SAN morph registry: props / pillars / skyline / billboards get one
+## shared emissive overlay so the whole stage visibly "rots" as SAN drops, and reads
+## cyan-precise when SAN is high. Zero cost while enable_prop_san_morph stays false.
 func register_san_reactive_component(node: Node3D, role: String, cyber_meta: Dictionary = {}, abyss_meta: Dictionary = {}) -> void:
 	if node == null:
 		return
@@ -124,15 +148,54 @@ func register_san_reactive_component(node: Node3D, role: String, cyber_meta: Dic
 	})
 
 
-## Reserved Per-Frame Hook for Future Component-Level SAN Morphing.
-## Intentionally a no-op until enable_prop_san_morph is turned on and dual-state assets are assigned.
-func _update_san_reactive_components(_delta: float, _madness: float, _hyperclock: float) -> void:
+func _update_san_reactive_components(_delta: float, madness: float, hyperclock: float) -> void:
 	if not enable_prop_san_morph:
 		return
-	# Future implementation slot:
-	# - Swap billboard textures (Normal Sector-09 <-> Corrupted Eldritch Eye / Glitch Text)
-	# - Toggle abyssal tendril sub-meshes on anchor pillars & props when _madness > 0.65
-	# - Tint skyline window emissives toward Cyber Cyan (_hyperclock) or Crimson Void (_madness)
+	var abyss_weight: float = clampf(madness * 1.15 - hyperclock * 0.85, 0.0, 1.0)
+	var cyber_weight: float = clampf(hyperclock, 0.0, 1.0)
+	if abyss_weight <= 0.002 and cyber_weight <= 0.002:
+		if _san_overlay_active:
+			_apply_san_overlay(Color(0.0, 0.0, 0.0, 0.0), 0.0)
+		return
+	var tint: Color = SAN_ABYSS_TINT if abyss_weight >= cyber_weight else SAN_CYBER_TINT
+	var weight: float = maxf(abyss_weight, cyber_weight)
+	_apply_san_overlay(tint, weight)
+
+
+## One emissive pass over every registered mesh: overlay materials are collected once,
+## then only their alpha changes per frame.
+func _apply_san_overlay(tint: Color, weight: float) -> void:
+	if _san_overlay_mats.is_empty():
+		_collect_overlay_mats()
+	var energy: float = weight * SAN_OVERLAY_ENERGY
+	for overlay in _san_overlay_mats:
+		overlay.albedo_color = Color(tint.r, tint.g, tint.b, energy)
+	_san_overlay_active = weight > 0.002
+
+
+func _collect_overlay_mats() -> void:
+	for comp in _san_reactive_components:
+		var node: Node3D = comp.get("node", null)
+		if not is_instance_valid(node) or str(comp.get("role", "")) == "billboard":
+			continue # 广告牌走自己的 albedo 染色，重复叠加会过曝
+		_collect_meshes(node)
+
+
+func _collect_meshes(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if not mi.material_overlay is StandardMaterial3D:
+			var overlay := StandardMaterial3D.new()
+			overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			overlay.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			overlay.cull_mode = BaseMaterial3D.CULL_DISABLED
+			overlay.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+			overlay.albedo_color = Color(0.0, 0.0, 0.0, 0.0)
+			mi.material_overlay = overlay
+		_san_overlay_mats.append(mi.material_overlay as StandardMaterial3D)
+	for child in node.get_children():
+		_collect_meshes(child)
 
 
 func _preload_3d_scenes() -> void:
@@ -172,6 +235,7 @@ func load_room(room: RoomData) -> void:
 	_searchlights.clear()
 	_billboard_mats.clear()
 	_san_reactive_components.clear()
+	_san_overlay_mats.clear()
 	_floor_shader_mat = null
 	_pit_vortex_mesh = null
 	_pit_grate_mesh = null
@@ -271,15 +335,14 @@ func _apply_theme_environment(theme: Dictionary) -> void:
 		env.ssr_enabled = not compat
 		env.volumetric_fog_enabled = not compat
 		env.ambient_light_color = theme.get("ambient_color", Color(0.14, 0.21, 0.34, 1.0))
-		env.ambient_light_energy = float(theme.get("ambient_energy", 0.58)) * (1.65 if compat else 1.0)
-		env.tonemap_exposure = 1.22 if compat else 1.06
-		env.glow_intensity = 0.76 if compat else 0.56
-		env.glow_bloom = 0.18 if compat else 0.10
-		env.adjustment_brightness = 1.08 if compat else 1.00
+		env.ambient_light_energy = float(theme.get("ambient_energy", 0.58)) * (COMPAT_AMBIENT_MULT if compat else 1.0)
+		env.tonemap_exposure = COMPAT_EXPOSURE if compat else DESKTOP_EXPOSURE
+		env.glow_intensity = COMPAT_GLOW_INTENSITY if compat else DESKTOP_GLOW_INTENSITY
+		env.glow_bloom = COMPAT_GLOW_BLOOM if compat else DESKTOP_GLOW_BLOOM
 		env.volumetric_fog_albedo = theme.get("fog_albedo", Color(0.15, 0.23, 0.40, 1.0))
 	if _sun_light != null:
 		_sun_light.light_color = theme.get("key_color", Color(0.72, 0.85, 1.0, 1.0))
-		_sun_light.light_energy = float(theme.get("key_energy", 1.12)) * (1.22 if compat else 1.0)
+		_sun_light.light_energy = float(theme.get("key_energy", 1.12)) * (COMPAT_KEY_MULT if compat else 1.0)
 
 
 func _setup_lighting() -> void:
@@ -1011,20 +1074,25 @@ func step_stage(delta: float, target_2d: Vector2, kick_2d: Vector2, shake_2d: Ve
 			var tilt_z: float = -34.0 if si == 0 else 34.0
 			sl.rotation_degrees = Vector3(26.0 + cos(_time * 0.38 + float(si)) * 8.0, sweep_y, tilt_z)
 
-	# Subtle organic neon billboard electrical flicker
+	# Billboard electrical flicker: SAN 越低闪烁越凶，并逐渐被深渊色污染
 	for bm_i in range(_billboard_mats.size()):
 		var bm := _billboard_mats[bm_i]
-		var flk: float = 1.32 + 0.10 * sin(_time * 3.4 + float(bm_i) * 1.9)
-		if fmod(_time * 7.3 + float(bm_i) * 3.1, 11.0) > 10.75:
-			flk *= 0.62
-		bm.albedo_color = Color(flk, flk, flk, 0.96)
+		var flicker_hz: float = lerpf(SAN_FLICKER_BASE_HZ, SAN_FLICKER_ABYSS_HZ, _san_madness_smooth)
+		var flk: float = 1.32 + 0.10 * sin(_time * flicker_hz + float(bm_i) * 1.9)
+		var dropout_cycle: float = fmod(_time * (7.3 + _san_madness_smooth * 6.0) + float(bm_i) * 3.1, 11.0)
+		if dropout_cycle > 11.0 - lerpf(0.25, 2.2, _san_madness_smooth):
+			flk *= 0.35
+		var billboard_tint: Color = Color(flk, flk, flk).lerp(SAN_ABYSS_TINT, _san_madness_smooth * SAN_BILLBOARD_GLITCH_THRESHOLD)
+		bm.albedo_color = Color(billboard_tint.r, billboard_tint.g, billboard_tint.b, 0.96)
 
 	# Corner aviation warning beacons
 	for bi in range(_beacon_lights.size()):
 		var bl := _beacon_lights[bi]
 		if is_instance_valid(bl):
-			var blink: float = 0.45 + 0.55 * sin(_time * (4.2 if _stage_intensity < 2 else 8.8) + float(bi) * 1.57)
+			var blink_hz: float = lerpf(4.2 if _stage_intensity < 2 else 8.8, 12.5, _san_madness_smooth)
+			var blink: float = 0.45 + 0.55 * sin(_time * blink_hz + float(bi) * 1.57)
 			bl.light_energy = (2.2 + 2.4 * blink) * (1.2 if _use_compat_lighting() else 1.0)
+			bl.light_color = Color(1.0, 0.18, 0.24, 1.0).lerp(SAN_ABYSS_TINT, _san_madness_smooth * 0.6)
 
 	# Prop hit shakes
 	for ob in obstacles:
@@ -1043,8 +1111,11 @@ func step_stage(delta: float, target_2d: Vector2, kick_2d: Vector2, shake_2d: Ve
 		var l := _neon_lights[i]
 		if is_instance_valid(l) and i < _neon_base_colors.size():
 			var base_c: Color = _neon_base_colors[i]
-			var freq: float = (2.4 if _stage_intensity == 0 else (5.0 if _stage_intensity == 1 else 7.6)) + float(i) * 0.35
+			base_c = base_c.lerp(SAN_ABYSS_TINT, _san_madness_smooth * 0.55).lerp(SAN_CYBER_TINT, _san_hyperclock_smooth * 0.45)
+			var base_hz: float = (2.4 if _stage_intensity == 0 else (5.0 if _stage_intensity == 1 else 7.6)) + float(i) * 0.35
+			var freq: float = base_hz + _san_madness_smooth * 3.5
 			var pulse: float = 1.0 + (0.09 if _stage_intensity == 0 else 0.22) * sin(_time * freq + float(i))
+			pulse += 0.18 * _san_madness_smooth * sin(_time * freq * 2.3 + float(i) * 1.7)
 			if _stage_intensity == 2:
 				l.light_color = base_c.lerp(GameData.COLOR_ABYSS_CRIMSON if i % 2 == 0 else GameData.COLOR_ABYSS_PURPLE, 0.68)
 			elif _stage_intensity == 1:
@@ -1056,17 +1127,28 @@ func step_stage(delta: float, target_2d: Vector2, kick_2d: Vector2, shake_2d: Ve
 	if _world_env != null and _world_env.environment != null:
 		var env := _world_env.environment
 		var base_amb: Color = current_theme.get("ambient_color", Color(0.14, 0.21, 0.34))
-		var target_amb: Color = base_amb.lerp(Color(0.26, 0.12, 0.32), _san_madness_smooth * 0.26)
+		var target_amb: Color = base_amb.lerp(SAN_AMBIENT_ABYSS, _san_madness_smooth * 0.50)
+		if _san_hyperclock_smooth > 0.001:
+			target_amb = target_amb.lerp(GameData.COLOR_CYBER_CYAN, _san_hyperclock_smooth * 0.10)
 		if _stage_intensity == 2:
 			target_amb = target_amb.lerp(Color(0.24, 0.08, 0.22), 0.32)
 		env.ambient_light_color = target_amb
+	if _sun_light != null:
+		_sun_light.light_color = current_theme.get("key_color", Color(0.72, 0.85, 1.0, 1.0)).lerp(SAN_KEY_ABYSS, _san_madness_smooth * 0.35)
+		_sun_light.light_energy = float(current_theme.get("key_energy", 1.12)) * (COMPAT_KEY_MULT if _use_compat_lighting() else 1.0) * lerpf(1.0, 0.86, _san_madness_smooth)
 
 	if _rain_mesh != null and _rain_mesh.visible:
+		var rain_mat := _rain_mesh.material_override as StandardMaterial3D
+		if rain_mat != null:
+			var dry_col := Color(0.55, 0.86, 1.0, 0.095)
+			var wet_col := Color(SAN_RAIN_ABYSS.r, SAN_RAIN_ABYSS.g, SAN_RAIN_ABYSS.b, 0.16)
+			rain_mat.albedo_color = dry_col.lerp(wet_col, _san_madness_smooth)
 		var mm := _rain_mesh.multimesh
 		var slant_basis := Basis(Vector3(0, 0, 1), -0.14)
+		var fall_speed: float = lerpf(14.8, 22.0, _san_madness_smooth)
 		for i in range(_rain_drops.size()):
 			var d := _rain_drops[i]
-			d += Vector3(-1.4, -14.8, 0.6) * delta
+			d += Vector3(-1.4, -fall_speed, 0.6) * delta
 			if d.y < 0.0:
 				d.y = randf_range(7.0, 11.0)
 				d.x = _cam_current_target.x + randf_range(-11.5, 11.5)
