@@ -15,6 +15,8 @@ const CANISTER_GLB_SCALE: float = 0.9
 ## 眼球 GLB 直径 2.4u，缩到约 1.2u 可见。
 const EYE_GLB_SCALE: float = 0.5
 const EYE_HEIGHT: float = 3.2
+const EGG_SAC_GLB_PATH: String = "res://assets/models/prop_egg_sac.glb"
+const EGG_SAC_GLB_SCALE: float = 1.0
 
 
 var tide_cooldown: float = 14.8
@@ -95,10 +97,8 @@ func on_wave_start(wave_num: int, arena: CombatArena) -> void:
 func spawn_canister(pos: Vector2) -> Dictionary:
 	var root := Node3D.new()
 	root.position = Arena3DStage.to_world(pos, 0.0)
-	var body: Node3D = _instantiate_glb(CANISTER_GLB_PATH, CANISTER_GLB_SCALE)
-	if body != null:
-		root.add_child(body)
-	else:
+	var body: Node3D = AssetLibrary.add_model(root, CANISTER_GLB_PATH, Vector3.ZERO, CANISTER_GLB_SCALE)
+	if body == null:
 		body = _add_canister_fallback(root)
 	add_child(root)
 
@@ -155,6 +155,10 @@ func _add_canister_fallback(root: Node3D) -> Node3D:
 func spawn_egg_sac(pos: Vector2) -> Dictionary:
 	var root := Node3D.new()
 	root.position = Arena3DStage.to_world(pos, 0.0)
+	add_child(root)
+	var model := AssetLibrary.add_model(root, EGG_SAC_GLB_PATH, Vector3.ZERO, EGG_SAC_GLB_SCALE)
+	if model != null:
+		return _register_egg_sac(root, model, pos)
 	var orb := MeshInstance3D.new()
 	var sp := SphereMesh.new()
 	sp.radius = 0.32
@@ -170,8 +174,11 @@ func spawn_egg_sac(pos: Vector2) -> Dictionary:
 	mat.roughness = 0.35
 	orb.material_override = mat
 	root.add_child(orb)
-	add_child(root)
+	return _register_egg_sac(root, orb, pos)
 
+
+## 卵囊注册：几何回退与 GLB 共用同一份数据与脉冲动画。
+func _register_egg_sac(root: Node3D, visual: Node3D, pos: Vector2) -> Dictionary:
 	var sac: Dictionary = {
 		"pos2d": pos,
 		"radius": 22.0,
@@ -179,7 +186,7 @@ func spawn_egg_sac(pos: Vector2) -> Dictionary:
 		"max_hp": 30.0,
 		"timer": 4.2,
 		"node": root,
-		"orb": orb,
+		"orb": visual,
 	}
 	egg_sacs.append(sac)
 	return sac
@@ -234,10 +241,8 @@ func _build_eye_visual() -> void:
 	var eye_world: Vector3 = Arena3DStage.to_world(eye_pos2d, EYE_HEIGHT)
 	_eye_mesh = Node3D.new()
 	_eye_mesh.position = eye_world
-	var inst: Node3D = _instantiate_glb(EYE_GLB_PATH, EYE_GLB_SCALE)
-	if inst != null:
-		_eye_mesh.add_child(inst)
-	else:
+	var inst: Node3D = AssetLibrary.add_model(_eye_mesh, EYE_GLB_PATH, Vector3.ZERO, EYE_GLB_SCALE)
+	if inst == null:
 		_add_eye_fallback(_eye_mesh)
 	add_child(_eye_mesh)
 
@@ -284,19 +289,6 @@ func _add_eye_fallback(parent: Node3D) -> void:
 	pupil_mat.albedo_color = Color(0.02, 0.01, 0.04)
 	pupil.material_override = pupil_mat
 	parent.add_child(pupil)
-
-
-## 资产缺失时返回 null，调用方走几何回退。
-func _instantiate_glb(path: String, model_scale: float) -> Node3D:
-	if not ResourceLoader.exists(path):
-		return null
-	var scene := load(path) as PackedScene
-	if scene == null:
-		return null
-	var inst := scene.instantiate() as Node3D
-	if inst != null:
-		inst.scale = Vector3.ONE * model_scale
-	return inst
 
 
 func _clear_eye_visual() -> void:

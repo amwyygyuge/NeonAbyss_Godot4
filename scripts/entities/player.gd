@@ -206,7 +206,13 @@ var _overdrive_ready_announced: bool = false
 var _hero_light: OmniLight3D = null
 var _hero_light_boost: float = 0.0
 var _hero_light_color: Color = Color(0.28, 0.88, 1.0, 1.0)
-var _drone_nodes: Array[MeshInstance3D] = []
+var _drone_nodes: Array[Node3D] = []
+
+## 浮游炮美术资产；缺失时回退自发光球体。
+const DRONE_MODEL_PATH: String = "res://assets/models/drone_arc_unit.glb"
+const DRONE_FALLBACK_RADIUS: float = 0.11
+const DRONE_FALLBACK_HEIGHT: float = 0.18
+const DRONE_GLB_SCALE: float = 1.0
 
 var _anim_bank: Dictionary = {}
 var _anim_state: AnimState = AnimState.IDLE
@@ -1267,10 +1273,15 @@ func _sync_drone_meshes() -> void:
 		return
 	var drone_count: int = int(GameData.WEAPONS["arc_drone"]["base_count"]) + (drone_lv - 1)
 	for i in range(drone_count):
+		var model := AssetLibrary.model_or_null(DRONE_MODEL_PATH, DRONE_GLB_SCALE)
+		if model != null:
+			add_child(model)
+			_drone_nodes.append(model)
+			continue
 		var mi := MeshInstance3D.new()
 		var sp := SphereMesh.new()
-		sp.radius = 0.11
-		sp.height = 0.18
+		sp.radius = DRONE_FALLBACK_RADIUS
+		sp.height = DRONE_FALLBACK_HEIGHT
 		mi.mesh = sp
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(0.15, 0.12, 0.22, 1.0)

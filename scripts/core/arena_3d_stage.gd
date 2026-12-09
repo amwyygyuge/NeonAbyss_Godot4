@@ -10,6 +10,7 @@ extends Node3D
 
 const WORLD_SCALE: float = 0.01 # 100 logical px = 1.0 meter
 const PIT_RADIUS_WORLD: float = 2.45
+const SEARCHLIGHT_CONE_TEX: String = "res://assets/textures/helipad/searchlight_cone.png"
 
 ## Compatibility(Web) 与 Forward+ 的亮度对齐系数：同机位同 SAN 截图实测，
 ## Compatibility 无 SSAO/SSIL/体积雾，直接套桌面参数会偏亮，所以主光与环境光要压低。
@@ -721,6 +722,10 @@ func _build_corner_beacon_towers_and_searchlights(_room: RoomData, _theme: Dicti
 	var beam_mat := StandardMaterial3D.new()
 	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	beam_mat.albedo_color = Color(0.45, 0.85, 1.0, 0.065)
+	var cone_tex := AssetLibrary.texture_or_null(SEARCHLIGHT_CONE_TEX)
+	if cone_tex != null:
+		beam_mat.albedo_texture = cone_tex
+		beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	beam_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	beam_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
