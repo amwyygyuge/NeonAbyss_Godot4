@@ -162,11 +162,74 @@ func _run() -> void:
 			check(int(offer.price) < int(offer.base_price), "sale offer has discounted price")
 	check(sale_count == 1 and seen_ids.size() == 6, "shelf has 6 distinct items with 1 discounted offer")
 
-	# Interacting with shop opens modal without consuming route terminals
+	# Interacting with shop opens modal without consuming route terminals.
+	# Use a supply-only shelf here so the keyboard purchase probe cannot consume
+	# an action module that later checks expect to buy themselves.
+	var keyboard_offer: Dictionary = {
+		"category": "supply", "id": "supply_medkit", "name": "纳米急救凝胶",
+		"desc": "", "base_price": 35, "price": 35, "sale": false, "sold": false,
+	}
+	arena.shop_mgr.shelf.clear()
+	for _i in range(6):
+		arena.shop_mgr.shelf.append(keyboard_offer.duplicate(true))
+	arena.shop_mgr.abyss_credits = 2000
 	arena._nearest_interactable = shop_term
 	check(arena.try_interact(), "interact with black_market_shop succeeds")
 	check(game.state == game.GameState.SHOP and game.hud.shop_modal.is_open(), "shop modal opens and enters SHOP state")
 	check(not shop_term.consumed and not route_terms[0].consumed, "opening shop does NOT consume route or shop terminals")
+
+	var shop_modal: InRunShopModal = game.hud.shop_modal
+	var shop_focus: Control = game.get_viewport().gui_get_focus_owner()
+	check(
+		shop_modal._offer_buttons.size() == 6
+		and shop_focus != null
+		and shop_modal._offer_buttons.has(shop_focus)
+		and not (shop_focus as Button).disabled,
+		"shop opens with a buyable offer focused for keyboard purchase"
+	)
+	var focus_before: int = shop_modal._offer_focus_index
+	var arrow_right := InputEventKey.new()
+	arrow_right.keycode = KEY_RIGHT
+	arrow_right.physical_keycode = KEY_RIGHT
+	arrow_right.pressed = true
+	shop_modal._input(arrow_right)
+	check(shop_modal._offer_focus_index != focus_before, "shop Right arrow moves focus between offers")
+	var arrow_left := InputEventKey.new()
+	arrow_left.keycode = KEY_LEFT
+	arrow_left.physical_keycode = KEY_LEFT
+	arrow_left.pressed = true
+	shop_modal._input(arrow_left)
+	check(shop_modal._offer_focus_index == focus_before, "shop Left arrow restores previous offer")
+	var arrow_down := InputEventKey.new()
+	arrow_down.keycode = KEY_DOWN
+	arrow_down.physical_keycode = KEY_DOWN
+	arrow_down.pressed = true
+	shop_modal._input(arrow_down)
+	check(shop_modal._offer_focus_index != focus_before, "shop Down arrow moves focus to the next row")
+	var arrow_up := InputEventKey.new()
+	arrow_up.keycode = KEY_UP
+	arrow_up.physical_keycode = KEY_UP
+	arrow_up.pressed = true
+	shop_modal._input(arrow_up)
+	check(shop_modal._offer_focus_index == focus_before, "shop Up arrow returns to the previous row")
+	var tab_ev := InputEventKey.new()
+	tab_ev.keycode = KEY_TAB
+	tab_ev.physical_keycode = KEY_TAB
+	tab_ev.pressed = true
+	game.get_viewport().push_input(tab_ev)
+	await get_tree().process_frame
+	check(shop_modal._offer_focus_index != focus_before, "shop Tab moves focus to the next offer")
+	var credits_before_buy: int = arena.shop_mgr.abyss_credits
+	var enter_ev := InputEventKey.new()
+	enter_ev.keycode = KEY_ENTER
+	enter_ev.physical_keycode = KEY_ENTER
+	enter_ev.pressed = true
+	game.get_viewport().push_input(enter_ev)
+	var enter_up := enter_ev.duplicate() as InputEventKey
+	enter_up.pressed = false
+	game.get_viewport().push_input(enter_up)
+	await get_tree().process_frame
+	check(arena.shop_mgr.abyss_credits < credits_before_buy, "Enter buys the focused shop offer")
 
 	# Layout check on 720px viewport
 	await get_tree().process_frame
@@ -322,6 +385,15 @@ func _run() -> void:
 	buy_specific("action", "act_double_dash", 65)
 	buy_specific("action", "act_san_preset", 90)
 	game._toggle_pause()
+	check(game.hud._pause_resume_btn.has_focus(), "pause opens with the resume button focused")
+	var pause_focus: Control = game.get_viewport().gui_get_focus_owner()
+	var down_ev := InputEventKey.new()
+	down_ev.keycode = KEY_DOWN
+	down_ev.physical_keycode = KEY_DOWN
+	down_ev.pressed = true
+	game.get_viewport().push_input(down_ev)
+	await get_tree().process_frame
+	check(game.get_viewport().gui_get_focus_owner() != pause_focus, "pause Down arrow moves focus")
 	check(
 		game.hud._pause_build_label.text.contains("本局构筑档案")
 		and game.hud._pause_build_label.text.contains("深渊币：¢")
@@ -336,6 +408,58 @@ func _run() -> void:
 	var runs_after_end: int = SaveManager.best_score
 	game._end_run(false)
 	check(SaveManager.best_score == runs_after_end and game.hud._result_body.text.contains("本局黑市经济"), "result screen settles once and displays in-run black market economy")
+	check(game.hud._result_again_btn.has_focus(), "result screen focuses replay for keyboard-only flow")
+	var result_focus: Control = game.get_viewport().gui_get_focus_owner()
+	var right_ev := InputEventKey.new()
+	right_ev.keycode = KEY_RIGHT
+	right_ev.physical_keycode = KEY_RIGHT
+	right_ev.pressed = true
+	game.get_viewport().push_input(right_ev)
+	await get_tree().process_frame
+	check(game.get_viewport().gui_get_focus_owner() != result_focus, "result Right arrow switches to return-title")
+	var result_enter := InputEventKey.new()
+	result_enter.keycode = KEY_ENTER
+	result_enter.physical_keycode = KEY_ENTER
+	result_enter.pressed = true
+	game.get_viewport().push_input(result_enter)
+	var result_enter_up := result_enter.duplicate() as InputEventKey
+	result_enter_up.pressed = false
+	game.get_viewport().push_input(result_enter_up)
+	await get_tree().process_frame
+	check(game.state == game.GameState.TITLE, "Enter activates the focused return-title button")
+
+	# --- 8. First clear -> unlock feedback -> return-to-title -> title meta refresh ---
+	SaveManager.stage_cleared.clear()
+	SaveManager.unlocked_relics.clear()
+	SaveManager.active_protocols.clear()
+	game._start_run()
+	game._end_run(true)
+	check(
+		game.hud._result_body.text.contains("首通解锁")
+		and game.hud._result_body.text.contains("克苏鲁梦核")
+		and SaveManager.is_protocols_unlocked(),
+		"first clear result announces relic unlock and protocol access"
+	)
+	if DisplayServer.get_name() != "headless" and "--capture-m1" in OS.get_cmdline_user_args():
+		await capture("result_first_clear")
+	game._return_to_title()
+	check(
+		game.state == game.GameState.TITLE
+		and game.hud._title_panel.visible
+		and not game.hud._result_panel.visible
+		and not arena.active,
+		"return-to-title leaves an idle arena on the title screen"
+	)
+	check(
+		game.hud._title_meta_label.text.contains("协议已解锁")
+		and game.hud._title_meta_label.text.contains("遗物 1/1")
+		and SaveManager.is_relic_unlocked("relic_cthulhu_eye"),
+		"title meta exposes the first-clear relic/protocol unlocks"
+	)
+	game._start_run()
+	game._toggle_pause()
+	game.hud.title_requested.emit()
+	check(game.state == game.GameState.TITLE and not game.hud._pause_panel.visible, "pause return-title signal unpauses and closes pause UI")
 
 	# Optional rendered captures for visual inspection
 	if DisplayServer.get_name() != "headless" and "--capture-m1" in OS.get_cmdline_user_args():

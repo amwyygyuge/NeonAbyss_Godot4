@@ -393,6 +393,24 @@ func stop_run() -> void:
 	AudioSfx.stop_bgm(0.65)
 
 
+## 结算/暂停回标题：保留已装配好的停机坪，清掉本局实体并复位可复用状态，
+## 避免回标题后残留敌人、终端、Boss 或死亡姿势。
+func return_to_title() -> void:
+	active = false
+	_boss_ref = null
+	_boss_triggered = false
+	_clear_entities()
+	vfx.clear_all()
+	shop_mgr.reset_for_run()
+	player.reset_for_run()
+	stage.set_stage_intensity(0)
+	stage.reset_camera(Vector2.ZERO)
+	stage.nav.update_flow_to(Vector2.ZERO, true)
+	director.state = RunDirector.StageState.ENTERING
+	room_transition_updated.emit(0.0)
+	interact_prompt_changed.emit(false, "", "", GameData.COLOR_CYBER_CYAN)
+
+
 func _clear_entities() -> void:
 	if mechanics != null:
 		mechanics.reset()

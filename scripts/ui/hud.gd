@@ -9,6 +9,8 @@ extends CanvasLayer
 signal start_game_pressed()
 signal restart_game_pressed()
 signal resume_pressed()
+signal title_requested()
+signal quit_requested()
 signal toggle_aim_pressed()
 signal toggle_mute_pressed()
 signal reduce_flash_toggled(enabled: bool)
@@ -84,10 +86,13 @@ var _upgrade_focus_idx: int = 1
 var _upgrade_locked: bool = false
 var _result_title: Label = null
 var _result_body: Label = null
+var _title_meta_label: Label = null
 var shop_modal: InRunShopModal = null
 var relic_modal: RelicModal = null
 var protocol_modal: ProtocolModal = null
 var _pause_build_label: Label = null
+var _pause_resume_btn: Button = null
+var _result_again_btn: Button = null
 var _credits_cached: int = 0
 var _kills_cached: int = 0
 var _score_cached: int = 0
@@ -278,6 +283,14 @@ func _make_button_style(use_magenta: bool, tint: Color, pad_h: float = 24.0, pad
 	fb.set_corner_radius_all(6)
 	return fb
 
+func _make_focus_style(accent: Color) -> StyleBoxFlat:
+	var fsb := StyleBoxFlat.new()
+	fsb.bg_color = Color(accent.r, accent.g, accent.b, 0.16)
+	fsb.border_color = accent
+	fsb.set_border_width_all(2)
+	fsb.set_corner_radius_all(6)
+	return fsb
+
 func _make_button(text: String, accent: Color, min_size: Vector2 = Vector2(220, 48), font_size: int = 16) -> Button:
 	var use_magenta: bool = (accent.r > 0.55 and accent.g < 0.45)
 	var btn := Button.new()
@@ -289,13 +302,14 @@ func _make_button(text: String, accent: Color, min_size: Vector2 = Vector2(220, 
 	btn.add_theme_font_size_override("font_size", font_size)
 	btn.add_theme_color_override("font_color", Color(0.95, 0.98, 1.0))
 	btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
+	btn.add_theme_color_override("font_focus_color", Color(1.0, 1.0, 1.0))
 	btn.add_theme_color_override("font_pressed_color", Color(0.82, 0.96, 1.0))
 	btn.add_theme_color_override("font_outline_color", Color(0.01, 0.02, 0.04, 0.95))
 	btn.add_theme_constant_override("outline_size", 3)
 	btn.add_theme_stylebox_override("normal", _make_button_style(use_magenta, Color(0.96, 0.98, 1.0, 0.98)))
 	btn.add_theme_stylebox_override("hover", _make_button_style(use_magenta, Color(1.20, 1.22, 1.26, 1.0)))
 	btn.add_theme_stylebox_override("pressed", _make_button_style(use_magenta, Color(0.76, 0.80, 0.88, 1.0)))
-	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.add_theme_stylebox_override("focus", _make_focus_style(accent))
 	btn.mouse_entered.connect(func() -> void: AudioSfx.play_ui("ui_hover", 0.04))
 	return btn
 
@@ -880,6 +894,11 @@ func _build_title_screen() -> void:
 	_style_label(cn_sub, 14, GameData.COLOR_ABYSS_GREEN, 3)
 	left_col.add_child(cn_sub)
 
+	_title_meta_label = Label.new()
+	_title_meta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_style_label(_title_meta_label, 12, Color(0.66, 0.82, 0.94), 2)
+	left_col.add_child(_title_meta_label)
+
 	# Armored 9-Slice Tactical Terminal Panel for briefing & controls
 	var info_card := PanelContainer.new()
 	info_card.custom_minimum_size = Vector2(540, 186)
@@ -931,6 +950,14 @@ func _build_title_screen() -> void:
 	var protocol_btn := _make_button("古神协议 [P]", GameData.COLOR_ABYSS_CRIMSON, Vector2(264, 44), 15)
 	protocol_btn.pressed.connect(func() -> void: protocol_modal.open())
 	prep_row.add_child(protocol_btn)
+
+	if not OS.has_feature("web"):
+		var quit_row := HBoxContainer.new()
+		quit_row.add_theme_constant_override("separation", 12)
+		left_col.add_child(quit_row)
+		var quit_btn := _make_button("退出游戏", Color(0.58, 0.52, 0.62), Vector2(140, 34), 12)
+		quit_btn.pressed.connect(func() -> void: quit_requested.emit())
+		quit_row.add_child(quit_btn)
 	_build_title_audio_modal()
 
 func _build_upgrade_screen() -> void:
@@ -1182,6 +1209,12 @@ func _build_pause_screen() -> void:
 	_style_display_label(title, 22, GameData.COLOR_CYBER_CYAN, 3)
 	vbox.add_child(title)
 
+	var pause_hint := Label.new()
+	pause_hint.text = "Tab / 方向键 选择 · Enter 确认"
+	pause_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(pause_hint, 12, Color(0.66, 0.82, 0.94), 2)
+	vbox.add_child(pause_hint)
+
 	vbox.add_child(_build_audio_mixer_box())
 
 	var flash_btn := _make_button("强冲击帧：开" if not SaveManager.reduce_flash else "强冲击帧：已降低（光敏）", GameData.COLOR_CYBER_CYAN, Vector2(330, 38), 13)
@@ -1195,6 +1228,7 @@ func _build_pause_screen() -> void:
 	vbox.add_child(flash_btn)
 
 	var btn_resume := _make_button("▶  继续战斗 (ESC)", GameData.COLOR_CYBER_CYAN, Vector2(330, 48), 15)
+	_pause_resume_btn = btn_resume
 	btn_resume.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn_resume.pressed.connect(func() -> void: resume_pressed.emit())
 	vbox.add_child(btn_resume)
@@ -1203,6 +1237,20 @@ func _build_pause_screen() -> void:
 	btn_restart.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn_restart.pressed.connect(func() -> void: restart_game_pressed.emit())
 	vbox.add_child(btn_restart)
+
+	var exit_row := HBoxContainer.new()
+	exit_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	exit_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(exit_row)
+
+	var btn_title := _make_button("←  返回标题", Color(0.58, 0.76, 0.92), Vector2(160, 38), 13)
+	btn_title.pressed.connect(func() -> void: title_requested.emit())
+	exit_row.add_child(btn_title)
+
+	if not OS.has_feature("web"):
+		var btn_quit := _make_button("退出游戏", Color(0.72, 0.48, 0.56), Vector2(160, 38), 13)
+		btn_quit.pressed.connect(func() -> void: quit_requested.emit())
+		exit_row.add_child(btn_quit)
 
 func _build_result_screen() -> void:
 	_result_panel = ColorRect.new()
@@ -1235,21 +1283,72 @@ func _build_result_screen() -> void:
 	_style_label(_result_body, 17, Color(0.88, 0.94, 1.0), 2)
 	vbox.add_child(_result_body)
 
-	var btn_again := _make_button("→  再来一局", GameData.COLOR_CYBER_CYAN, Vector2(320, 58), 18)
-	btn_again.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var result_hint := Label.new()
+	result_hint.text = "Tab / 方向键 选择 · Enter 确认 · ESC 返回标题"
+	result_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(result_hint, 12, Color(0.66, 0.82, 0.94), 2)
+	vbox.add_child(result_hint)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 12)
+	vbox.add_child(btn_row)
+
+	var btn_again := _make_button("→  再来一局", GameData.COLOR_CYBER_CYAN, Vector2(260, 58), 18)
+	_result_again_btn = btn_again
 	btn_again.pressed.connect(func() -> void: restart_game_pressed.emit())
-	vbox.add_child(btn_again)
+	btn_row.add_child(btn_again)
+
+	var btn_title := _make_button("←  返回标题", Color(0.58, 0.76, 0.92), Vector2(200, 58), 16)
+	btn_title.pressed.connect(func() -> void: title_requested.emit())
+	btn_row.add_child(btn_title)
+
+	_result_again_btn.focus_neighbor_left = _result_again_btn.get_path_to(btn_title)
+	_result_again_btn.focus_neighbor_right = _result_again_btn.get_path_to(btn_title)
+	btn_title.focus_neighbor_left = btn_title.get_path_to(_result_again_btn)
+	btn_title.focus_neighbor_right = btn_title.get_path_to(_result_again_btn)
+	_result_again_btn.focus_next = _result_again_btn.get_path_to(btn_title)
+	_result_again_btn.focus_previous = _result_again_btn.get_path_to(btn_title)
+	btn_title.focus_next = btn_title.get_path_to(_result_again_btn)
+	btn_title.focus_previous = btn_title.get_path_to(_result_again_btn)
 
 # --- State switches & updates ---
 
+func _release_focus() -> void:
+	var focused: Control = get_viewport().gui_get_focus_owner()
+	if focused != null:
+		focused.release_focus()
+
+
 func show_title() -> void:
+	_refresh_title_meta()
+	_release_focus()
 	_title_panel.visible = true
 	_hud_root.visible = false
 	_upgrade_panel.visible = false
 	_pause_panel.visible = false
 	_result_panel.visible = false
+	_boss_box.visible = false
+
+
+func _refresh_title_meta() -> void:
+	if _title_meta_label == null:
+		return
+	var relic_unlocked: int = 0
+	for relic_id in RelicCatalog.RELIC_ORDER:
+		if SaveManager.is_relic_unlocked(relic_id):
+			relic_unlocked += 1
+	var protocol_state: String = "协议已解锁" if SaveManager.is_protocols_unlocked() else "协议待首通"
+	_title_meta_label.text = "最高分 %d · 通关 %d 次 · 遗物 %d/%d · %s" % [
+		SaveManager.best_score,
+		SaveManager.runs_cleared,
+		relic_unlocked,
+		RelicCatalog.RELIC_ORDER.size(),
+		protocol_state,
+	]
 
 func show_gameplay() -> void:
+	_release_focus()
 	_title_panel.visible = false
 	if _audio_modal != null:
 		_audio_modal.visible = false
@@ -1263,6 +1362,10 @@ func set_pause_visible(v: bool) -> void:
 	_pause_panel.visible = v
 	if v:
 		_sync_audio_sliders()
+		if _pause_resume_btn != null:
+			_pause_resume_btn.grab_focus()
+	else:
+		_release_focus()
 
 func show_upgrade_choices(choices: Array[Dictionary]) -> void:
 	for c in _upgrade_cards_box.get_children():
@@ -1417,6 +1520,8 @@ func show_result(victory: bool, elapsed: float, kills: int, score: int, level: i
 	if shop_modal != null and shop_modal.is_open():
 		shop_modal.close()
 	_result_panel.visible = true
+	if _result_again_btn != null:
+		_result_again_btn.grab_focus()
 	if victory:
 		_result_title.text = "净化完成 // 深渊已净化"
 		_style_label(_result_title, 34, GameData.COLOR_ABYSS_GREEN, 4)
@@ -1431,11 +1536,20 @@ func show_result(victory: bool, elapsed: float, kills: int, score: int, level: i
 	var s_mult: float = float(run_summary.get("score_mult", 1.0))
 	var heat_lv: int = int(run_summary.get("heat", 0))
 	var progress_line: String = "波次 %d/%d · %02d:%02d · 等级 %d\n" % [room_reached, total_rooms, mins, secs, level]
+	var unlock_line: String = ""
+	if bool(run_summary.get("first_clear", false)):
+		var unlock_names: PackedStringArray = PackedStringArray()
+		for relic_id in run_summary.get("new_unlocks", []):
+			var cfg: Dictionary = RelicCatalog.get_relic_cfg(str(relic_id))
+			unlock_names.append(str(cfg.get("name", relic_id)))
+		var reward_text: String = "、".join(unlock_names) if not unlock_names.is_empty() else "古神遗物"
+		unlock_line = "\n★ 首通解锁：%s · 古神协议已开放（返回标题装备）" % reward_text
 	_result_body.text = (
 		progress_line +
 		"击杀 %d · 弹反 %d · 斩杀 %d · 擦弹 %d\n" % [kills, parries, executions, grazes] +
 		"得分 %d (×%.2f) · 理智 %d\n" % [score, s_mult, int(round(san))] +
-		"本局黑市经济：赚 ¢%d / 花 ¢%d · 最高分 %d · 通关 %d 次%s" % [c_earned, c_spent, SaveManager.best_score, SaveManager.runs_cleared, (" · 热力 %d" % heat_lv) if heat_lv > 0 else ""]
+		"本局黑市经济：赚 ¢%d / 花 ¢%d · 最高分 %d · 通关 %d 次%s" % [c_earned, c_spent, SaveManager.best_score, SaveManager.runs_cleared, (" · 热力 %d" % heat_lv) if heat_lv > 0 else ""] +
+		unlock_line
 	)
 
 func update_hp(hp: float, max_hp: float) -> void:
@@ -1596,6 +1710,7 @@ func update_primary_weapon(active_id: String, weapon_order: Array[String]) -> vo
 
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(92, 48)
+		btn.focus_mode = Control.FOCUS_NONE
 		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Color(accent.r * 0.16, accent.g * 0.18, accent.b * 0.24, 0.94) if is_active else Color(0.03, 0.04, 0.08, 0.84)

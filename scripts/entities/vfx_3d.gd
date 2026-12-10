@@ -16,6 +16,16 @@ const DEBRIS_MAX: int = 84
 const DEBRIS_LINGER: float = 4.0
 const DEBRIS_FADE_TIME: float = 0.7
 
+## 爆炸/烟雾/光束是 overdraw 主力：数量封顶与无光照 smoke 共同换取
+## 60fps 预算，视觉层次仍靠核心火焰、冲击环与碎片保留。
+const EXPLOSION_FLAME_MIN: int = 3
+const EXPLOSION_FLAME_MAX: int = 6
+const EXPLOSION_SMOKE_MIN: int = 4
+const EXPLOSION_SMOKE_MAX: int = 7
+const SMOKE_HARD_CAP: int = 48
+const BEAM_SHOCK_RING_COUNT: int = 3
+const BEAM_ARC_STRANDS: int = 1
+
 var camera_ref: Camera3D = null
 
 var _tex_scorch: Texture2D = null
@@ -348,10 +358,10 @@ func clear_all() -> void:
 func spawn_explosion(pos: Vector2, radius_2d: float, col: Color, with_crater: bool = true, debris_count: int = 10) -> void:
 	var flash_col: Color = col.lerp(Color(1.0, 0.50, 0.10), 0.78)
 	# Tier 0: Crisp warm floor spill light (low fog scatter -> zero milky veil!) + shockwaves + ember burst
-	spawn_glow(pos, flash_col, radius_2d * 3.5, 0.72, 1.72)
+	spawn_glow(pos, flash_col, radius_2d * 2.8, 0.72, 1.35)
 	spawn_ring(pos, 10.0, radius_2d * 1.42, flash_col, 0.32, 4.2)
 	spawn_ring(pos, 6.0, radius_2d * 0.85, Color(1.0, 0.94, 0.72), 0.18, 2.4)
-	spawn_burst(pos, flash_col, 32, 140.0, 440.0, 5.4)
+	spawn_burst(pos, flash_col, 24, 140.0, 440.0, 5.4)
 
 	# Tier 1: Sharp deep-charcoal scorch crater with glowing molten orange cracks on wet tiles
 	if with_crater:
@@ -359,7 +369,7 @@ func spawn_explosion(pos: Vector2, radius_2d: float, col: Color, with_crater: bo
 
 	# Tier 2: Hand-drawn high-contrast fiery yellow/orange flame tongues right in the blast heart
 	if _tex_flame != null:
-		var flame_n: int = clampi(int(radius_2d / 18.0), 4, 8)
+		var flame_n: int = clampi(int(radius_2d / 22.0), EXPLOSION_FLAME_MIN, EXPLOSION_FLAME_MAX)
 		for i in range(flame_n):
 			var ang: float = (float(i) / float(flame_n)) * TAU + randf_range(-0.3, 0.3)
 			var dist: float = randf_range(0.05, radius_2d * 0.36) * S
@@ -383,7 +393,8 @@ func spawn_explosion(pos: Vector2, radius_2d: float, col: Color, with_crater: bo
 			})
 
 	# Tier 3: Dark charcoal billowing smoke puffs on perimeter (keeps central lava cracks visible, zero whiteout!)
-	var smoke_n: int = clampi(int(radius_2d / 14.0), 6, 11)
+	# 无光照 + 数量封顶：烟幕仍是暗色体积层，但不再让整屏透明像素做逐灯计算。
+	var smoke_n: int = clampi(int(radius_2d / 18.0), EXPLOSION_SMOKE_MIN, EXPLOSION_SMOKE_MAX)
 	for i in range(smoke_n):
 		var ang: float = (float(i) / float(smoke_n)) * TAU + randf_range(-0.25, 0.25)
 		var dist: float = randf_range(radius_2d * 0.26, radius_2d * 0.72) * S
@@ -391,11 +402,11 @@ func spawn_explosion(pos: Vector2, radius_2d: float, col: Color, with_crater: bo
 		var sp := Sprite3D.new()
 		sp.texture = _tex_smoke
 		sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		sp.shaded = true
+		sp.shaded = false
 		sp.transparent = true
 		sp.pixel_size = randf_range(0.0065, 0.0102) * clampf(radius_2d / 78.0, 0.75, 1.55)
 		sp.position = p3
-		sp.modulate = Color(0.26, 0.23, 0.22, 0.86)
+		sp.modulate = Color(0.30, 0.26, 0.24, 0.82)
 		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(sp)
 		var life: float = randf_range(0.85, 1.45)
@@ -415,14 +426,14 @@ func spawn_explosion(pos: Vector2, radius_2d: float, col: Color, with_crater: bo
 func spawn_smoke_puff(pos: Vector2, vel: Vector3, base_scale: float = 0.65, life: float = 0.48, tint: Color = Color(0.55, 0.52, 0.56, 0.72)) -> void:
 	if _tex_smoke == null:
 		return
-	if _smokes.size() >= 64:
+	if _smokes.size() >= SMOKE_HARD_CAP:
 		var old: Dictionary = _smokes.pop_front()
 		if is_instance_valid(old["node"]):
 			old["node"].queue_free()
 	var sp := Sprite3D.new()
 	sp.texture = _tex_smoke
 	sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	sp.shaded = true
+	sp.shaded = false
 	sp.transparent = true
 	sp.pixel_size = 0.0082 * base_scale
 	sp.position = Arena3DStage.to_world(pos, 0.56)
@@ -1012,33 +1023,31 @@ func spawn_beam(from_pos: Vector2, to_pos: Vector2, color: Color, width: float =
 		"max_life": maxf(duration, 0.05),
 	})
 
-	# 5 Vertical 3D Mach Shock Rings along the rail beam!
-	for k in range(5):
-		var u: float = 0.06 + float(k) * 0.19
+	# 3 Vertical 3D Mach Shock Rings along the rail beam!
+	for k in range(BEAM_SHOCK_RING_COUNT):
+		var u: float = (float(k) + 1.0) / float(BEAM_SHOCK_RING_COUNT + 1)
 		var r_pos: Vector2 = from_pos.lerp(to_pos, u)
 		var r_max: float = lerpf(46.0, 26.0, u)
 		spawn_vertical_ring(r_pos, norm_dir, 6.0, r_max, color, 0.24 + float(k) * 0.015)
 
-	# 2 Coiling 3D Helical High-Voltage Plasma Arcs spiraling along the beam!
+	# Coiling 3D Helical High-Voltage Plasma Arc spiraling along the beam!
 	var perp := Vector2(-norm_dir.y, norm_dir.x)
-	for strand in range(2):
+	for strand in range(BEAM_ARC_STRANDS):
 		var pts: Array[Vector3] = []
 		var phase: float = float(strand) * PI
 		var segs: int = 24
 		for i in range(segs + 1):
 			var u: float = float(i) / float(segs)
 			var ang: float = u * TAU * 4.5 + phase
-			var rad_amp: float = (18.0 if strand == 0 else 13.0) * sin(u * PI * 0.9 + 0.1)
+			var rad_amp: float = 18.0 * sin(u * PI * 0.9 + 0.1)
 			var p2: Vector2 = from_pos.lerp(to_pos, u) + perp * (cos(ang) * rad_amp)
 			var py: float = 0.54 + sin(ang) * (rad_amp * S)
 			pts.append(Arena3DStage.to_world(p2, maxf(py, 0.10)))
 		_arcs.append({"pts": pts, "color": color.lerp(Color.WHITE, 0.35), "life": duration * 0.92, "max_life": duration * 0.92})
 
 	# Floor illumination, molten cooling scorch trail & vapor wisps!
-	spawn_glow(from_pos.lerp(to_pos, 0.25), color, 180.0, duration, 1.05)
-	spawn_glow(from_pos.lerp(to_pos, 0.65), color, 180.0, duration, 0.90)
-	spawn_scorch_crater(from_pos.lerp(to_pos, 0.22), 54.0, color)
-	spawn_scorch_crater(from_pos.lerp(to_pos, 0.56), 46.0, color)
+	spawn_glow(from_pos.lerp(to_pos, 0.5), color, 190.0, duration, 1.05)
+	spawn_scorch_crater(from_pos.lerp(to_pos, 0.45), 52.0, color)
 
 
 ## 刀光网格按 (半径, 弧度, 挥砍方向) 精确缓存：几何与 UV 完全一致，只省重建。

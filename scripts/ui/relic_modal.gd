@@ -152,7 +152,7 @@ func _make_card(list: VBoxContainer, border_col: Color) -> VBoxContainer:
 
 
 func _build_relic_col(parent: HBoxContainer) -> void:
-	var list := _make_col(parent, "古神遗物 (4选1)", GameData.COLOR_ABYSS_PURPLE)
+	var list := _make_col(parent, "古神遗物 (%d选1)" % RelicCatalog.RELIC_ORDER.size(), GameData.COLOR_ABYSS_PURPLE)
 	for rid in RelicCatalog.RELIC_ORDER:
 		var cfg: Dictionary = RelicCatalog.get_relic_cfg(rid)
 		var unlocked: bool = SaveManager.is_relic_unlocked(rid)

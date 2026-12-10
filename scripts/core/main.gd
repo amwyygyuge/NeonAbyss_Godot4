@@ -204,6 +204,8 @@ func _connect_signals() -> void:
 	hud.start_game_pressed.connect(_start_run)
 	hud.restart_game_pressed.connect(_start_run)
 	hud.resume_pressed.connect(_toggle_pause)
+	hud.title_requested.connect(_return_to_title)
+	hud.quit_requested.connect(_quit_game)
 	hud.toggle_aim_pressed.connect(func() -> void:
 		if state == GameState.PLAYING:
 			arena.player.toggle_aim_mode()
@@ -342,7 +344,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			if key_ev.keycode == KEY_J or key_ev.keycode == KEY_ENTER or key_ev.keycode == KEY_SPACE:
 				_start_run()
 		elif state == GameState.GAME_OVER:
-			if key_ev.keycode == KEY_J or key_ev.keycode == KEY_ENTER or key_ev.keycode == KEY_SPACE:
+			# Enter/Space belong to the focused result button; only J is a direct replay shortcut.
+			if key_ev.keycode == KEY_J:
 				_start_run()
 		elif state == GameState.PLAYING:
 			if key_ev.keycode == KEY_1:
@@ -393,7 +396,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				_on_upgrade_chosen(_current_choices[chosen_i])
 
 	if event.is_action_pressed("pause_game"):
-		if overlay.is_build_inspector_visible():
+		if state == GameState.GAME_OVER:
+			_return_to_title()
+		elif overlay.is_build_inspector_visible():
 			_toggle_build_inspector()
 		elif state == GameState.PLAYING or state == GameState.PAUSED:
 			_toggle_pause()
@@ -463,6 +468,41 @@ func _start_run() -> void:
 	arena.start_new_run(RoomLibrary.DEFAULT_STAGE_ID)
 	hud.update_credits(arena.shop_mgr.abyss_credits)
 	hud.update_weapons(arena.player.weapon_levels)
+
+
+## 结算/暂停回标题：清掉本局状态并复用已装配的停机坪，让首通解锁的
+## 遗物与协议立刻可见可装，不必重启游戏。
+func _return_to_title() -> void:
+	if state == GameState.TITLE:
+		return
+	get_tree().paused = false
+	_pending_reward_pools.clear()
+	_unlock_doors_after_modal = false
+	_current_choices.clear()
+	_levelup_lock_timer = 0.0
+	_injury_smooth = 0.0
+	_san_route_pulse = 0.0
+	_san_route_pulse_cyber = 0.0
+	_screen_fx.reset()
+	overlay.hide_build_inspector()
+	if hud.shop_modal != null and hud.shop_modal.is_open():
+		hud.shop_modal.close()
+	hud.set_pause_visible(false)
+	arena.stop_run()
+	arena.return_to_title()
+	state = GameState.TITLE
+	hud.show_title()
+	AudioSfx.start_title_bgm()
+
+
+func _quit_game() -> void:
+	# Web 不能可靠关闭标签页；退回标题而不是假装退出。
+	if OS.has_feature("web"):
+		_return_to_title()
+		return
+	get_tree().paused = false
+	SaveManager.save_profile()
+	get_tree().quit()
 
 
 func _toggle_pause() -> void:

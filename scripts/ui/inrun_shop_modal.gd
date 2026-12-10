@@ -15,8 +15,15 @@ var player_ref: PlayerActor
 var root: ColorRect
 var content: VBoxContainer
 var feedback: Label
-var _feedback_text: String = "局内黑市 · 购买立即生效（换局重置）· [R] 刷新 · [ESC] 关闭"
+var _feedback_text: String = "局内黑市 · [Tab/方向键] 选择 · [Enter] 购买 · [R] 刷新 · [ESC] 关闭"
 var _refresh_pending: bool = false
+var _offer_buttons: Array[Button] = []
+var _offer_focus_index: int = -1
+var _refresh_btn: Button = null
+
+const OFFER_GRID_COLUMNS: int = 2
+const ARROW_ACTIONS: Array[StringName] = [&"ui_left", &"ui_right", &"ui_up", &"ui_down"]
+const ARROW_STEPS: Array[int] = [-1, 1, -OFFER_GRID_COLUMNS, OFFER_GRID_COLUMNS]
 
 
 func _ready() -> void:
@@ -54,10 +61,16 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var kev := event as InputEventKey
 		if kev.keycode == KEY_R:
+			_offer_focus_index = -1
 			refresh_requested.emit()
 			get_viewport().set_input_as_handled()
 		elif kev.keycode in [KEY_J, KEY_K, KEY_L, KEY_U, KEY_I, KEY_O, KEY_F]:
 			get_viewport().set_input_as_handled()
+	for i in range(ARROW_ACTIONS.size()):
+		if event.is_action_pressed(ARROW_ACTIONS[i]):
+			if _move_offer_focus(ARROW_STEPS[i]):
+				get_viewport().set_input_as_handled()
+			break
 
 
 func bind(p_shop: InRunShopManager, p_player: PlayerActor) -> void:
@@ -79,7 +92,8 @@ func is_open() -> bool:
 func open(p_shop: InRunShopManager = null, p_player: PlayerActor = null) -> void:
 	if p_shop != null or p_player != null:
 		bind(p_shop, p_player)
-	_feedback_text = "局内黑市 · 购买立即生效（换局重置）· [R] 刷新 · [ESC] 关闭"
+	_feedback_text = "局内黑市 · [Tab/方向键] 选择 · [Enter] 购买 · [R] 刷新 · [ESC] 关闭"
+	_offer_focus_index = -1
 	root.visible = true
 	_refresh()
 
@@ -127,6 +141,7 @@ func _refresh() -> void:
 	_refresh_pending = false
 	if shop_mgr == null:
 		return
+	_offer_buttons.clear()
 	for child in content.get_children():
 		content.remove_child(child)
 		child.queue_free()
@@ -146,6 +161,7 @@ func _refresh() -> void:
 	var refresh_btn := host._make_button("→ 刷新 [R] (¢%d)" % shop_mgr.refresh_cost, GameData.COLOR_GOLD, Vector2(186, 40), 13)
 	refresh_btn.disabled = shop_mgr.abyss_credits < shop_mgr.refresh_cost
 	refresh_btn.focus_mode = Control.FOCUS_ALL
+	_refresh_btn = refresh_btn
 	refresh_btn.pressed.connect(func() -> void: refresh_requested.emit())
 	header.add_child(refresh_btn)
 
@@ -163,7 +179,7 @@ func _refresh() -> void:
 	content.add_child(scroll)
 
 	var grid := GridContainer.new()
-	grid.columns = 2
+	grid.columns = OFFER_GRID_COLUMNS
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 12)
@@ -189,7 +205,44 @@ func _refresh() -> void:
 			btn.pressed.connect(func() -> void: san_preset_selected.emit(captured_val))
 			san_bar.add_child(btn)
 
-	close_btn.grab_focus()
+	_focus_offer_button()
+
+
+func _move_offer_focus(step: int) -> bool:
+	var focused: Control = get_viewport().gui_get_focus_owner()
+	var current: int = _offer_buttons.find(focused)
+	if current < 0:
+		return false
+	for offset in range(1, _offer_buttons.size() + 1):
+		var idx: int = posmod(current + step * offset, _offer_buttons.size())
+		var btn: Button = _offer_buttons[idx]
+		if not btn.disabled:
+			_offer_focus_index = idx
+			btn.grab_focus()
+			return true
+	return false
+
+
+func _focus_offer_button() -> void:
+	if _offer_buttons.is_empty():
+		if _refresh_btn != null and not _refresh_btn.disabled:
+			_refresh_btn.grab_focus()
+		return
+	var start: int = _offer_focus_index if _offer_focus_index >= 0 and _offer_focus_index < _offer_buttons.size() else 0
+	for offset in range(_offer_buttons.size()):
+		var idx: int = posmod(start + offset, _offer_buttons.size())
+		var btn: Button = _offer_buttons[idx]
+		if not btn.disabled:
+			_offer_focus_index = idx
+			btn.grab_focus()
+			return
+	if _refresh_btn != null and not _refresh_btn.disabled:
+		_refresh_btn.grab_focus()
+
+
+func _set_offer_card_focus(style: StyleBoxFlat, base_border: Color, base_width: int, focused: bool) -> void:
+	style.border_color = GameData.COLOR_GOLD if focused else base_border
+	style.set_border_width_all(2 if focused else base_width)
 
 
 func _add_offer_card(grid: GridContainer, index: int, offer: Dictionary) -> void:
@@ -216,6 +269,8 @@ func _add_offer_card(grid: GridContainer, index: int, offer: Dictionary) -> void
 	style.content_margin_bottom = 10
 	card.add_theme_stylebox_override("panel", style)
 	grid.add_child(card)
+	var base_border: Color = style.border_color
+	var base_width: int = style.border_width_left
 
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
@@ -249,6 +304,12 @@ func _add_offer_card(grid: GridContainer, index: int, offer: Dictionary) -> void
 	btn.focus_mode = Control.FOCUS_ALL
 	var cap_idx: int = index
 	btn.pressed.connect(func() -> void: offer_buy_requested.emit(cap_idx))
+	btn.focus_entered.connect(func() -> void:
+		_offer_focus_index = cap_idx
+		_set_offer_card_focus(style, base_border, base_width, true)
+	)
+	btn.focus_exited.connect(func() -> void: _set_offer_card_focus(style, base_border, base_width, false))
 	mid_row.add_child(btn)
+	_offer_buttons.append(btn)
 
 	box.add_child(_label(str(offer.get("desc", "")), 12, Color(0.76, 0.86, 0.95)))
