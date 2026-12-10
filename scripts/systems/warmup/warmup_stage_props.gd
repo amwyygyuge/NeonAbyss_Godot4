@@ -13,10 +13,16 @@ func label() -> String:
 
 func prepare(arena: CombatArena) -> void:
 	_arena = arena
+	# 奖励底座 / 出口门 GLB 在渡次开始时首次实例化会冷解析（实测 256ms）；
+	# 连同章节机关一起在加载阶段建一次，靠 AssetLibrary 的强引用缓存留住场景。
+	var root := _root_under(arena.warmup_root(), "WarmupInteractables")
+	AssetLibrary.add_model(root, RoomInteractable.PEDESTAL_MODEL_PATH, Vector3(-0.6, 0.0, 0.0))
+	AssetLibrary.add_model(root, RoomInteractable.GATE_MODEL_PATH, Vector3(0.6, 0.0, 0.0))
 	arena.mechanics.warmup_assets(arena)
 
 
 func release() -> void:
+	super.release()
 	if _arena != null:
 		_arena.mechanics.clear_warmup_assets()
 	_arena = null

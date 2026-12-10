@@ -98,6 +98,7 @@ func _ready() -> void:
 	vfx.camera_ref = stage.camera
 	add_child(vfx)
 
+	add_child(ModelResidency.new())
 	mechanics = StageMechanicsRegistry.new()
 	add_child(mechanics)
 	mechanics.activate_stage(RoomLibrary.resolve_blueprint_id(selected_stage_id))

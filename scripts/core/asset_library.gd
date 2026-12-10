@@ -12,12 +12,21 @@ static func texture_or_null(path: String) -> Texture2D:
 	return load(path) as Texture2D
 
 
+## `load()` 只提供弱缓存：最后一个实例释放后场景会被回收，下次重新解析 GLB
+## （Web 实测 136-236ms/次，渡次奖励底座/机关每次重建都会中招）。
+## 这里持有 PackedScene 强引用，让重建稳定落在 1-4ms。
+static var _scene_cache: Dictionary = {}
+
+
 static func model_or_null(path: String, uniform_scale: float = 1.0) -> Node3D:
 	if path == "" or not ResourceLoader.exists(path):
 		return null
-	var scene := load(path) as PackedScene
+	var scene: PackedScene = _scene_cache.get(path, null) as PackedScene
 	if scene == null:
-		return null
+		scene = load(path) as PackedScene
+		if scene == null:
+			return null
+		_scene_cache[path] = scene
 	var inst := scene.instantiate() as Node3D
 	if inst != null:
 		inst.scale = Vector3.ONE * uniform_scale
