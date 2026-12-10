@@ -212,11 +212,6 @@ func _connect_signals() -> void:
 		var muted_now: bool = AudioSfx.toggle_mute()
 		hud.update_mute(muted_now)
 	)
-	hud.summon_boss_pressed.connect(func() -> void:
-		if state == GameState.PAUSED:
-			_toggle_pause()
-		arena.force_spawn_boss()
-	)
 	hud.reduce_flash_toggled.connect(_on_reduce_flash_toggled)
 	hud.upgrade_chosen.connect(_on_upgrade_chosen)
 	hud.upgrade_focus_changed.connect(func(idx: int) -> void: _upgrade_focus_idx = idx)

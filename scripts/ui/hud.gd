@@ -11,7 +11,6 @@ signal restart_game_pressed()
 signal resume_pressed()
 signal toggle_aim_pressed()
 signal toggle_mute_pressed()
-signal summon_boss_pressed()
 signal reduce_flash_toggled(enabled: bool)
 signal upgrade_chosen(upgrade: Dictionary)
 signal upgrade_focus_changed(idx: int)
@@ -1199,11 +1198,6 @@ func _build_pause_screen() -> void:
 	btn_resume.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn_resume.pressed.connect(func() -> void: resume_pressed.emit())
 	vbox.add_child(btn_resume)
-
-	var btn_boss := _make_button("◆ 立即召唤关底首领 (试玩)", GameData.COLOR_ABYSS_PURPLE, Vector2(330, 46), 15)
-	btn_boss.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	btn_boss.pressed.connect(func() -> void: summon_boss_pressed.emit())
-	vbox.add_child(btn_boss)
 
 	var btn_restart := _make_button("→  重新开始本局", GameData.COLOR_CYBER_MAGENTA, Vector2(330, 46), 15)
 	btn_restart.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
