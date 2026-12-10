@@ -116,7 +116,7 @@ func _run() -> void:
 	# --- 2. Clean run baseline & in-run credit economy ---
 	game._start_run()
 	arena.set_process(false)
-	check(arena.shop_mgr.abyss_credits == 0 and player.max_hp == 100.0 and player.san == 60.0 and not player.revive_available, "fresh run has zero meta stat inflation")
+	check(arena.shop_mgr.abyss_credits == 0 and player.max_hp == PlayerActor.BASE_MAX_HP and player.san == 60.0 and not player.revive_available, "fresh run has zero meta stat inflation")
 	check(player.unlocked_run_actions.is_empty() and player.chassis_levels.is_empty(), "fresh run starts with empty actions & chassis")
 
 	var mob: EnemyActor = spawn_target(Vector2(100, 0), "cyber_husk", 10.0)
@@ -189,11 +189,11 @@ func _run() -> void:
 	arena.shop_mgr.abyss_credits = 2000
 	check(buy_specific("chassis", "max_hp", 35), "buy max_hp Lv1")
 	check(buy_specific("chassis", "max_hp", 50), "buy max_hp Lv2")
-	check(is_equal_approx(player.max_hp, 124.0) and is_equal_approx(player.hp, 124.0), "max_hp Lv2 increases max_hp and heals immediately")
+	check(is_equal_approx(player.max_hp, PlayerActor.BASE_MAX_HP + 24.0) and is_equal_approx(player.hp, PlayerActor.BASE_MAX_HP + 24.0), "max_hp Lv2 increases max_hp and heals immediately")
 	check(buy_specific("chassis", "max_guard", 40), "buy max_guard Lv1")
 	check(player.max_guard_energy == 115.0 and is_equal_approx(player.guard_chassis_regen, 1.08), "max_guard raises capacity and regen")
 	check(buy_specific("chassis", "max_ammo", 40), "buy max_ammo Lv1")
-	check(player.max_sidearm_ammo == 115.0 and player.melee_ammo_bonus == 1.5, "max_ammo raises capacity and melee recovery")
+	check(player.max_sidearm_ammo == 115.0 and player.melee_ammo_bonus == 0.5, "max_ammo raises capacity and melee recovery")
 	player.hp = 50.0
 	check(buy_specific("supply", "supply_medkit", 35) and is_equal_approx(player.hp, 85.0), "supply_medkit heals +35 HP")
 	check(buy_specific("supply", "supply_san_cyber", 30) and is_equal_approx(player.san, 82.0), "supply_san_cyber adds +22 SAN")
@@ -222,7 +222,7 @@ func _run() -> void:
 	# Revive core test
 	player.invuln_timer = 0.0
 	player.take_damage(1000.0, arena, false)
-	check(not player.is_dead() and player.revive_used and is_equal_approx(player.hp, 49.6) and player.invuln_timer == 1.4, "first lethal damage revives at 40% for 1.4s")
+	check(not player.is_dead() and player.revive_used and is_equal_approx(player.hp, (PlayerActor.BASE_MAX_HP + 24.0) * 0.4) and player.invuln_timer == 1.4, "first lethal damage revives at 40% for 1.4s")
 	player.invuln_timer = 0.0
 	player.take_damage(1000.0, arena, false)
 	check(player.is_dead(), "second lethal damage kills")
@@ -230,7 +230,7 @@ func _run() -> void:
 	# --- 5. Re-verify all 6 in-run action modules in combat ---
 	game._start_run()
 	arena.set_process(false)
-	check(arena.shop_mgr.abyss_credits == 0 and player.max_hp == 100.0 and player.unlocked_run_actions.is_empty(), "new run completely resets credits, chassis & actions")
+	check(arena.shop_mgr.abyss_credits == 0 and player.max_hp == PlayerActor.BASE_MAX_HP and player.unlocked_run_actions.is_empty(), "new run completely resets credits, chassis & actions")
 
 	arena.shop_mgr.abyss_credits = 2000
 	for aid in GameData.ACTION_UNLOCKS:
@@ -275,9 +275,9 @@ func _run() -> void:
 	player.on_sidearm_fired()
 	player.weapon_mount.sidearm_cooldown = 0.5
 	arena.perform_melee_slash(Vector2.ZERO, Vector2.RIGHT, 96.0, 2.0, 1.0, 1.0, false, Color.CYAN, Color.MAGENTA, false)
-	check(is_equal_approx(player.sidearm_ammo, 33.5) and player.weapon_mount.sidearm_cooldown == 0.0, "quick reload adds +18 ammo + melee recovery & clears sidearm cooldown")
+	check(is_equal_approx(player.sidearm_ammo, 13.5) and player.weapon_mount.sidearm_cooldown == 0.0, "quick reload adds +8 ammo + melee recovery & clears sidearm cooldown")
 	arena.perform_melee_slash(Vector2.ZERO, Vector2.RIGHT, 96.0, 2.0, 1.0, 1.0, false, Color.CYAN, Color.MAGENTA, false)
-	check(is_equal_approx(player.sidearm_ammo, 49.0), "quick reload triggers only once per shot")
+	check(is_equal_approx(player.sidearm_ammo, 19.0), "quick reload triggers only once per shot")
 
 	arena._clear_entities()
 	player.pos2d = Vector2.ZERO

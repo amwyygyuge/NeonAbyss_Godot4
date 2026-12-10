@@ -172,7 +172,7 @@ func _run() -> void:
 	player.sidearm_ammo = 0
 	m.damage_egg_sac(0, 30, arena)
 	m.step(4.3, arena)
-	check(arena._enemies.is_empty() and player.sidearm_ammo == 15 and player.xp == 15, "destroy egg +15ammo/XP no hatch")
+	check(arena._enemies.is_empty() and player.sidearm_ammo == 8 and player.xp == 15, "destroy egg +8ammo/XP no hatch")
 
 	# Tide: telegraph, threat, damage, dash, pillars
 	clean()
@@ -189,14 +189,14 @@ func _run() -> void:
 	check(arena.check_perfect_dodge_threat(player.pos2d), "tide perfect-dodge threat")
 	var san0: float = player.san
 	m.step(0.01, arena)
-	check(player.hp == 84 and is_equal_approx(player.san, san0 - 8), "tide damage16/SAN8")
+	check(player.hp == PlayerActor.BASE_MAX_HP - 16 and is_equal_approx(player.san, san0 - 8), "tide damage16/SAN8")
 	m.reset()
 	player.reset_for_run()
 	player.pos2d = Vector2(100, 0)
 	player._dash_timer = 0.2
 	m.trigger_dream_tide(arena)
 	m.step(0.01, arena)
-	check(player.hp == 100, "dash crosses tide safely")
+	check(player.hp == PlayerActor.BASE_MAX_HP, "dash crosses tide safely")
 
 	m.reset()
 	player.reset_for_run()
@@ -204,7 +204,7 @@ func _run() -> void:
 	var shield_ring: Dictionary = m.trigger_dream_tide(arena)
 	shield_ring.radius = player.pos2d.length()
 	m.step(0.001, arena)
-	check(player.hp == 100, "anchor pillar shields real tide")
+	check(player.hp == PlayerActor.BASE_MAX_HP, "anchor pillar shields real tide")
 
 	# Boss eye and tentacle
 	clean()

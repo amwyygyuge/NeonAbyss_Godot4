@@ -1284,7 +1284,7 @@ func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> 
 			# Low-SAN High-Risk Payoff: Parrying a Sanity Phantom dispels it for crisp Overdrive + Ammo + HP!
 			var ph_pos: Vector2 = e.pos2d
 			player.add_overdrive(24.0)
-			player.add_sidearm_ammo(55.0)
+			player.add_sidearm_ammo(30.0)
 			player.heal(5.0)
 			vfx.spawn_explosion(ph_pos, 120.0, GameData.COLOR_ABYSS_PURPLE, true, 10)
 			vfx.spawn_ring(ph_pos, 10.0, 130.0, GameData.COLOR_GOLD, 0.30, 4.2)
@@ -1742,8 +1742,8 @@ func perform_melee_slash(
 		AudioSfx.play("katana_deflect" if is_heavy_slash else "hit", 0.02, 1.0 if is_heavy_slash else 0.0)
 		player.on_melee_hit(self)
 		# Melee hits fuel sidearm ammo, overdrive & style rank!
-		var ammo_per_hit: float = 14.0 + player.melee_ammo_bonus
-		player.add_sidearm_ammo(minf(float(hits_count) * ammo_per_hit, 34.0 + player.melee_ammo_bonus * 2.0))
+		var ammo_per_hit: float = 5.0 + player.melee_ammo_bonus
+		player.add_sidearm_ammo(minf(float(hits_count) * ammo_per_hit, 12.0 + player.melee_ammo_bonus * 2.0))
 		player.add_overdrive(minf(float(hits_count) * 4.5, 12.0))
 		add_style_points("melee_" + slash_kind, (18.0 if slash_kind == "iai" else (14.0 if slash_kind == "heavy" else 8.5)) + float(hits_count - 1) * 3.0)
 		trigger_hitstop(0.065 if slash_kind == "riposte" else (0.045 if is_heavy_slash else (0.030 if is_crit else 0.022)))
@@ -1775,7 +1775,7 @@ func perform_melee_slash(
 		if sliced > 0:
 			score += sliced * 15
 			player.modify_san(minf(float(sliced) * 0.9, 3.5))
-			player.add_sidearm_ammo(float(sliced) * 6.0)
+			player.add_sidearm_ammo(float(sliced) * 2.5)
 			player.add_wave_charge(sliced)
 			add_style_points("bullet_cut", 12.0 + float(sliced) * 2.5)
 			var cut_msg: String = "剑气就绪！" if player.wave_charges >= 3 else ("劈弹 ×%d！[%d/3]" % [sliced, player.wave_charges])
@@ -1962,7 +1962,7 @@ func perform_dash_thrust(origin: Vector2, dir: Vector2, damage: float, is_crit: 
 	player.pos2d = end
 	player.position = Arena3DStage.to_world(end)
 	if hits > 0:
-		player.add_sidearm_ammo(minf(hits * (14.0 + player.melee_ammo_bonus), 34.0 + player.melee_ammo_bonus * 2.0))
+		player.add_sidearm_ammo(minf(hits * (5.0 + player.melee_ammo_bonus), 12.0 + player.melee_ammo_bonus * 2.0))
 		player.on_melee_hit(self)
 		player.add_overdrive(6.0)
 		add_style_points("dash_thrust", 16.0)

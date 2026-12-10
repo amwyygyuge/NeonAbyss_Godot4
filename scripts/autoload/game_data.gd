@@ -452,7 +452,7 @@ const ENEMIES: Dictionary = {
 const CHASSIS_UPGRADES: Dictionary = {
 	"max_hp": {"name": "纳米骨骼强化", "prices": [35, 50, 70, 95, 125], "desc": "本局最大生命 +12，并立即回复 12 点生命"},
 	"max_guard": {"name": "神经弧盾电容", "prices": [40, 60, 85, 110], "desc": "本局护盾上限 +15 / 回复速率 +8%"},
-	"max_ammo": {"name": "压弹矩阵弹匣", "prices": [40, 60, 85, 110], "desc": "本局弹药上限 +15 / 太刀命中回弹 +1.5"},
+	"max_ammo": {"name": "压弹矩阵弹匣", "prices": [40, 60, 85, 110], "desc": "本局弹药上限 +15 / 太刀命中回弹 +0.5"},
 	"revive_core": {"name": "紧急备用义心", "prices": [140], "desc": "本局一次致命伤神经重启：回复 40% 生命 / 1.4 秒无敌"},
 }
 const ACTION_UNLOCKS: Dictionary = {
@@ -588,7 +588,7 @@ const UPGRADES: Array[Dictionary] = [
 		"icon_path": "res://assets/ui/icon_cyber_san_firewall.png",
 		"san_delta": 25.0,
 		"max_stacks": 3,
-		"effect": {"ammo_cost_reduction": 0.18, "melee_ammo_bonus": 8.0, "heal": 15.0},
+		"effect": {"ammo_cost_reduction": 0.18, "melee_ammo_bonus": 2.0, "heal": 15.0},
 	},
 	{
 		"id": "cyber_unlock_drone",

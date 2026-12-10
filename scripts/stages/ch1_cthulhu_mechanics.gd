@@ -535,12 +535,12 @@ func damage_egg_sac(index: int, dmg: float, arena: CombatArena) -> bool:
 			sac["node"].queue_free()
 		egg_sacs.remove_at(index)
 		if arena.player != null:
-			arena.player.add_sidearm_ammo(15.0)
+			arena.player.add_sidearm_ammo(8.0)
 			arena.player.add_xp(15)
 		AudioSfx.play("kill", 0.1, -1.0)
 		if arena.vfx != null:
 			arena.vfx.spawn_burst(pos, GameData.COLOR_ABYSS_GREEN, 12, 120.0, 320.0, 4.0)
-			arena.vfx.spawn_text(pos + Vector2(0, -26), "斩碎卵囊！+15 弹药", GameData.COLOR_CYBER_CYAN, false)
+			arena.vfx.spawn_text(pos + Vector2(0, -26), "斩碎卵囊！+8 弹药", GameData.COLOR_CYBER_CYAN, false)
 		return true
 	return false
 

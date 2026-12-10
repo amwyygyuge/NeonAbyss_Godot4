@@ -26,10 +26,12 @@ enum SanRoute { CYBER_SYNC, LIMINAL, ABYSS_FRENZY }
 enum OverdriveMode { NONE, HYPERCLOCK, ABYSS }
 
 const S: float = Arena3DStage.WORLD_SCALE
+## 主角基础生命：低 SAN（狂化承伤 +20%）下也要留出容错，不再是 4~5 下被打死。
+const BASE_MAX_HP: float = 140.0
 
 var pos2d: Vector2 = Vector2.ZERO
-var max_hp: float = 100.0
-var hp: float = 100.0
+var max_hp: float = BASE_MAX_HP
+var hp: float = BASE_MAX_HP
 var max_san: float = 100.0
 var san: float = 60.0
 var xp: int = 0
@@ -530,8 +532,8 @@ func reset_for_run() -> void:
 	weapon_mount.riposte_ratio = 0.0
 	pos2d = Vector2.ZERO
 	position = Vector3.ZERO
-	max_hp = 100.0
-	hp = 100.0
+	max_hp = BASE_MAX_HP
+	hp = BASE_MAX_HP
 	max_san = 100.0
 	san = 60.0
 	xp = 0
@@ -1022,7 +1024,7 @@ func on_parry_success() -> void:
 	invuln_timer = maxf(invuln_timer, 0.12)
 	var cyber_mode: bool = is_cyber_sync()
 	add_wave_charge(1) # Fuels Bullet-Harvest Sword Wave!
-	add_sidearm_ammo(18.0 if cyber_mode else 14.0)
+	add_sidearm_ammo(10.0 if cyber_mode else 8.0)
 	add_guard_energy(22.0) # Net +4 Guard Energy on clean parry (vs -18 on whiff!)
 	add_overdrive(16.0)
 	if cyber_mode:
@@ -1173,7 +1175,7 @@ func add_xp(amount: int) -> void:
 		max_hp += 6.0
 		hp = minf(hp + 8.0, max_hp)
 		damage_mult += 0.03
-		add_sidearm_ammo(25.0)
+		add_sidearm_ammo(12.0)
 		hp_changed.emit(hp, max_hp)
 		AudioSfx.play("level_up", 0.04, 1.5)
 		level_up_requested.emit(level)
@@ -1301,7 +1303,7 @@ func on_graze(arena: Node) -> void:
 		return
 	modify_san(-1.0)
 	_dash_cd_timer = maxf(0.0, _dash_cd_timer - 0.30)
-	add_sidearm_ammo(8.0 + float(graze_retaliate_level) * 4.0)
+	add_sidearm_ammo(3.0 + float(graze_retaliate_level) * 1.0)
 	add_overdrive(6.0 + float(graze_retaliate_level) * 3.0)
 	AudioSfx.play("graze", 0.12, -2.0)
 	if arena.has_method("add_style_points"):
@@ -1425,7 +1427,7 @@ func step_player(delta: float, arena: Node) -> void:
 			overdrive_mode = OverdriveMode.HYPERCLOCK
 			overdrive_timer = 5.2
 			overdrive_meter = 100.0
-			add_sidearm_ammo(65.0)
+			add_sidearm_ammo(30.0)
 			add_guard_energy(55.0)
 			invuln_timer = maxf(invuln_timer, 0.40)
 			if arena.has_method("on_player_overdrive_start"):
@@ -1435,7 +1437,7 @@ func step_player(delta: float, arena: Node) -> void:
 			overdrive_timer = 6.8
 			overdrive_meter = 100.0
 			modify_san(-16.0)
-			add_sidearm_ammo(45.0)
+			add_sidearm_ammo(20.0)
 			add_guard_energy(45.0)
 			invuln_timer = maxf(invuln_timer, 0.40)
 			if arena.has_method("on_player_overdrive_start"):
@@ -1740,7 +1742,7 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 		_exec_heal_cd_timer = maxf(1.2, 6.5 - exec_heal_cd_reduction)
 		if arena.get("vfx") != null:
 			arena.get("vfx").spawn_text(pos2d + Vector2(0, -18), "+%d 生命" % int(round(heal_amt)), Color(0.28, 1.0, 0.56, 1.0), false)
-	add_sidearm_ammo(20.0)
+	add_sidearm_ammo(12.0)
 	add_guard_energy(34.0)
 	add_overdrive(20.0)
 	extend_overdrive(0.85)
@@ -1911,7 +1913,7 @@ func apply_chassis_upgrade(chassis_id: String) -> bool:
 		"max_ammo":
 			max_sidearm_ammo += 15.0
 			sidearm_ammo = minf(sidearm_ammo + 15.0, max_sidearm_ammo)
-			melee_ammo_bonus += 1.5
+			melee_ammo_bonus += 0.5
 		"revive_core":
 			revive_available = true
 	emit_all_hud_signals()
@@ -1938,7 +1940,7 @@ func on_sidearm_fired() -> void:
 func on_melee_hit(arena: Node) -> void:
 	if has_run_action("act_quick_reload") and _quick_reload_timer > 0.0:
 		_quick_reload_timer = 0.0
-		add_sidearm_ammo(18.0)
+		add_sidearm_ammo(8.0)
 		if weapon_mount != null:
 			weapon_mount.sidearm_cooldown = 0.0
 		if arena.get("vfx") != null:
@@ -1986,7 +1988,7 @@ func try_phase_dash(direction: Vector2, arena: Node) -> bool:
 	if perfect_dodge:
 		_dash_cd_timer = 0.14
 		_dash_counter_timer = 1.65
-		add_sidearm_ammo(16.0 + float(graze_retaliate_level) * 6.0)
+		add_sidearm_ammo(6.0 + float(graze_retaliate_level) * 2.0)
 		add_overdrive(16.0 + float(graze_retaliate_level) * 4.0)
 		modify_san(2.0)
 		if graze_retaliate_level > 0 and arena.has_method("fire_graze_retaliation"):
