@@ -36,13 +36,20 @@ var _sfx_cursor: int = 0
 var _ui_players: Array[AudioStreamPlayer] = []
 var _ui_cursor: int = 0
 
-var _bgm_a: AudioStreamPlayer = null
-var _bgm_b: AudioStreamPlayer = null
-var _bgm_active_is_a: bool = true
+## 每首曲一条常驻 deck：切曲只改音量，不在输入/切场路径上新建 playback。
+## Web 单线程里 AudioStreamMP3 首次 play() 会同步解码整曲（实测 1.3-1.6s），
+## 所以曲目在启动序列里用 `warmup_streams()` 预解码，之后 play() 只花 ~70ms。
+const BGM_TRACK_DB: Dictionary = {"title": -3.2, "battle": -3.8, "boss": -2.4}
+const BGM_SILENT_DB: float = -80.0
+const BGM_IDLE_DB: float = -40.0
+## 开局切曲最贵的一次是 battle 首次 play()（即使已预解码仍要 ~70-110ms）。
+## 让 battle deck 预解码后保持静音循环，切场就只剩音量渐变，开局不再付这笔钱。
+const BGM_WARM_TRACK: String = "battle"
+
+var _bgm_decks: Dictionary = {}
 var _bgm_streams: Dictionary = {}
 var _current_bgm_key: String = ""
 var _bgm_tween: Tween = null
-var _bgm_base_db: float = -3.6
 
 var _amb_rain_player: AudioStreamPlayer = null
 var _amb_madness_player: AudioStreamPlayer = null
@@ -282,15 +289,12 @@ func _setup_players() -> void:
 		add_child(u)
 		_ui_players.append(u)
 
-	_bgm_a = AudioStreamPlayer.new()
-	_bgm_a.bus = BUS_BGM
-	_bgm_a.volume_db = -40.0
-	add_child(_bgm_a)
-
-	_bgm_b = AudioStreamPlayer.new()
-	_bgm_b.bus = BUS_BGM
-	_bgm_b.volume_db = -40.0
-	add_child(_bgm_b)
+	for track_key in BGM_PATHS.keys():
+		var deck := AudioStreamPlayer.new()
+		deck.bus = BUS_BGM
+		deck.volume_db = BGM_IDLE_DB
+		add_child(deck)
+		_bgm_decks[track_key] = deck
 
 	_amb_rain_player = AudioStreamPlayer.new()
 	_amb_rain_player.bus = BUS_AMBIENCE
@@ -327,6 +331,9 @@ func _load_canvas_audio_assets() -> void:
 			if s != null:
 				s.loop = true
 				_bgm_streams[k] = s
+				var deck: AudioStreamPlayer = _bgm_decks.get(k, null) as AudioStreamPlayer
+				if deck != null:
+					deck.stream = s
 
 	if ResourceLoader.exists("res://assets/audio/amb_rain_cyber.wav"):
 		var rain_s := load("res://assets/audio/amb_rain_cyber.wav") as AudioStream
@@ -393,60 +400,99 @@ func _load_canvas_audio_assets() -> void:
 				_sfx_cache[key] = stream
 
 
-# --- Dual-Deck Crossfade BGM ---
+# --- Per-Track BGM Decks (Crossfade + Warmup) ---
 
-func _get_active_bgm_player() -> AudioStreamPlayer:
-	return _bgm_a if _bgm_active_is_a else _bgm_b
+## 启动序列专用：把每首曲的 playback 建一次再丢掉，让引擎完成整曲解码；
+## 之后真正的切曲只付 ~70ms 的 playback 创建成本，而不是 1.3-1.6s 解码。
+func warmup_streams() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	for track_key in _bgm_decks.keys():
+		var deck: AudioStreamPlayer = _bgm_decks[track_key] as AudioStreamPlayer
+		if deck.stream == null:
+			continue
+		deck.volume_db = BGM_SILENT_DB
+		deck.play()
+		if str(track_key) == BGM_WARM_TRACK:
+			continue
+		deck.stop()
+		deck.volume_db = BGM_IDLE_DB
+	for amb in [_amb_rain_player, _amb_madness_player]:
+		var player: AudioStreamPlayer = amb as AudioStreamPlayer
+		if player == null or player.stream == null:
+			continue
+		var previous_db: float = player.volume_db
+		player.volume_db = BGM_SILENT_DB
+		player.play()
+		player.stop()
+		player.volume_db = previous_db
 
 
-func _get_inactive_bgm_player() -> AudioStreamPlayer:
-	return _bgm_b if _bgm_active_is_a else _bgm_a
+func _deck_for_track(track: String) -> AudioStreamPlayer:
+	var deck: AudioStreamPlayer = _bgm_decks.get(track, null) as AudioStreamPlayer
+	if deck != null and deck.stream != null:
+		return deck
+	for fallback in ["battle", "title"]:
+		var alt: AudioStreamPlayer = _bgm_decks.get(fallback, null) as AudioStreamPlayer
+		if alt != null and alt.stream != null:
+			return alt
+	return null
+
+
+func _active_deck() -> AudioStreamPlayer:
+	return _bgm_decks.get(_current_bgm_key, null) as AudioStreamPlayer
 
 
 func start_bgm(track: String = "battle", fade_sec: float = 0.85) -> void:
-	if DisplayServer.get_name() == "headless" or _bgm_a == null:
+	if DisplayServer.get_name() == "headless" or _bgm_decks.is_empty():
 		return
-	var target_stream: AudioStream = _bgm_streams.get(track, null)
-	if target_stream == null:
-		target_stream = _bgm_streams.get("battle", _bgm_streams.get("title", null))
-	if target_stream == null:
+	var deck: AudioStreamPlayer = _deck_for_track(track)
+	if deck == null:
+		return
+	var resolved_key: String = track
+	if deck != _bgm_decks.get(track, null):
+		for k in _bgm_decks.keys():
+			if _bgm_decks[k] == deck:
+				resolved_key = str(k)
+				break
+	if _current_bgm_key == resolved_key and deck.playing:
 		return
 
-	var cur_player: AudioStreamPlayer = _get_active_bgm_player()
-	if _current_bgm_key == track and cur_player.playing:
-		return
-
-	_current_bgm_key = track
-	var target_db: float = -3.6
-	match track:
-		"title":
-			target_db = -3.2
-		"battle":
-			target_db = -3.8
-		"boss":
-			target_db = -2.4
-	_bgm_base_db = target_db
-
-	var next_player: AudioStreamPlayer = _get_inactive_bgm_player()
-	var old_player: AudioStreamPlayer = cur_player
-	_bgm_active_is_a = not _bgm_active_is_a
-
-	next_player.stream = target_stream
-	next_player.volume_db = -36.0
-	next_player.pitch_scale = lerpf(1.0, 0.965, _madness_level) if track != "title" else 1.0
-	next_player.play()
+	_current_bgm_key = resolved_key
+	var target_db: float = float(BGM_TRACK_DB.get(resolved_key, -3.6))
+	deck.pitch_scale = 1.0 if resolved_key == "title" else lerpf(1.0, 0.965, _madness_level)
+	if not deck.playing:
+		deck.volume_db = -36.0
+		deck.play()
 
 	if _bgm_tween != null and _bgm_tween.is_valid():
 		_bgm_tween.kill()
 	_bgm_tween = create_tween()
 	_bgm_tween.set_parallel(true)
-	_bgm_tween.tween_property(next_player, "volume_db", target_db, maxf(fade_sec, 0.05)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	if old_player.playing:
-		_bgm_tween.tween_property(old_player, "volume_db", -42.0, maxf(fade_sec, 0.05)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-		_bgm_tween.chain().tween_callback(func() -> void:
-			if old_player != _get_active_bgm_player():
-				old_player.stop()
-		)
+	_bgm_tween.tween_property(deck, "volume_db", target_db, maxf(fade_sec, 0.05)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	for other_key in _bgm_decks.keys():
+		var other: AudioStreamPlayer = _bgm_decks[other_key] as AudioStreamPlayer
+		if str(other_key) == BGM_WARM_TRACK:
+			if str(other_key) != resolved_key and other.playing:
+				_bgm_tween.tween_property(other, "volume_db", BGM_SILENT_DB, maxf(fade_sec, 0.05))
+			continue
+		if str(other_key) == resolved_key:
+			continue
+		if other.playing:
+			_bgm_tween.tween_property(other, "volume_db", -42.0, maxf(fade_sec, 0.05)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	_bgm_tween.chain().tween_callback(_stop_inactive_decks)
+
+
+func _stop_inactive_decks() -> void:
+	for other_key in _bgm_decks.keys():
+		if str(other_key) == _current_bgm_key:
+			continue
+		var other: AudioStreamPlayer = _bgm_decks[other_key] as AudioStreamPlayer
+		if str(other_key) == BGM_WARM_TRACK:
+			other.volume_db = BGM_SILENT_DB
+			continue
+		other.stop()
+		other.volume_db = BGM_IDLE_DB
 
 
 func start_title_bgm() -> void:
@@ -472,24 +518,35 @@ func switch_to_boss_bgm(track: String = "boss") -> void:
 func stop_bgm(fade_sec: float = 0.65) -> void:
 	_current_bgm_key = ""
 	stop_charge_loop()
-	if _bgm_a == null:
+	if _bgm_decks.is_empty():
 		return
 	if _bgm_tween != null and _bgm_tween.is_valid():
 		_bgm_tween.kill()
 	if fade_sec <= 0.02:
-		_bgm_a.stop()
-		_bgm_b.stop()
+		for k in _bgm_decks.keys():
+			if str(k) == BGM_WARM_TRACK:
+				(_bgm_decks[k] as AudioStreamPlayer).volume_db = BGM_SILENT_DB
+				continue
+			(_bgm_decks[k] as AudioStreamPlayer).stop()
 		return
 	_bgm_tween = create_tween()
 	_bgm_tween.set_parallel(true)
-	if _bgm_a.playing:
-		_bgm_tween.tween_property(_bgm_a, "volume_db", -44.0, fade_sec)
-	if _bgm_b.playing:
-		_bgm_tween.tween_property(_bgm_b, "volume_db", -44.0, fade_sec)
+	for k in _bgm_decks.keys():
+		var deck: AudioStreamPlayer = _bgm_decks[k] as AudioStreamPlayer
+		if not deck.playing:
+			continue
+		if str(k) == BGM_WARM_TRACK:
+			_bgm_tween.tween_property(deck, "volume_db", BGM_SILENT_DB, fade_sec)
+			continue
+		_bgm_tween.tween_property(deck, "volume_db", -44.0, fade_sec)
 	_bgm_tween.chain().tween_callback(func() -> void:
-		if _current_bgm_key == "":
-			_bgm_a.stop()
-			_bgm_b.stop()
+		if _current_bgm_key != "":
+			return
+		for k in _bgm_decks.keys():
+			if str(k) == BGM_WARM_TRACK:
+				(_bgm_decks[k] as AudioStreamPlayer).volume_db = BGM_SILENT_DB
+				continue
+			(_bgm_decks[k] as AudioStreamPlayer).stop()
 	)
 
 
@@ -515,7 +572,7 @@ func set_madness(level: float) -> void:
 	_madness_level = clampf(level, 0.0, 1.0)
 	if DisplayServer.get_name() == "headless":
 		return
-	var active_bgm: AudioStreamPlayer = _get_active_bgm_player()
+	var active_bgm: AudioStreamPlayer = _active_deck()
 	if active_bgm != null and active_bgm.playing and _current_bgm_key != "title":
 		active_bgm.pitch_scale = lerpf(1.0, 0.962, _madness_level)
 

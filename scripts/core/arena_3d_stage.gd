@@ -67,7 +67,6 @@ var _rain_mesh: MultiMeshInstance3D = null
 var _rain_drops: Array[Vector3] = []
 var _time: float = 0.0
 var _scenes_ready: bool = false
-var _pending_room: RoomData = null
 ## 灯光/广告牌这类装饰动画按 15Hz 更新：省下每帧的灯光与材质重传（WebGL2 上开销明显）。
 var _deco_accum: float = 0.0
 const DECO_TICK: float = 0.066
@@ -94,12 +93,13 @@ func _ready() -> void:
 	_setup_lighting()
 	_build_cyber_rain()
 	_setup_camera()
-	if is_web_compat:
-		_build_stage_async.call_deferred()
-	else:
-		_preload_3d_scenes()
-		_scenes_ready = true
-		load_room(RoomLibrary.get_stage())
+	# Web 舞台由 main 的启动序列调用 `prepare_room_async()` 逐帧装配；
+	# 桌面（含 GL 兼容预览/无头测试）同步装配，测试依赖 arena 建好即可用。
+	if OS.has_feature("web"):
+		return
+	_preload_3d_scenes()
+	_scenes_ready = true
+	load_room(RoomLibrary.get_stage())
 
 
 func _use_compat_lighting() -> bool:
@@ -164,23 +164,35 @@ func _load_scene_into(into: Dictionary, key: String, path: String) -> void:
 		into[key] = scene
 
 
-## Web：GLB 逐个跨帧加载，避免一个长任务把主线程堵死（Chrome 会弹“页面无响应”）。
-func _build_stage_async() -> void:
+## Web 启动序列：GLB 逐个跨帧加载（单个 180-280ms，不拆会触发 Chrome「页面无响应」），
+## 全部就绪后再一次性装配房间。`on_progress(done, total)` 驱动加载条。
+func prepare_room_async(room: RoomData, on_progress: Callable = Callable()) -> void:
+	if room == null:
+		return
+	var total: int = PROP_SCENE_PATHS.size() + ARCH_SCENE_PATHS.size()
+	var done: int = 0
 	for k in PROP_SCENE_PATHS:
 		await get_tree().process_frame
 		_load_scene_into(_prop_scenes, k, str(PROP_SCENE_PATHS[k]))
+		done += 1
+		if on_progress.is_valid():
+			on_progress.call(done, total)
 	for k in ARCH_SCENE_PATHS:
 		await get_tree().process_frame
 		_load_scene_into(_arch_scenes, k, str(ARCH_SCENE_PATHS[k]))
+		done += 1
+		if on_progress.is_valid():
+			on_progress.call(done, total)
 	_scenes_ready = true
-	load_room(_pending_room if _pending_room != null else RoomLibrary.get_stage())
+	load_room(room)
+	if on_progress.is_valid():
+		on_progress.call(total, total)
 
 
 func load_room(room: RoomData) -> void:
 	if room == null:
 		return
 	if not _scenes_ready:
-		_pending_room = room
 		return
 	current_stage_id = room.id
 	current_half_size = room.half_size

@@ -26,6 +26,7 @@ var tide_rings: Array[Dictionary] = []
 var canisters: Array[Dictionary] = []
 var egg_sacs: Array[Dictionary] = []
 
+var _warmup_root: Node3D = null
 var eye_active: bool = false
 var eye_hp: float = 0.0
 var eye_max_hp: float = 420.0
@@ -75,6 +76,23 @@ func reset() -> void:
 	eye_reopen_timer = 0.0
 	_eye_boss_ref = null
 	_san_drain_accum = 0.0
+
+
+## 预热三件首次生成才 load 的机关 GLB（罐体/卵囊/沉眠之眼）。
+func warmup_assets(_arena: CombatArena) -> void:
+	if _warmup_root == null or not is_instance_valid(_warmup_root):
+		_warmup_root = Node3D.new()
+		_warmup_root.name = "WarmupMechanics"
+		add_child(_warmup_root)
+	AssetLibrary.add_model(_warmup_root, CANISTER_GLB_PATH, Vector3(-0.8, 0.0, 0.0), CANISTER_GLB_SCALE)
+	AssetLibrary.add_model(_warmup_root, EGG_SAC_GLB_PATH, Vector3(0.0, 0.0, 0.0), EGG_SAC_GLB_SCALE)
+	AssetLibrary.add_model(_warmup_root, EYE_GLB_PATH, Vector3(0.8, 0.0, 0.0), EYE_GLB_SCALE)
+
+
+func clear_warmup_assets() -> void:
+	if _warmup_root != null and is_instance_valid(_warmup_root):
+		_warmup_root.queue_free()
+	_warmup_root = null
 
 
 func on_wave_start(wave_num: int, arena: CombatArena) -> void:

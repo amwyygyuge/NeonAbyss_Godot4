@@ -39,6 +39,16 @@ func reset() -> void:
 		plugin.reset()
 
 
+func warmup_assets(arena: CombatArena) -> void:
+	for plugin in _active:
+		plugin.warmup_assets(arena)
+
+
+func clear_warmup_assets() -> void:
+	for plugin in _active:
+		plugin.clear_warmup_assets()
+
+
 func on_wave_start(wave_num: int, arena: CombatArena) -> void:
 	for plugin in _active:
 		plugin.on_wave_start(wave_num, arena)

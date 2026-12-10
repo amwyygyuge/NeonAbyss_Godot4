@@ -249,6 +249,37 @@ const engine = new Engine(GODOT_CONFIG);
 		statusNotice.appendChild(document.createTextNode(text));
 	}
 
+	// Godot 侧通过 JavaScriptBridge 回调：启动序列完成前遮罩不撤，进度由引擎驱动。
+	// `__neonLoadingActive` 由游戏在首帧置 true；未置 true 时行为与原生 Godot 一致。
+	window.__neonLoadingActive = false;
+	let warmupFailsafe = 0;
+	window.__neonLoading = {
+		setProgress: function (text, ratio) {
+			if (!initializing) {
+				return;
+			}
+			setStatusMode('progress');
+			if (typeof text === 'string' && text.length > 0) {
+				statusPercent.textContent = text;
+			}
+			if (typeof ratio === 'number' && isFinite(ratio) && ratio >= 0) {
+				statusProgress.value = Math.round(Math.min(ratio, 1) * 1000);
+				statusProgress.max = 1000;
+			} else {
+				statusProgress.removeAttribute('value');
+				statusProgress.removeAttribute('max');
+			}
+		},
+		finish: function () {
+			window.__neonLoadingActive = false;
+			if (warmupFailsafe) {
+				clearTimeout(warmupFailsafe);
+				warmupFailsafe = 0;
+			}
+			setStatusMode('hidden');
+		},
+	};
+
 	function displayFailureNotice(err) {
 		console.error(err);
 		if (err instanceof Error) {
@@ -310,7 +341,20 @@ const engine = new Engine(GODOT_CONFIG);
 					}
 				},
 			}).then(() => {
-				setStatusMode('hidden');
+				if (!window.__neonLoadingActive) {
+					setStatusMode('hidden');
+					return;
+				}
+				// 引擎已启动但战场还在预热：遮罩继续显示，进度由 GDScript 推进。
+				setStatusMode('progress');
+				statusProgress.removeAttribute('value');
+				statusProgress.removeAttribute('max');
+				statusPercent.textContent = '战场预热中…';
+				warmupFailsafe = setTimeout(function () {
+					if (window.__neonLoadingActive) {
+						window.__neonLoading.finish();
+					}
+				}, 90000);
 			}, displayFailureNotice);
 		});
 	}

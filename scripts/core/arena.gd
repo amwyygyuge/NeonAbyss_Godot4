@@ -43,6 +43,7 @@ var _interactables: Array[RoomInteractable] = []
 var _nearest_interactable: RoomInteractable = null
 
 var _entity_root: Node3D = null
+var _warmup_root: Node3D = null
 var active: bool = false
 var elapsed: float = 0.0
 var kills: int = 0
@@ -111,6 +112,34 @@ func preview_stage(stage_id: String) -> void:
 	stage.reset_camera(Vector2.ZERO)
 	# 标题页已经建过同一个房间：首局直接复用，省掉一次整场 GLB/灯光/材质重建。
 	_stage_preview_ready = true
+
+
+## Web 启动序列：逐帧装配停机坪后就把"预览已就绪"置位，
+## 首局 `start_new_run` 直接复用，不再重建整场。
+func prepare_preview_async(stage_id: String, on_progress: Callable = Callable()) -> void:
+	selected_stage_id = stage_id
+	var stage_data: RoomData = RoomLibrary.get_stage(stage_id)
+	await stage.prepare_room_async(stage_data, on_progress)
+	stage.reset_camera(Vector2.ZERO)
+	_stage_preview_ready = true
+
+
+## 首次出现才编译/上传的内容（敌人贴图、章节机关 GLB、弹幕与 VFX 材质）在加载阶段预热。
+func warmup_content_async(on_progress: Callable = Callable()) -> void:
+	var service: ContentWarmupService = ContentWarmupService.new()
+	await service.run(self, on_progress)
+	if _warmup_root != null and is_instance_valid(_warmup_root):
+		_warmup_root.queue_free()
+		_warmup_root = null
+
+
+## 预热实体统一挂这里：与战斗实体同世界、同相机，预热完整体释放。
+func warmup_root() -> Node3D:
+	if _warmup_root == null or not is_instance_valid(_warmup_root):
+		_warmup_root = Node3D.new()
+		_warmup_root.name = "WarmupRoot"
+		_entity_root.add_child(_warmup_root)
+	return _warmup_root
 
 
 func start_new_run(stage_id: String = "") -> void:

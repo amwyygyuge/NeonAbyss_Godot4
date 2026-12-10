@@ -27,6 +27,17 @@ func reset() -> void:
 	pass
 
 
+## 启动预热：把本篇章独有、平时首次生成才加载的 GLB/材质提前建出来。
+## `arena` 由预热服务传入，插件只负责在自己的临时根下放模型。
+func warmup_assets(_arena: CombatArena) -> void:
+	pass
+
+
+## 预热结束：释放 `warmup_assets()` 建出的临时模型。
+func clear_warmup_assets() -> void:
+	pass
+
+
 func on_wave_start(wave_num: int, arena: CombatArena) -> void:
 	pass
 

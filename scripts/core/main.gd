@@ -22,16 +22,30 @@ var _unlock_doors_after_modal: bool = false
 var _current_choices: Array[Dictionary] = []
 var _levelup_lock_timer: float = 0.0
 var _upgrade_focus_idx: int = 1
+var _boot_ready: bool = false
+
+## Web 启动进度（0..1）：这些阶段都在加载遮罩之下，用户看到的是进度条而不是卡死。
+const WEB_PROGRESS_HUD: float = 0.06
+const WEB_PROGRESS_OVERLAY: float = 0.16
+const WEB_PROGRESS_POST: float = 0.22
+const WEB_PROGRESS_AUDIO: float = 0.28
+const WEB_PROGRESS_ARENA: float = 0.40
+const WEB_PROGRESS_STAGE_START: float = 0.44
+const WEB_PROGRESS_STAGE_END: float = 0.78
+const WEB_PROGRESS_WARMUP_START: float = 0.80
+const WEB_PROGRESS_WARMUP_END: float = 0.98
+const JS_BRIDGE_SINGLETON: String = "JavaScriptBridge"
 
 
-## Web 首帧要摆的东西太多（GLB、字体、整场舞台），一次做完 Chrome 会判定页面无响应。
-## 这里把启动切成几帧，每帧只做一件事；桌面端仍走同步路径，测试依赖同步建好 arena。
-
-
+## Web 首帧要摆的东西太多（GLB、字体、整场舞台、整曲解码），一次做完 Chrome 会判定页面无响应。
+## 启动切成若干帧，全部压在加载遮罩下；桌面端仍走同步路径，测试依赖同步建好 arena。
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_apply_global_cjk_theme()
 	if OS.has_feature("web"):
+		# 必须在 `_ready`（startGame 内部）同步置位：shell 的 .then 在首帧前就可能执行，
+		# 迟一帧会把加载遮罩提前撤掉。
+		_web_loading_begin()
 		_boot_web.call_deferred()
 		return
 	_build_hud()
@@ -43,17 +57,72 @@ func _ready() -> void:
 
 func _boot_web() -> void:
 	_apply_web_quality()
-	# 先出标题：玩家立刻看到界面，后面几帧再补 3D 舞台。
+	await _web_step("初始化战场", WEB_PROGRESS_HUD)
 	_build_hud()
 	hud.show_title()
-	await get_tree().process_frame
+	await _web_step("装载全息界面", WEB_PROGRESS_OVERLAY)
 	_build_overlay()
-	await get_tree().process_frame
+	await _web_step("接入后处理", WEB_PROGRESS_POST)
 	_setup_post_process_layer()
-	await get_tree().process_frame
+	await _web_step("解码战场音频", WEB_PROGRESS_AUDIO)
+	AudioSfx.warmup_streams()
+	await _web_step("构建战斗场景", WEB_PROGRESS_ARENA)
 	_build_arena()
+	await _warm_ui_surfaces()
+	await _web_step("装配停机坪", WEB_PROGRESS_STAGE_START)
+	await arena.prepare_preview_async(RoomLibrary.DEFAULT_STAGE_ID, _on_stage_prepare_progress)
+	await _web_step("预热战斗内容", WEB_PROGRESS_WARMUP_START)
+	await arena.warmup_content_async(_on_warmup_progress)
+	_finish_boot(true)
+	# 标题 BGM 在 Web 上是 call_deferred，等它跑完再撤遮罩，避免撤罩瞬间的 ~70ms 起播停顿。
 	await get_tree().process_frame
-	_finish_boot()
+	_web_loading_finish()
+
+
+## 玩法 HUD 在标题阶段是隐藏的，中文字形与 UI 贴图会在进入游戏的第一帧同步栅格化
+## （实测 ~200-300ms）。在加载遮罩下亮一帧，把这笔首用成本提前。
+func _warm_ui_surfaces() -> void:
+	hud.show_gameplay()
+	await get_tree().process_frame
+	hud.show_title()
+
+
+func _on_stage_prepare_progress(done: int, total: int) -> void:
+	var ratio: float = WEB_PROGRESS_STAGE_START + (WEB_PROGRESS_STAGE_END - WEB_PROGRESS_STAGE_START) * float(done) / float(maxi(total, 1))
+	_web_loading_progress("装配停机坪 %d/%d" % [done, total], ratio)
+
+
+func _on_warmup_progress(label: String, fraction: float) -> void:
+	var ratio: float = WEB_PROGRESS_WARMUP_START + (WEB_PROGRESS_WARMUP_END - WEB_PROGRESS_WARMUP_START) * clampf(fraction, 0.0, 1.0)
+	_web_loading_progress(label, ratio)
+
+
+func _web_step(text: String, ratio: float) -> void:
+	_web_loading_progress(text, ratio)
+	await get_tree().process_frame
+
+
+func _web_loading_begin() -> void:
+	_js_eval("window.__neonLoadingActive = true;")
+
+
+func _web_loading_progress(text: String, ratio: float) -> void:
+	_js_eval("window.__neonLoading && window.__neonLoading.setProgress(%s, %f);" % [JSON.stringify(text), clampf(ratio, 0.0, 1.0)])
+
+
+func _web_loading_finish() -> void:
+	_js_eval("window.__neonLoading && window.__neonLoading.finish();")
+
+
+## 只有 Web 导出才有 JavaScriptBridge；桌面/无头用 `Engine.has_singleton` 判空后跳过。
+func _js_eval(code: String) -> void:
+	if not OS.has_feature("web"):
+		return
+	if not Engine.has_singleton(JS_BRIDGE_SINGLETON):
+		return
+	var bridge: Object = Engine.get_singleton(JS_BRIDGE_SINGLETON)
+	if bridge != null:
+		bridge.call("eval", code)
 
 
 ## Web（尤其是 M1 Air 这类核显/无风扇机器）：省掉多重采样与最贵的那级后处理。
@@ -79,11 +148,13 @@ func _build_arena() -> void:
 	add_child(arena)
 
 
-func _finish_boot() -> void:
+func _finish_boot(stage_prepared: bool = false) -> void:
 	_connect_signals()
-	arena.preview_stage(RoomLibrary.DEFAULT_STAGE_ID)
+	if not stage_prepared:
+		arena.preview_stage(RoomLibrary.DEFAULT_STAGE_ID)
 	hud.show_title()
 	AudioSfx.start_title_bgm()
+	_boot_ready = true
 
 
 func _apply_global_cjk_theme() -> void:
@@ -202,6 +273,8 @@ func _on_san_route_flash(is_cyber: bool) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not _boot_ready:
+		return
 	if hud.relic_modal.is_open():
 		return
 	if state == GameState.SHOP or (hud.shop_modal != null and hud.shop_modal.is_open()):
