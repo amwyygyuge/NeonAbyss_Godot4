@@ -242,7 +242,7 @@ func _open_slumbering_eye(boss: EnemyActor, arena: CombatArena) -> void:
 	eye_pos2d = boss.pos2d + Vector2(0.0, -44.0)
 	_build_eye_visual()
 	if arena != null:
-		arena.banner_requested.emit("◎ 拉莱耶凝视开启：背身规避精神侵蚀 · 击破「沉眠之眼」重创首领！", GameData.COLOR_ABYSS_GREEN)
+		arena.banner_requested.emit("◎ 拉莱耶凝视：背身躲避 · 击破「沉眠之眼」重创首领！", GameData.COLOR_ABYSS_GREEN)
 		if arena.vfx != null:
 			arena.vfx.spawn_ring(eye_pos2d, 14.0, 140.0, GameData.COLOR_ABYSS_GREEN, 0.38, 4.5)
 

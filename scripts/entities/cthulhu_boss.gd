@@ -176,7 +176,7 @@ func _try_begin_laser(player_pos: Vector2, arena: Node) -> bool:
 	var aim_end: Vector2 = pos2d + Vector2.from_angle(_laser_angle) * _laser_reach
 	arena.get("vfx").spawn_beam(pos2d, aim_end, GameData.COLOR_ABYSS_CRIMSON, 9.0, LASER_TELEGRAPH)
 	arena.get("vfx").spawn_glow(pos2d, GameData.COLOR_ABYSS_CRIMSON, 190.0, LASER_TELEGRAPH, 0.9)
-	arena.get("vfx").spawn_text(pos2d + Vector2(0, -96), "深渊核心激光 // 红光不可格挡 · [K]穿光 / 躲柱后", GameData.COLOR_ABYSS_CRIMSON, true)
+	arena.get("vfx").spawn_text(pos2d + Vector2(0, -96), "核心激光 // 红光不可格挡 · [K]穿光 / 躲柱后", GameData.COLOR_ABYSS_CRIMSON, true)
 	return true
 
 

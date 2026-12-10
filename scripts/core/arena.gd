@@ -287,7 +287,7 @@ func _spawn_inter_wave_terminals() -> void:
 		shop_pos,
 		Color(1.0, 0.72, 0.16, 1.0),
 		"[F] 黑市义体商栈 (持有 ¢%d)" % shop_mgr.abyss_credits,
-		"购买本局动作模组、底盘强化与补给 · 不消耗波次路线终端",
+		"购买动作模组 / 底盘强化 / 补给 · 不占路线终端",
 		{"terminal_id": "black_market_shop"},
 		112.0
 	)
@@ -930,7 +930,7 @@ func _on_wave_cleared() -> void:
 	add_zoom_punch(0.035)
 	AudioSfx.play_ui("level_up", 0.04, 1.0)
 	var pre_boss: bool = (director.wave_number == director.total_waves - 1)
-	var msg: String = "※ 终战前整备 · 选择【补给舱】或【血肉献祭】迎战首领 ※" if pre_boss else ("第 %d 波清除 // 场地中央已升起双路线强化终端 [F]" % director.wave_number)
+	var msg: String = "※ 终战整备：选择【补给舱】或【血肉献祭】 ※" if pre_boss else ("第 %d 波清除 // 中央终端已解锁 [F]" % director.wave_number)
 	banner_requested.emit(msg, GameData.COLOR_ABYSS_CRIMSON if pre_boss else GameData.COLOR_GOLD)
 	_spawn_inter_wave_terminals()
 

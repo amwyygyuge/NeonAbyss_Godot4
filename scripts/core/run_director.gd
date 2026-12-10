@@ -62,7 +62,7 @@ func _prepare_current_wave() -> void:
 		return
 
 	if wave_number >= total_waves:
-		current_wave_title = "最终波 // 首领降临"
+		current_wave_title = "最终波 · 首领降临"
 		current_wave_is_elite = true
 		all_batches_spawned = true
 		state = StageState.BOSS_FIGHT

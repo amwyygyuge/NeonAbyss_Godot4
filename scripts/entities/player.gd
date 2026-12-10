@@ -1059,10 +1059,10 @@ func modify_san(delta_san: float) -> void:
 		_last_san_tier = new_route
 		if new_route == SanRoute.CYBER_SYNC:
 			AudioSfx.play("level_up", 0.05, -2.5)
-			san_route_changed.emit("◆ 精密义体协议同步 // 赛博同调（弹反窗+ · 神经标记必暴）", GameData.COLOR_CYBER_CYAN, true)
+			san_route_changed.emit("◆ 精密义体 // 弹反窗+ · 标记必暴", GameData.COLOR_CYBER_CYAN, true)
 		elif new_route == SanRoute.ABYSS_FRENZY:
 			AudioSfx.play("overdrive", 0.04, -1.0)
-			san_route_changed.emit("◇ 深渊狂化觉醒 // 狂化姿态（触手追击 · 嗜血 · 幻影反噬）", GameData.COLOR_ABYSS_PURPLE, false)
+			san_route_changed.emit("◇ 深渊狂化 // 触手 · 嗜血 · 幻影反噬", GameData.COLOR_ABYSS_PURPLE, false)
 	san_changed.emit(san, max_san, get_san_state_label())
 
 

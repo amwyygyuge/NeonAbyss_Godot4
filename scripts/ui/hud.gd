@@ -683,7 +683,7 @@ func _build_ui() -> void:
 	dock_wrap.add_child(_exec_prompt_panel)
 
 	_exec_prompt_label = Label.new()
-	_exec_prompt_label.text = "◆ 按 [U] 瞬闪斩杀! (回血 + 满弹药 + 连锁冲击波)"
+	_exec_prompt_label.text = "◆ [U] 瞬闪斩杀（回血 · 满弹 · 冲击波）"
 	_style_label(_exec_prompt_label, 14, GameData.COLOR_GOLD, 3)
 	_exec_prompt_panel.add_child(_exec_prompt_label)
 
@@ -802,7 +802,7 @@ func _build_ui() -> void:
 
 	var dock_hint := Label.new()
 	dock_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	dock_hint.text = "[WASD]移动  [J]三段斩  [K]闪避(子弹时间)  [L]格挡/弹反  [U]瞬闪斩杀  [I]副手([1-3/Q·E]切枪)  [O]超载"
+	dock_hint.text = "[WASD]移动 [J]三段斩 [K]闪避 [L]弹反 [U]斩杀 [I]副手([1-3/Q·E]切枪) [O]超载"
 	_style_label(dock_hint, 10, Color(0.76, 0.90, 0.98, 0.88), 2)
 	dock_wrap.add_child(dock_hint)
 
@@ -876,7 +876,7 @@ func _build_title_screen() -> void:
 	left_col.add_child(_title_logo_lbl)
 
 	var cn_sub := Label.new()
-	cn_sub.text = "黑暗赛博 × 克苏鲁神话 · 2.5D 微缩景弹幕肉鸽"
+	cn_sub.text = "黑暗赛博 × 克苏鲁 · 2.5D 弹幕肉鸽"
 	cn_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_style_label(cn_sub, 14, GameData.COLOR_ABYSS_GREEN, 3)
 	left_col.add_child(cn_sub)
@@ -893,13 +893,13 @@ func _build_title_screen() -> void:
 	info_card.add_child(info_vb)
 
 	var desc := Label.new()
-	desc.text = "• 【枪刀一体高速狩猎】太刀斩击充能副手弹药，劈弹攒剑气，重击/霰弹轰飞自爆虫炸翻怪群！\n• 【弹反 × 闪避 × 斩杀闭环】看金光按 [L] 完美弹反，紫红光按 [K] 触发子弹时间，破防/残血按 [U] 链式瞬闪斩杀回血！"
+	desc.text = "• 太刀 [J] 充能副手弹药，重斩劈弹攒剑气，霰弹轰飞自爆虫。\n• 金光 [L] 弹反，红光 [K] 闪避入子弹时间，破防 [U] 瞬闪斩杀回血。"
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style_label(desc, 13, Color(0.92, 0.96, 1.0), 2)
 	info_vb.add_child(desc)
 
 	var controls := Label.new()
-	controls.text = "WASD 移动(软锁) | J 太刀三段斩 | K 闪避(子弹时间) | L 格挡/弹反\nU 瞬闪连斩 | I 副手插枪 (1-3/Q·E切枪) | O 深渊超载 | ESC 暂停"
+	controls.text = "WASD 移动 · J 三段斩 · K 闪避 · L 弹反 · U 斩杀\nI 副手 · 1-3/Q·E 切枪 · O 超载 · ESC 暂停"
 	_style_label(controls, 12, Color(1.0, 0.72, 0.36), 2)
 	info_vb.add_child(controls)
 
@@ -965,13 +965,13 @@ func _build_upgrade_screen() -> void:
 	hdr_vb.add_child(hdr)
 
 	var hint := Label.new()
-	hint.text = "◆ 理智 ≥ 75【精密义体】(宽弹反 · 神经标记必暴 · 战术超频)   |   ◇ 理智 ≤ 30【深渊狂化】(触手追击 · 嗜血 · 幻影反噬)"
+	hint.text = "◆ 理智 ≥75【精密义体】宽弹反·必暴     ◇ 理智 ≤30【深渊狂化】触手·嗜血"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_label(hint, 13, Color(0.76, 0.88, 0.98), 2)
 	hdr_vb.add_child(hint)
 
 	_upgrade_lock_lbl = Label.new()
-	_upgrade_lock_lbl.text = "■ 防误触锁定中... 即将解锁选择"
+	_upgrade_lock_lbl.text = "■ 锁定中… 即将可选"
 	_upgrade_lock_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_label(_upgrade_lock_lbl, 12, GameData.COLOR_GOLD, 2)
 	hdr_vb.add_child(_upgrade_lock_lbl)
@@ -1386,10 +1386,10 @@ func set_upgrade_lock_progress(progress: float, focus_idx: int) -> void:
 		_upgrade_lock_bar.color = GameData.COLOR_CYBER_CYAN if not _upgrade_locked else GameData.COLOR_GOLD
 	if _upgrade_lock_lbl != null:
 		if _upgrade_locked:
-			_upgrade_lock_lbl.text = "■ 防误触锁定中... 即将解锁选择（已屏蔽 J/K/L 误触）"
+			_upgrade_lock_lbl.text = "■ 锁定中… 即将可选（J/K/L 防误触）"
 			_upgrade_lock_lbl.add_theme_color_override("font_color", GameData.COLOR_GOLD)
 		else:
-			_upgrade_lock_lbl.text = "[A / D 或 ← / →] 切换选中   ·   [回车 / 空格] 确认装载   ·   [1-3] 首次聚焦 / 再按确认"
+			_upgrade_lock_lbl.text = "[A/D 或 ←/→] 切换 · [回车/空格] 装载 · [1-3] 聚焦/再按确认"
 			_upgrade_lock_lbl.add_theme_color_override("font_color", GameData.COLOR_CYBER_CYAN)
 	set_upgrade_focus(focus_idx)
 
@@ -1410,9 +1410,9 @@ func set_upgrade_focus(focus_idx: int) -> void:
 		if i < _upgrade_pick_btns.size() and is_instance_valid(_upgrade_pick_btns[i]):
 			var btn: Button = _upgrade_pick_btns[i]
 			if _upgrade_locked:
-				btn.text = "■ 锁定中..." if is_sel else "等待解锁 [%d]" % (i + 1)
+				btn.text = "■ 锁定中…" if is_sel else "等待解锁 [%d]" % (i + 1)
 			else:
-				btn.text = "▶ 确认装载 [回车/空格]" if is_sel else "按 [%d] 聚焦预览" % (i + 1)
+				btn.text = "▶ 装载 [回车/空格]" if is_sel else "按 [%d] 预览" % (i + 1)
 
 func hide_upgrade_choices() -> void:
 	_upgrade_panel.visible = false
@@ -1436,12 +1436,12 @@ func show_result(victory: bool, elapsed: float, kills: int, score: int, level: i
 	var c_spent: int = int(run_summary.get("credits_spent", 0))
 	var s_mult: float = float(run_summary.get("score_mult", 1.0))
 	var heat_lv: int = int(run_summary.get("heat", 0))
-	var progress_line: String = "波次进度：第 %d / %d 波    |    耗时：%02d:%02d    |    同步等级：%d\n" % [room_reached, total_rooms, mins, secs, level]
+	var progress_line: String = "波次 %d/%d · %02d:%02d · 等级 %d\n" % [room_reached, total_rooms, mins, secs, level]
 	_result_body.text = (
 		progress_line +
-		"击杀目标：%d    |    精准弹反：%d    |    瞬闪斩杀：%d\n" % [kills, parries, executions] +
-		"擦弹：%d    |    得分：%d (×%.2f)    |    理智：%d\n" % [grazes, score, s_mult, int(round(san))] +
-		"本局黑市经济：赚取 ¢%d · 消费 ¢%d    |    历史最高分：%d    |    通关：%d 次%s" % [c_earned, c_spent, SaveManager.best_score, SaveManager.runs_cleared, (" · 协议热力 %d" % heat_lv) if heat_lv > 0 else ""]
+		"击杀 %d · 弹反 %d · 斩杀 %d · 擦弹 %d\n" % [kills, parries, executions, grazes] +
+		"得分 %d (×%.2f) · 理智 %d\n" % [score, s_mult, int(round(san))] +
+		"本局黑市经济：赚 ¢%d / 花 ¢%d · 最高分 %d · 通关 %d 次%s" % [c_earned, c_spent, SaveManager.best_score, SaveManager.runs_cleared, (" · 热力 %d" % heat_lv) if heat_lv > 0 else ""]
 	)
 
 func update_hp(hp: float, max_hp: float) -> void:
@@ -1664,7 +1664,7 @@ func update_credits(credits: int) -> void:
 
 func _refresh_stats_strip() -> void:
 	if _stats_label != null:
-		_stats_label.text = "¢深渊币：%d   击杀：%d   得分：%06d   [F 交互 | B 构筑 | ESC 暂停]" % [_credits_cached, _kills_cached, _score_cached]
+		_stats_label.text = "¢%d · 击杀 %d · 得分 %06d   [F]交互 [B]构筑 [ESC]暂停" % [_credits_cached, _kills_cached, _score_cached]
 
 func update_chain(chain_count: int, chain_ratio: float) -> void:
 	if _chain_box == null:
@@ -1699,7 +1699,7 @@ func update_boss_bar(hp: float, max_hp: float, phase: int) -> void:
 	_boss_bar.max_value = max_hp
 	_boss_bar.value = hp
 	if phase >= 2:
-		_boss_name_label.text = "深渊主机 · 克苏鲁系统【二阶段超载】"
+		_boss_name_label.text = "深渊主机 · 二阶段超载"
 		_style_label(_boss_name_label, 15, GameData.COLOR_ABYSS_PURPLE, 3)
 
 func show_banner(text: String, color: Color) -> void:

@@ -33,8 +33,8 @@ const TERMINAL_DEFS: Dictionary = {
 		"id": "cyber_chip",
 		"title": "赛博义体芯片终端",
 		"short": "赛博芯片",
-		"tag": "理智+ 精密义体路线",
-		"desc": "三选一精密赛博芯片（弹反/太刀/枪斗），推高理智激活【战术超频】与青蓝战术网格！",
+		"tag": "理智+ 精密义体",
+		"desc": "三选一精密芯片 · 推高理智开启【战术超频】",
 		"color": Color(0.0, 0.94, 1.0, 1.0),
 		"pool_mode": "cyber",
 	},
@@ -42,8 +42,8 @@ const TERMINAL_DEFS: Dictionary = {
 		"id": "eldritch_pact",
 		"title": "古神深渊契约碑",
 		"short": "深渊契约",
-		"tag": "理智- 深渊狂化路线",
-		"desc": "三选一高危深渊契约（暴击/斩杀/嗜血），压低理智唤醒【深渊狂化】与收容井血肉侵蚀！",
+		"tag": "理智- 深渊狂化",
+		"desc": "三选一深渊契约 · 压低理智唤醒【深渊狂化】",
 		"color": Color(0.66, 0.24, 1.0, 1.0),
 		"pool_mode": "eldritch",
 	},
@@ -52,7 +52,7 @@ const TERMINAL_DEFS: Dictionary = {
 		"title": "纳米战地补给舱",
 		"short": "回复+强化",
 		"tag": "+45 生命 · 满弹药护盾",
-		"desc": "立即回复 +45 生命、补满弹药与护盾，并获取 1 次混合芯片强化。",
+		"desc": "回复 +45 生命，补满弹药与护盾，附 1 次芯片三选一。",
 		"color": Color(0.24, 1.0, 0.56, 1.0),
 		"pool_mode": "supply",
 	},
@@ -60,8 +60,8 @@ const TERMINAL_DEFS: Dictionary = {
 		"id": "elite_vault",
 		"title": "过载双核金库",
 		"short": "双倍芯片+超载",
-		"tag": "精英战利品 · 2次三选一",
-		"desc": "精英波胜利奖励！连续抽取 2 次芯片三选一，并立即充满超载槽！",
+		"tag": "精英奖励 · 2 次三选一",
+		"desc": "连续 2 次芯片三选一，并充满超载。",
 		"color": Color(1.0, 0.80, 0.22, 1.0),
 		"pool_mode": "mixed_double",
 	},
@@ -69,8 +69,8 @@ const TERMINAL_DEFS: Dictionary = {
 		"id": "blood_sacrifice",
 		"title": "破封前夜 · 血肉献祭台",
 		"short": "献祭双深渊",
-		"tag": "-20 生命 · 理智-20 · 双深渊芯片",
-		"desc": "首领破封前终极豪赌：献祭 20 生命换取 2 次强力深渊契约 + 满超载！",
+		"tag": "-20 生命 · 双深渊契约",
+		"desc": "首领破封前献祭 20 生命：2 次深渊契约 + 满超载。",
 		"color": Color(1.0, 0.16, 0.42, 1.0),
 		"pool_mode": "eldritch_double",
 	},
@@ -81,13 +81,13 @@ const STAGE_BLUEPRINTS: Dictionary = {
 	"stage_sector09_helipad": {
 		"id": "stage_sector09_helipad",
 		"stage_index": 1,
-		"display_name": "零九区 // 深渊收容井停机坪",
+		"display_name": "零九区 · 收容井停机坪",
 		"subtitle": "雨夜高空平台 · 中央深渊收容井 · 赛博天际线",
 		"theme_id": "sector09_helipad",
 		"landmark_type": "sector09_pit_helipad",
 		"gimmick_id": "pit_surge",
 		"gimmick_name": "收容井异变：深渊过载脉冲",
-		"gimmick_desc": "随波次推进中央收容井封锁逐层破损；第 4 波起井口周期涌出高能深渊电弧，第 7 波首领直接破井而出！",
+		"gimmick_desc": "收容井随波次逐层破损；第 4 波起涌出深渊电弧，第 7 波首领破井而出！",
 		"half_size": Vector2(1580.0, 1120.0),
 		"player_spawn": Vector2(0.0, 560.0),
 		"terminal_anchor": Vector2(0.0, 440.0),
@@ -132,7 +132,7 @@ const STAGE_BLUEPRINTS: Dictionary = {
 		],
 		"waves": [
 			{
-				"title": "第 1 波 // 封锁警报 · 黄光弹反",
+				"title": "第 1 波 · 封锁警报",
 				"is_elite": false,
 				"batches": [
 					{"delay": 0.45, "trigger_remaining": 0, "spawns": [
@@ -144,7 +144,7 @@ const STAGE_BLUEPRINTS: Dictionary = {
 				],
 			},
 			{
-				"title": "第 2 波 // 武装镇压 · 弹反弹幕 / 闪避红圈",
+				"title": "第 2 波 · 武装镇压",
 				"is_elite": false,
 				"batches": [
 					{"delay": 0.40, "trigger_remaining": 0, "spawns": [
@@ -158,7 +158,7 @@ const STAGE_BLUEPRINTS: Dictionary = {
 				],
 			},
 			{
-				"title": "第 3 波 // 封锁松动 · 卵囊与梦潮",
+				"title": "第 3 波 · 卵囊梦潮",
 				"is_elite": false,
 				"batches": [
 					{"delay": 0.40, "trigger_remaining": 0, "spawns": [
@@ -174,7 +174,7 @@ const STAGE_BLUEPRINTS: Dictionary = {
 				],
 			},
 			{
-				"title": "第 4 波 // 精英猎杀 · 收割者空降 [收容井泄漏]",
+				"title": "第 4 波 · 收割者空降 [井漏]",
 				"is_elite": true,
 				"batches": [
 					{"delay": 0.45, "trigger_remaining": 0, "spawns": [
@@ -190,7 +190,7 @@ const STAGE_BLUEPRINTS: Dictionary = {
 				],
 			},
 			{
-				"title": "第 5 波 // 收容裂隙 · 交叉火力压制",
+				"title": "第 5 波 · 交叉火力",
 				"is_elite": false,
 				"batches": [
 					{"delay": 0.40, "trigger_remaining": 0, "spawns": [
@@ -206,7 +206,7 @@ const STAGE_BLUEPRINTS: Dictionary = {
 				],
 			},
 			{
-				"title": "第 6 波 // 终末防线 · 双收割者总攻",
+				"title": "第 6 波 · 双收割者",
 				"is_elite": true,
 				"batches": [
 					{"delay": 0.45, "trigger_remaining": 0, "spawns": [

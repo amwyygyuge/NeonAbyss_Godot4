@@ -15,7 +15,7 @@ var player_ref: PlayerActor
 var root: ColorRect
 var content: VBoxContainer
 var feedback: Label
-var _feedback_text: String = "波次间黑市义体商栈 · 购买本局立即生效 · [R] 刷新货架 · [ESC] 关闭"
+var _feedback_text: String = "局内黑市 · 购买立即生效（换局重置）· [R] 刷新 · [ESC] 关闭"
 var _refresh_pending: bool = false
 
 
@@ -79,7 +79,7 @@ func is_open() -> bool:
 func open(p_shop: InRunShopManager = null, p_player: PlayerActor = null) -> void:
 	if p_shop != null or p_player != null:
 		bind(p_shop, p_player)
-	_feedback_text = "波次间黑市义体商栈 · 购买本局立即生效（换局重置）· [R] 刷新货架 · [ESC] 关闭"
+	_feedback_text = "局内黑市 · 购买立即生效（换局重置）· [R] 刷新 · [ESC] 关闭"
 	root.visible = true
 	_refresh()
 

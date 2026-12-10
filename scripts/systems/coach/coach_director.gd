@@ -17,32 +17,32 @@ const KIND_CRIMSON: String = "unblockable"
 const RULES: Dictionary = {
 	"parry": {
 		"trigger": "gold_telegraph",
-		"text": "黄光前摇 · 正面按 [L] 精准弹反（直接破防可斩杀）",
-		"retry": "现在按 [L]！黄光一闪就按，晚了只是普通格挡",
+		"text": "黄光前摇 · 按 [L] 精准弹反破防",
+		"retry": "现在按 [L]！晚了只是普通格挡",
 		"success": ["parry"],
 	},
 	"dodge": {
 		"trigger": "crimson_telegraph",
-		"text": "红光不可格挡 · 按 [K] 极限闪避进入子弹时间",
+		"text": "红光不可格挡 · 按 [K] 闪避入子弹时间",
 		"retry": "红光挡不住！按 [K] 冲出去",
 		"success": ["perfect_dodge"],
 	},
 	"execute": {
 		"trigger": "enemy_executable",
-		"text": "失衡锁定 · 按 [U] 瞬闪斩杀（回弹药/护盾/超载）",
-		"retry": "红金锁环亮着时按 [U] 处决",
+		"text": "失衡锁定 · 按 [U] 瞬闪斩杀回资源",
+		"retry": "红金锁环亮起时按 [U]",
 		"success": ["execute"],
 	},
 	"ammo": {
 		"trigger": "ammo_empty",
-		"text": "弹药耗尽 · [J] 近战命中与弹反都能回弹",
-		"retry": "没子弹也能打：贴上去 [J]，命中就回弹",
+		"text": "弹药耗尽 · [J] 近战或弹反回弹",
+		"retry": "没子弹就贴上去 [J]，命中回弹",
 		"success": ["ammo_refilled"],
 	},
 	"tide": {
 		"trigger": "pit_surge",
-		"text": "收容井泄漏 · 预警圈不可格挡，按 [K] 穿环或躲到锚柱后",
-		"retry": "跑出圈外，或者按 [K] 直接穿过它",
+		"text": "收容井泄漏 · 预警圈不可格挡：按 [K] 穿环或躲锚柱",
+		"retry": "冲出圈外，或按 [K] 穿过去",
 		"success": ["tide_survived"],
 	},
 }

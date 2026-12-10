@@ -168,7 +168,7 @@ func _build_inspector_panel() -> void:
 	_build_panel.add_child(vb)
 
 	var head := Label.new()
-	head.text = "局内构筑 // 实时属性 [B 关闭]"
+	head.text = "局内构筑 · 实时属性 [B 关闭]"
 	_style_display_lbl(head, 18, GameData.COLOR_CYBER_CYAN)
 	vb.add_child(head)
 
@@ -307,19 +307,19 @@ func show_build_inspector(summary: Dictionary) -> void:
 		return
 	_build_panel.visible = true
 	_build_stats_lbl.text = (
-		"生命：%d/%d    |    理智：%d (%s)    |    同步等级：%d\n" % [
+		"生命 %d/%d · 理智 %d (%s) · 等级 %d\n" % [
 			int(ceil(float(summary.get("hp", 100)))),
 			int(round(float(summary.get("max_hp", 100)))),
 			int(round(float(summary.get("san", 60)))),
 			str(summary.get("san_state", "")),
 			int(summary.get("level", 1)),
 		] +
-		"伤害倍率：%.0f%%    |    攻速：%.0f%%    |    移速：%d\n" % [
+		"伤害 %.0f%% · 攻速 %.0f%% · 移速 %d\n" % [
 			float(summary.get("damage_mult", 1.0)) * 100.0,
 			float(summary.get("attack_speed", 1.0)) * 100.0,
 			int(round(float(summary.get("move_speed", 318.0)))),
 		] +
-		"暴击率：%.0f%% (×%.2f)    |    削韧：%.0f%%    |    弹反窗口：%.2f 秒    |    闪避冷却：%.2f 秒" % [
+		"暴击 %.0f%% (×%.2f) · 削韧 %.0f%% · 弹反 %.2f 秒 · 闪避 %.2f 秒" % [
 			float(summary.get("crit_chance", 0.14)) * 100.0,
 			float(summary.get("crit_mult", 1.70)),
 			float(summary.get("stagger_mult", 1.0)) * 100.0,
@@ -337,7 +337,7 @@ func show_build_inspector(summary: Dictionary) -> void:
 	var stacks: Dictionary = summary.get("upgrade_stacks", {})
 	if stacks.is_empty():
 		var empty_l := Label.new()
-		empty_l.text = "尚未装载核心芯片 — 清完当前波次前往终端选择路线！"
+		empty_l.text = "尚未装载芯片 · 清波后前往终端选择"
 		_style_lbl(empty_l, 12, Color(0.62, 0.70, 0.80, 1.0))
 		_build_list_box.add_child(empty_l)
 		return

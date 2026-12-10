@@ -101,7 +101,7 @@ func _refresh() -> void:
 	close_btn.pressed.connect(close)
 	header.add_child(close_btn)
 
-	content.add_child(_label("古神遗物 · 通关解锁 · 武器固定为原太刀与三副手，无配装或升阶", 12, Color(0.78, 0.88, 0.96)))
+	content.add_child(_label("通关解锁 · 武器固定为太刀与三副手 · 无配装/升阶", 12, Color(0.78, 0.88, 0.96)))
 
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 14)
