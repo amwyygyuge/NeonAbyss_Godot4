@@ -69,7 +69,7 @@ func _build_visual() -> void:
 
 	var model := AssetLibrary.model_or_null(MODEL_DIR + "pickup_" + kind + ".glb", 1.0)
 	if model != null:
-		model.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		AssetLibrary.enable_mesh_shadows(model)
 		_visual.add_child(model)
 		return
 

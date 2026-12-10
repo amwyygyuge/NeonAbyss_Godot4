@@ -386,7 +386,7 @@ func _place_glb_normalized(scene_res: PackedScene, parent: Node3D, world_pos: Ve
 	if inst == null:
 		return holder
 	holder.add_child(inst)
-	_enable_prop_shadows(inst)
+	AssetLibrary.enable_mesh_shadows(inst)
 
 	var aabb := _compute_hierarchy_aabb(inst)
 	if aabb.size.y > 0.001 and aabb.size.x > 0.001 and aabb.size.z > 0.001:
@@ -853,13 +853,6 @@ func _compute_hierarchy_aabb(node: Node3D, parent_xform: Transform3D = Transform
 				else:
 					result = result.merge(sub)
 	return result
-
-
-func _enable_prop_shadows(node: Node) -> void:
-	if node is MeshInstance3D:
-		(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	for c in node.get_children():
-		_enable_prop_shadows(c)
 
 
 func _spawn_glb_prop(scene_res: PackedScene, pos_2d: Vector2, rot_deg: float, target_height: float, col_radius_2d: float, prop_hp: float = 85.0) -> void:

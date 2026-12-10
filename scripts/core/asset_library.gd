@@ -44,3 +44,11 @@ static func emissive_material(color: Color, energy: float) -> StandardMaterial3D
 	mat.roughness = 0.25
 	mat.metallic = 0.4
 	return mat
+
+
+## GLB 根节点是 Node3D，投影开关要逐层下发给真正的 MeshInstance3D。
+static func enable_mesh_shadows(node: Node) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	for child in node.get_children():
+		enable_mesh_shadows(child)
