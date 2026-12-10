@@ -1579,8 +1579,12 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 		add_zoom_punch(0.07)
 		trigger_hitstop(0.12)
 		AudioSfx.play("heavy_kill", 0.04, 4.0)
-	elif was_elite or was_bomber or was_executed:
-		vfx.spawn_explosion(pos, 108.0 if (was_elite or was_executed) else 82.0, e.body_color, true, 10 if (was_elite or was_executed) else 6)
+	elif was_executed:
+		# 斩杀本身已有光束/双交叉斩/星爆/冲击环/14 颗故障方块；
+		# 这里只补一记轻量爆散，避免同一帧再叠一整颗带灼烧坑的大爆炸。
+		vfx.spawn_explosion(pos, 92.0, e.body_color, false, 6)
+	elif was_elite or was_bomber:
+		vfx.spawn_explosion(pos, 108.0 if was_elite else 82.0, e.body_color, true, 10 if was_elite else 6)
 		vfx.spawn_glitch_cubes(pos, e.accent_color, 12)
 		if not was_executed:
 			add_shake(11.0 if was_elite else 7.5)

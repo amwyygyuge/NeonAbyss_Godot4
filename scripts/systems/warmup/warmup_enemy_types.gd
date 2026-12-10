@@ -22,3 +22,6 @@ func prepare(arena: CombatArena) -> void:
 		actor.setup(enemy_id, Vector2.from_angle(angle) * RING_RADIUS_PX, 1.0)
 		actor.process_mode = Node.PROCESS_MODE_DISABLED
 		root.add_child(actor)
+		# 死亡溶解副本用 enemy 同一 shader 的独立材质；第一次击杀会新建一份，先画一帧。
+		if idx == 0:
+			actor.spawn_death_dissolve(root)

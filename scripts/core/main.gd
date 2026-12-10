@@ -84,6 +84,17 @@ func _boot_web() -> void:
 func _warm_ui_surfaces() -> void:
 	hud.show_gameplay()
 	await get_tree().process_frame
+	# 升级三选一面板在战斗中首次弹出会建 3 张卡（字体/贴图/描边）；斩杀/连杀带来的
+	# 升级正好压在战斗帧上，先在遮罩下建一次再隐藏。
+	var sample: Array[Dictionary] = []
+	for upgrade in GameData.UPGRADES:
+		if sample.size() >= 3:
+			break
+		sample.append(upgrade)
+	if not sample.is_empty():
+		hud.show_upgrade_choices(sample)
+		await get_tree().process_frame
+		hud.hide_upgrade_choices()
 	hud.show_title()
 
 
