@@ -277,6 +277,16 @@ func run_suite() -> void:
 	# P2: ambient abyss embers exist and are driven by the stage.
 	check(arena.stage._ember_mesh != null and arena.stage._ember_mesh.multimesh.instance_count > 0, "ambient abyss embers are active")
 
+	# 软锁默认锁定最近敌人；[Tab] 切换后才改为朝向扇区优先。
+	fresh()
+	var near_enemy: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(0.0, -70.0), 1.0)
+	var far_enemy: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(320.0, 0.0), 1.0)
+	check(arena.find_soft_lock_target(player.pos2d, Vector2.RIGHT, 640.0) == near_enemy, "soft lock defaults to nearest enemy")
+	player.toggle_aim_mode()
+	check(arena.find_soft_lock_target(player.pos2d, Vector2.RIGHT, 640.0, player.soft_lock_mode) == far_enemy, "toggled soft lock prefers the forward cone")
+	player.toggle_aim_mode()
+	check(arena.find_soft_lock_target(player.pos2d, Vector2.RIGHT, 640.0, player.soft_lock_mode) == near_enemy, "toggling back restores nearest lock")
+
 	if DisplayServer.get_name() != "headless":
 		fresh()
 		game.hud.show_gameplay()

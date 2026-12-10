@@ -1089,8 +1089,9 @@ func _emit_style_rank() -> void:
 
 # --- Pure Keyboard Soft-Lock & Executable Target Finders ---
 
-func find_soft_lock_target(from_pos: Vector2, move_dir: Vector2, max_range: float, prefer_cone: bool = true) -> Node3D:
+func find_soft_lock_target(from_pos: Vector2, move_dir: Vector2, max_range: float, mode: int = PlayerActor.SoftLockMode.NEAREST) -> Node3D:
 	var dir_n: Vector2 = move_dir.normalized() if move_dir.length_squared() > 0.01 else Vector2.RIGHT
+	var is_forward_lock: bool = mode == PlayerActor.SoftLockMode.FORWARD
 	var best_cone: EnemyActor = null
 	var best_cone_score: float = INF
 	var best_any: EnemyActor = null
@@ -1106,7 +1107,7 @@ func find_soft_lock_target(from_pos: Vector2, move_dir: Vector2, max_range: floa
 		if d_sq < best_any_d_sq:
 			best_any_d_sq = d_sq
 			best_any = e
-		if prefer_cone:
+		if is_forward_lock:
 			var dist: float = sqrt(d_sq)
 			var dot_v: float = (rel / dist).dot(dir_n)
 			if dot_v >= 0.30: # Forward ~145 deg sector

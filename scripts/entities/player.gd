@@ -15,7 +15,7 @@ signal san_changed(san: float, max_san: float, state_name: String)
 signal san_route_changed(route_name: String, route_color: Color, is_cyber: bool)
 signal xp_changed(xp: int, xp_next: int, level: int)
 signal level_up_requested(level: int)
-signal aim_mode_changed(is_auto: bool)
+signal aim_mode_changed(is_forward: bool)
 signal primary_weapon_changed(active_id: String, weapon_order: Array[String])
 signal combat_meters_changed(ammo: float, max_ammo: float, guard: float, max_guard: float, overdrive: float, od_active: bool, waves: int, exec_ready: bool)
 signal died()
@@ -24,6 +24,8 @@ signal clean_parry()
 enum AnimState { IDLE, RUN, DASH, HIT, DEATH, BRACE, SLASH }
 enum SanRoute { CYBER_SYNC, LIMINAL, ABYSS_FRENZY }
 enum OverdriveMode { NONE, HYPERCLOCK, ABYSS }
+## 软锁目标选择策略：最近（默认）或朝向扇区优先。
+enum SoftLockMode { NEAREST, FORWARD }
 
 const S: float = Arena3DStage.WORLD_SCALE
 ## 主角基础生命：低 SAN（狂化承伤 +20%）下也要留出容错，不再是 4~5 下被打死。
@@ -129,7 +131,7 @@ var _primary_index: int = 0
 var _melee_swing_counter: int = 0
 var _style_rank_id: String = "D"
 
-var auto_aim: bool = true
+var soft_lock_mode: SoftLockMode = SoftLockMode.NEAREST
 var aim_dir: Vector2 = Vector2.RIGHT
 var facing_angle: float = 0.0
 var _move_facing: Vector2 = Vector2.RIGHT
@@ -665,7 +667,7 @@ func reset_for_run() -> void:
 	_quick_reload_timer = 0.0
 	parry_counter_charges = 0
 	_guard_freeze_timer = 0.0
-	auto_aim = true
+	soft_lock_mode = SoftLockMode.NEAREST
 	aim_dir = Vector2.RIGHT
 	_move_facing = Vector2.RIGHT
 	facing_angle = 0.0
@@ -737,7 +739,7 @@ func emit_all_hud_signals() -> void:
 	hp_changed.emit(hp, max_hp)
 	san_changed.emit(san, max_san, get_san_state_label())
 	xp_changed.emit(xp, xp_next, level)
-	aim_mode_changed.emit(auto_aim)
+	aim_mode_changed.emit(is_forward_lock_mode())
 	primary_weapon_changed.emit(active_primary_id, sidearm_loadout)
 	combat_meters_changed.emit(
 		sidearm_ammo, max_sidearm_ammo,
@@ -747,9 +749,13 @@ func emit_all_hud_signals() -> void:
 	)
 
 
+func is_forward_lock_mode() -> bool:
+	return soft_lock_mode == SoftLockMode.FORWARD
+
+
 func toggle_aim_mode() -> void:
-	auto_aim = not auto_aim
-	aim_mode_changed.emit(auto_aim)
+	soft_lock_mode = SoftLockMode.NEAREST if soft_lock_mode == SoftLockMode.FORWARD else SoftLockMode.FORWARD
+	aim_mode_changed.emit(is_forward_lock_mode())
 	AudioSfx.play("ui_click", 0.05)
 
 
@@ -1450,7 +1456,7 @@ func step_player(delta: float, arena: Node) -> void:
 	# 2. Pure-Keyboard Directional Smart Soft-Lock
 	var soft_target: Node3D = null
 	if arena.has_method("find_soft_lock_target"):
-		soft_target = arena.call("find_soft_lock_target", pos2d, _move_facing, 640.0, auto_aim)
+		soft_target = arena.call("find_soft_lock_target", pos2d, _move_facing, 640.0, soft_lock_mode)
 	if soft_target != null and is_instance_valid(soft_target):
 		var t_pos: Vector2 = soft_target.get("pos2d")
 		var to_t: Vector2 = t_pos - pos2d

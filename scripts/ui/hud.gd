@@ -525,7 +525,7 @@ func _build_ui() -> void:
 	toggle_row.add_theme_constant_override("separation", 5)
 	tr_box.add_child(toggle_row)
 
-	_aim_button = _make_tactical_glass_btn("软锁·朝向 [Tab]", GameData.COLOR_CYBER_CYAN, Vector2(104, 24), 10)
+	_aim_button = _make_tactical_glass_btn("软锁·最近 [Tab]", GameData.COLOR_CYBER_CYAN, Vector2(104, 24), 10)
 	_aim_button.pressed.connect(func() -> void: toggle_aim_pressed.emit())
 	toggle_row.add_child(_aim_button)
 
@@ -1674,9 +1674,9 @@ func update_weapons(weapon_levels: Dictionary) -> void:
 		_style_label(lbl, 11, Color.WHITE if lv > 0 else Color(0.42, 0.48, 0.56), 2)
 		hb.add_child(lbl)
 
-func update_aim_mode(is_auto: bool) -> void:
-	var accent: Color = GameData.COLOR_CYBER_CYAN if is_auto else GameData.COLOR_CYBER_MAGENTA
-	_aim_button.text = "软锁·朝向 [Tab]" if is_auto else "软锁·最近 [Tab]"
+func update_aim_mode(is_forward: bool) -> void:
+	var accent: Color = GameData.COLOR_CYBER_MAGENTA if is_forward else GameData.COLOR_CYBER_CYAN
+	_aim_button.text = "软锁·朝向 [Tab]" if is_forward else "软锁·最近 [Tab]"
 	_aim_button.add_theme_color_override("font_color", accent.lerp(Color.WHITE, 0.32))
 	var sb_n := StyleBoxFlat.new()
 	sb_n.bg_color = Color(0.025, 0.055, 0.085, 0.72)
