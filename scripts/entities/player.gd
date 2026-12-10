@@ -1112,7 +1112,7 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 		if arena.has_method("add_shake"):
 			arena.call("add_shake", 4.2)
 		if arena.has_method("trigger_hitstop"):
-			arena.call("trigger_hitstop", 0.04)
+			arena.call("trigger_hitstop", "guard_block")
 		if arena.get("vfx") != null:
 			var shield_pos: Vector2 = pos2d + block_dir * 26.0
 			arena.get("vfx").spawn_vertical_ring(shield_pos, block_dir, 10.0, 48.0, GameData.COLOR_CYBER_CYAN, 0.18)
@@ -1341,6 +1341,16 @@ func _consume_action_press(action: String) -> bool:
 
 func clear_queued_presses() -> void:
 	_queued_presses.clear()
+
+
+func _spawn_footstep_fx(arena: Node, move_vec: Vector2) -> void:
+	var vfx = arena.get("vfx")
+	if vfx == null:
+		return
+	vfx.spawn_footprint(pos2d, move_vec.normalized(), _footprint_right)
+	var stage_ref = arena.get("stage")
+	if stage_ref != null and bool(stage_ref.call("is_raining")):
+		vfx.spawn_water_splash(pos2d, 0.7)
 
 
 func step_player(delta: float, arena: Node) -> void:
@@ -1581,8 +1591,7 @@ func step_player(delta: float, arena: Node) -> void:
 			_footprint_timer = 0.19
 			_footprint_right = not _footprint_right
 			AudioSfx.play("footstep", 0.16, 0.0)
-			if arena.get("vfx") != null:
-				arena.get("vfx").spawn_footprint(pos2d, move_vec.normalized(), _footprint_right)
+			_spawn_footstep_fx(arena, move_vec)
 
 	_recoil_offset = _recoil_offset.lerp(Vector2.ZERO, minf(delta * 18.0, 1.0))
 	_body_tilt_z = lerpf(_body_tilt_z, 0.0, minf(delta * 15.0, 1.0))

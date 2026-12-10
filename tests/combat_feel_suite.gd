@@ -210,6 +210,45 @@ func run_suite() -> void:
 	check(player._parry_window_timer > 0.0, "guard press latched during hitstop replays on the first free frame")
 	fresh()
 
+	# P1: hitstop durations are centralized and same-source repeats are throttled.
+	var policy := HitStopPolicy.new()
+	check(is_equal_approx(policy.request("melee_slash", 0.0), 0.022), "hitstop table resolves melee slash duration")
+	check(policy.request("melee_slash", 0.05) == 0.0, "same hitstop source is throttled inside 100ms")
+	check(policy.request("melee_slash", 0.11) > 0.0, "hitstop source reopens after its cooldown")
+
+	# P1: camera shake is trauma-based and decays instead of per-frame random noise.
+	arena.shake_trauma_reset()
+	arena.add_shake(22.0)
+	check(is_equal_approx(arena._shake_trauma, 1.0), "max shake maps to full trauma")
+	arena._step_camera(0.05, 0.0)
+	check(arena._shake_trauma < 1.0, "shake trauma decays over time")
+	arena.shake_trauma_reset()
+
+	# P1: rings/vertical rings share one additive material and one mesh.
+	arena.vfx.clear_all()
+	arena.vfx.spawn_ring(Vector2.ZERO, 6.0, 40.0, GameData.COLOR_CYBER_CYAN, 0.2, 1.0)
+	arena.vfx.spawn_vertical_ring(Vector2.ZERO, Vector2.RIGHT, 6.0, 40.0, GameData.COLOR_GOLD, 0.2)
+	var ring_node: MeshInstance3D = arena.vfx._rings[0]["node"]
+	var vring_node: MeshInstance3D = arena.vfx._vrings[0]["node"]
+	check(ring_node.material_override == arena.vfx._tint_mat and vring_node.material_override == arena.vfx._tint_mat, "rings share the additive tint material")
+
+	# P1: decal overflow marks the oldest for a fade instead of an instant pop.
+	arena.vfx.clear_all()
+	for i in range(90):
+		arena.vfx.spawn_decal(Vector2(float(i), 0.0), Color.WHITE, 10.0)
+	var expiring_decals: int = 0
+	for d in arena.vfx._decals:
+		if bool(d.get("expiring", false)):
+			expiring_decals += 1
+	check(arena.vfx._decals.size() >= 86 and expiring_decals > 0, "decal overflow fades instead of popping")
+	arena.vfx.clear_all()
+
+	# P1: wet footsteps/rain reuse the pooled ring + spark systems.
+	arena.vfx.clear_all()
+	arena.vfx.spawn_water_splash(Vector2.ZERO, 1.0)
+	check(arena.vfx._rings.size() > 0 and arena.vfx._sparks.size() > 0, "water splash uses pooled rings and beads")
+	arena.vfx.clear_all()
+
 	if DisplayServer.get_name() != "headless":
 		fresh()
 		game.hud.show_gameplay()

@@ -986,6 +986,10 @@ func _setup_camera() -> void:
 	camera.make_current()
 
 
+func is_raining() -> bool:
+	return _rain_mesh != null and _rain_mesh.visible
+
+
 func reset_camera(target_2d: Vector2) -> void:
 	_cam_current_target = to_world(target_2d, 0.0)
 	if camera != null:
@@ -993,7 +997,7 @@ func reset_camera(target_2d: Vector2) -> void:
 		camera.look_at(_cam_current_target, Vector3.UP)
 
 
-func step_stage(delta: float, target_2d: Vector2, kick_2d: Vector2, shake_2d: Vector2, zoom_punch: float, madness: float, hyperclock: float = 0.0) -> void:
+func step_stage(delta: float, target_2d: Vector2, kick_2d: Vector2, shake_2d: Vector2, zoom_punch: float, madness: float, hyperclock: float = 0.0, shake_roll: float = 0.0) -> void:
 	_time += delta
 	_deco_accum += delta
 	var deco_due: bool = _deco_accum >= DECO_TICK
@@ -1018,6 +1022,8 @@ func step_stage(delta: float, target_2d: Vector2, kick_2d: Vector2, shake_2d: Ve
 	if camera != null:
 		camera.position = _cam_current_target + _cam_base_offset * zoom_scale + shake_3d
 		camera.look_at(_cam_current_target + shake_3d * 0.45, Vector3.UP)
+		if absf(shake_roll) > 0.0001:
+			camera.rotate_object_local(Vector3(0.0, 0.0, 1.0), shake_roll)
 
 	# Animate Central Abyssal Pit Vortex & Containment Seal Grating
 	if _pit_vortex_mesh != null and is_instance_valid(_pit_vortex_mesh):

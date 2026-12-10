@@ -10,6 +10,11 @@ extends Node3D
 ## - Crisp 2D screen-projected floating combat damage text overlay
 
 const S: float = Arena3DStage.WORLD_SCALE
+const DECAL_MAX: int = 86
+const DECAL_FADE_TIME: float = 0.6
+const DEBRIS_MAX: int = 84
+const DEBRIS_LINGER: float = 4.0
+const DEBRIS_FADE_TIME: float = 0.7
 
 var camera_ref: Camera3D = null
 
@@ -57,6 +62,11 @@ var _shell_mesh: BoxMesh = null
 var _debris_mesh_box: BoxMesh = null
 var _debris_mesh_cyl: CylinderMesh = null
 var _ring_mesh: TorusMesh = null
+var _unit_box: BoxMesh = null
+var _tint_mat: ShaderMaterial = null
+var _slash_mat: ShaderMaterial = null
+var _glow_mat: ShaderMaterial = null
+var _shell_mats: Dictionary = {}
 var _text_layer: CanvasLayer = null
 var _text_canvas: _Vfx3DTextOverlay = null
 var _font: Font = null
@@ -94,6 +104,20 @@ func _ready() -> void:
 	_ring_mesh.outer_radius = 1.0
 	_ring_mesh.rings = 32
 	_ring_mesh.ring_segments = 6
+
+	# 所有环/斩线/光束共享一个加色材质与单位网格；每个实例用 instance tint 携带颜色。
+	var tint_shader := load("res://shaders/vfx_tint_add.gdshader") as Shader
+	if tint_shader != null:
+		_tint_mat = ShaderMaterial.new()
+		_tint_mat.shader = tint_shader
+		_tint_mat.set_shader_parameter("textured", false)
+		if _tex_slash_brush != null:
+			_slash_mat = ShaderMaterial.new()
+			_slash_mat.shader = tint_shader
+			_slash_mat.set_shader_parameter("textured", true)
+			_slash_mat.set_shader_parameter("albedo_tex", _tex_slash_brush)
+	_unit_box = BoxMesh.new()
+	_unit_box.size = Vector3.ONE
 
 	# ImmediateMesh for crisp 3D lightning arcs, eldritch tentacle whips & high-speed bullet tracers
 	_line_mesh = ImmediateMesh.new()
@@ -141,6 +165,10 @@ func _load_tex(path: String) -> Texture2D:
 	if ResourceLoader.exists(path):
 		return load(path) as Texture2D
 	return null
+
+
+func _set_tint(node: GeometryInstance3D, tint: Color) -> void:
+	node.set_instance_shader_parameter("tint", tint)
 
 
 func clear_all() -> void:
@@ -310,7 +338,7 @@ func spawn_smoke_puff(pos: Vector2, vel: Vector3, base_scale: float = 0.65, life
 func spawn_scorch_crater(pos: Vector2, radius_2d: float, ember_col: Color = Color(1.0, 0.46, 0.12)) -> void:
 	if _tex_scorch == null:
 		return
-	_trim_decals(86)
+	_trim_decals(DECAL_MAX)
 	var dec := Decal.new()
 	dec.texture_albedo = _tex_scorch
 	if _tex_scorch_em != null:
@@ -330,13 +358,16 @@ func spawn_scorch_crater(pos: Vector2, radius_2d: float, ember_col: Color = Colo
 		"ember_cool": 6.5,
 		"base_em": 4.6,
 		"ember_col": ember_col,
+		"base_alpha": dec.modulate.a,
+		"expiring": false,
+		"fade": 0.0,
 	})
 
 
 func spawn_decal(pos: Vector2, color: Color, radius_2d: float) -> void:
 	if _tex_splatter == null:
 		return
-	_trim_decals(86)
+	_trim_decals(DECAL_MAX)
 	var dec := Decal.new()
 	dec.texture_albedo = _tex_splatter
 	var sz: float = clampf(radius_2d * S * 2.4, 0.55, 3.2)
@@ -352,13 +383,16 @@ func spawn_decal(pos: Vector2, color: Color, radius_2d: float) -> void:
 		"max_age": 36.0,
 		"ember_cool": 0.0,
 		"base_em": 0.0,
+		"base_alpha": dec.modulate.a,
+		"expiring": false,
+		"fade": 0.0,
 	})
 
 
 func spawn_footprint(pos: Vector2, move_dir: Vector2, is_right_foot: bool) -> void:
 	if _tex_footprint == null:
 		return
-	_trim_decals(86)
+	_trim_decals(DECAL_MAX)
 	var side := Vector2(-move_dir.y, move_dir.x) * (7.5 if is_right_foot else -7.5)
 	var dec := Decal.new()
 	dec.texture_albedo = _tex_footprint
@@ -374,21 +408,44 @@ func spawn_footprint(pos: Vector2, move_dir: Vector2, is_right_foot: bool) -> vo
 		"max_age": 14.0,
 		"ember_cool": 0.0,
 		"base_em": 0.0,
+		"base_alpha": dec.modulate.a,
+		"expiring": false,
+		"fade": 0.0,
 	})
 
 
 func _trim_decals(max_keep: int) -> void:
-	while _decals.size() >= max_keep:
-		var old: Dictionary = _decals.pop_front()
-		if is_instance_valid(old["node"]):
-			old["node"].queue_free()
+	# 超上限时先标记最老的淡出，等它自然消失，避免整块 decal 瞬间弹出。
+	var active: int = 0
+	for d in _decals:
+		if not bool(d.get("expiring", false)):
+			active += 1
+	for d in _decals:
+		if active < max_keep:
+			break
+		if bool(d.get("expiring", false)):
+			continue
+		d["expiring"] = true
+		d["fade"] = DECAL_FADE_TIME
+		active -= 1
+
+
+func _expire_oldest_debris(count: int) -> void:
+	var marked: int = 0
+	for d in _debris:
+		if marked >= count:
+			break
+		if bool(d.get("expiring", false)):
+			continue
+		d["expiring"] = true
+		d["fade"] = DEBRIS_FADE_TIME
+		marked += 1
 
 
 func spawn_debris(pos: Vector2, tint: Color, count: int = 8, impulse_scale: float = 1.0) -> void:
-	while _debris.size() + count > 84:
-		var old: Dictionary = _debris.pop_front()
-		if is_instance_valid(old["node"]):
-			old["node"].queue_free()
+	var overflow: int = _debris.size() + count - DEBRIS_MAX
+	if overflow > 0:
+		_expire_oldest_debris(overflow)
 
 	for i in range(count):
 		var holder := Node3D.new()
@@ -422,7 +479,10 @@ func spawn_debris(pos: Vector2, tint: Color, count: int = 8, impulse_scale: floa
 			"spin": randf_range(-13.0, 13.0),
 			"rest_y": randf_range(0.030, 0.048),
 			"settled": false,
+			"settled_age": 0.0,
 			"age": 0.0,
+			"expiring": false,
+			"fade": 0.0,
 		})
 
 
@@ -470,23 +530,35 @@ func _spawn_glow_sprite(pos: Vector2, color: Color, radius_2d: float, duration: 
 	sprite.position = Arena3DStage.to_world(pos, 0.035)
 	sprite.pixel_size = clampf(radius_2d * S * 2.6, 0.6, 6.0) / maxf(float(_glow_tex.get_width()), 1.0)
 	sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_texture = _glow_tex
-	mat.albedo_color = Color(color.r, color.g, color.b, clampf(alpha, 0.0, 1.0))
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	sprite.material_override = mat
+	if _glow_mat == null and _tint_mat != null:
+		_glow_mat = ShaderMaterial.new()
+		_glow_mat.shader = _tint_mat.shader
+		_glow_mat.set_shader_parameter("textured", true)
+		_glow_mat.set_shader_parameter("albedo_tex", _glow_tex)
+	sprite.material_override = _glow_mat
+	_set_tint(sprite, Color(color.r, color.g, color.b, clampf(alpha, 0.0, 1.0)))
 	add_child(sprite)
 	_glow_sprites.append({
 		"node": sprite,
-		"mat": mat,
+		"color": color,
 		"base_alpha": clampf(alpha, 0.0, 1.0),
 		"life": duration,
 		"max_life": maxf(duration, 0.05),
 	})
+
+
+## 雨夜湿地水花：脚步/落点共用，一个环 + 少量水珠火花。
+func spawn_water_splash(pos: Vector2, scale_mult: float = 1.0) -> void:
+	var s: float = clampf(scale_mult, 0.4, 1.6)
+	var tint := Color(0.55, 0.86, 1.0)
+	spawn_ring(pos, 2.0 * s, 20.0 * s, tint, 0.20, 1.0)
+	spawn_burst(pos, tint, 4, 30.0, 110.0, 1.8)
+
+
+## 纯环境雨滴涟漪：不产生火花，供高频雨点循环调用。
+func spawn_rain_ripple(pos: Vector2, scale_mult: float = 1.0) -> void:
+	var s: float = clampf(scale_mult, 0.4, 1.4)
+	spawn_ring(pos, 1.2 * s, 11.0 * s, Color(0.42, 0.78, 1.0), 0.22, 1.0)
 
 
 func spawn_burst(pos: Vector2, color: Color, count: int = 10, speed_min: float = 90.0, speed_max: float = 300.0, size: float = 4.0) -> void:
@@ -684,16 +756,12 @@ func spawn_cross_cut(pos: Vector2, angle: float, color: Color, length_2d: float 
 		var old: Dictionary = _cuts.pop_front()
 		if is_instance_valid(old["node"]):
 			old["node"].queue_free()
+	var length_3d: float = maxf(length_2d * S, 0.55)
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(maxf(length_2d * S, 0.55), 0.032, 0.042)
-	mi.mesh = bm
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = color.lerp(Color.WHITE, 0.65) * 3.2
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mi.material_override = mat
+	mi.mesh = _unit_box
+	mi.material_override = _tint_mat
+	mi.scale = Vector3(length_3d, 0.032, 0.042)
+	_set_tint(mi, color.lerp(Color.WHITE, 0.65) * 3.2)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = Arena3DStage.to_world(pos, 0.64)
 	mi.rotation.y = -angle
@@ -701,8 +769,8 @@ func spawn_cross_cut(pos: Vector2, angle: float, color: Color, length_2d: float 
 	add_child(mi)
 	_cuts.append({
 		"node": mi,
-		"mat": mat,
 		"color": color.lerp(Color.WHITE, 0.65),
+		"base_len": length_3d,
 		"life": duration,
 		"max_life": maxf(duration, 0.04),
 	})
@@ -717,22 +785,18 @@ func spawn_vertical_ring(pos: Vector2, dir: Vector2, r_start: float, r_end: floa
 	var norm_dir: Vector2 = dir.normalized() if dir.length_squared() > 0.001 else Vector2.RIGHT
 	var mi := MeshInstance3D.new()
 	mi.mesh = _ring_mesh
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = color.lerp(Color.WHITE, 0.35) * 2.5
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mi.material_override = mat
+	mi.material_override = _tint_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = Arena3DStage.to_world(pos, height_y)
 	# Orient torus normal along the 3D firing axis!
 	mi.rotation = Vector3(0.0, -norm_dir.angle(), PI * 0.5)
 	var rs: float = maxf(r_start * S, 0.05)
 	mi.scale = Vector3(rs, 0.22, rs)
+	var ring_col: Color = color.lerp(Color.WHITE, 0.35)
+	_set_tint(mi, Color(ring_col.r * 2.5, ring_col.g * 2.5, ring_col.b * 2.5, 0.92))
 	add_child(mi)
 	_vrings.append({
 		"node": mi,
-		"mat": mat,
 		"r_start": rs,
 		"r_end": maxf(r_end * S, 0.18),
 		"color": color.lerp(Color.WHITE, 0.35),
@@ -742,13 +806,12 @@ func spawn_vertical_ring(pos: Vector2, dir: Vector2, r_start: float, r_end: floa
 
 
 ## Physical bouncing glowing energy shell casing ejected from firearm breach!
-func spawn_shell_casing(pos: Vector2, dir: Vector2, color: Color) -> void:
-	if _shells.size() >= 36:
-		var old: Dictionary = _shells.pop_front()
-		if is_instance_valid(old["node"]):
-			old["node"].queue_free()
-	var mi := MeshInstance3D.new()
-	mi.mesh = _shell_mesh
+func _shell_material(color: Color) -> StandardMaterial3D:
+	var key: String = color.to_html(false)
+	if _shell_mats.has(key):
+		return _shell_mats[key] as StandardMaterial3D
+	if _shell_mats.size() >= 16:
+		_shell_mats.clear()
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(0.18, 0.20, 0.26)
 	mat.emission_enabled = true
@@ -756,7 +819,18 @@ func spawn_shell_casing(pos: Vector2, dir: Vector2, color: Color) -> void:
 	mat.emission_energy_multiplier = 2.4
 	mat.metallic = 0.85
 	mat.roughness = 0.25
-	mi.material_override = mat
+	_shell_mats[key] = mat
+	return mat
+
+
+func spawn_shell_casing(pos: Vector2, dir: Vector2, color: Color) -> void:
+	if _shells.size() >= 36:
+		var old: Dictionary = _shells.pop_front()
+		if is_instance_valid(old["node"]):
+			old["node"].queue_free()
+	var mi := MeshInstance3D.new()
+	mi.mesh = _shell_mesh
+	mi.material_override = _shell_material(color)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = Arena3DStage.to_world(pos, 0.62)
 	add_child(mi)
@@ -790,20 +864,15 @@ func spawn_ring(pos: Vector2, r_start: float, r_end: float, color: Color, durati
 			old["node"].queue_free()
 	var mi := MeshInstance3D.new()
 	mi.mesh = _ring_mesh
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = color * 2.2
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mi.material_override = mat
+	mi.material_override = _tint_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = Arena3DStage.to_world(pos, 0.06)
 	var rs: float = maxf(r_start * S, 0.05)
 	mi.scale = Vector3(rs, 0.14, rs)
+	_set_tint(mi, Color(color.r * 2.2, color.g * 2.2, color.b * 2.2, 0.88))
 	add_child(mi)
 	_rings.append({
 		"node": mi,
-		"mat": mat,
 		"r_start": rs,
 		"r_end": maxf(r_end * S, 0.15),
 		"color": color,
@@ -826,31 +895,26 @@ func spawn_beam(from_pos: Vector2, to_pos: Vector2, color: Color, width: float =
 	root.position = Arena3DStage.to_world(mid_2d, 0.78)
 	root.rotation.y = -norm_dir.angle()
 
+	var outer_y: float = width * S * 0.55
+	var outer_z: float = width * S * 1.10
+	var core_y: float = width * S * 0.36
+	var core_z: float = width * S * 0.58
+
 	# Outer neon plasma sheath
 	var outer := MeshInstance3D.new()
-	var obm := BoxMesh.new()
-	obm.size = Vector3(length_3d, width * S * 0.55, width * S * 1.10)
-	outer.mesh = obm
-	var omat := StandardMaterial3D.new()
-	omat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	omat.albedo_color = color * 2.5
-	omat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	omat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	outer.material_override = omat
+	outer.mesh = _unit_box
+	outer.material_override = _tint_mat
+	outer.scale = Vector3(length_3d, outer_y, outer_z)
+	_set_tint(outer, color * 2.5)
 	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(outer)
 
 	# Inner pure white-hot impact core (swells violently on frames 1-2, then snaps to ionized filament!)
 	var core := MeshInstance3D.new()
-	var cbm := BoxMesh.new()
-	cbm.size = Vector3(length_3d, width * S * 0.36, width * S * 0.58)
-	core.mesh = cbm
-	var cmat := StandardMaterial3D.new()
-	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	cmat.albedo_color = Color(3.6, 3.6, 3.8, 1.0)
-	cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	cmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	core.material_override = cmat
+	core.mesh = _unit_box
+	core.material_override = _tint_mat
+	core.scale = Vector3(length_3d, core_y, core_z)
+	_set_tint(core, Color(3.6, 3.6, 3.8, 1.0))
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(core)
 
@@ -859,8 +923,11 @@ func spawn_beam(from_pos: Vector2, to_pos: Vector2, color: Color, width: float =
 		"node": root,
 		"outer": outer,
 		"core": core,
-		"omat": omat,
-		"cmat": cmat,
+		"length": length_3d,
+		"outer_y": outer_y,
+		"outer_z": outer_z,
+		"core_y": core_y,
+		"core_z": core_z,
 		"color": color,
 		"life": duration,
 		"max_life": maxf(duration, 0.05),
@@ -949,15 +1016,9 @@ func spawn_slash_arc(
 	var mesh := st.commit()
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	if _tex_slash_brush != null:
-		mat.albedo_texture = _tex_slash_brush
-	mat.albedo_color = color.lerp(Color.WHITE, 0.55) * 2.8
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mi.material_override = mat
+	var slash_mat: ShaderMaterial = _slash_mat if _slash_mat != null else _tint_mat
+	mi.material_override = slash_mat
+	_set_tint(mi, color.lerp(Color.WHITE, 0.55) * 2.8)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = Arena3DStage.to_world(center, 0.56)
 	mi.rotation.y = -angle
@@ -967,15 +1028,8 @@ func spawn_slash_arc(
 	# Secondary crisp inner accent crescent for layered anime depth!
 	var inner_mi := MeshInstance3D.new()
 	inner_mi.mesh = mesh
-	var imat := StandardMaterial3D.new()
-	imat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	if _tex_slash_brush != null:
-		imat.albedo_texture = _tex_slash_brush
-	imat.albedo_color = accent * 2.1
-	imat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	imat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	imat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	inner_mi.material_override = imat
+	inner_mi.material_override = slash_mat
+	_set_tint(inner_mi, accent * 2.1)
 	inner_mi.scale = Vector3(0.84, 1.0, 0.84)
 	inner_mi.position = Vector3(0.0, -0.04, 0.0)
 	inner_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -983,8 +1037,7 @@ func spawn_slash_arc(
 
 	_slashes.append({
 		"node": mi,
-		"mat": mat,
-		"imat": imat,
+		"inner": inner_mi,
 		"color": color,
 		"accent": accent,
 		"life": duration,
@@ -1085,8 +1138,8 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 			_glow_sprites.remove_at(i)
 			continue
 		var gt: float = float(gd["life"]) / float(gd["max_life"])
-		var tint: Color = (gd["mat"] as StandardMaterial3D).albedo_color
-		(gd["mat"] as StandardMaterial3D).albedo_color = Color(tint.r, tint.g, tint.b, float(gd["base_alpha"]) * gt * gt)
+		var c: Color = gd["color"]
+		_set_tint(node, Color(c.r, c.g, c.b, float(gd["base_alpha"]) * gt * gt))
 
 	# 2. Lit billowing smoke clouds
 	for i in range(_smokes.size() - 1, -1, -1):
@@ -1132,6 +1185,14 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 		if not is_instance_valid(dec):
 			_decals.remove_at(i)
 			continue
+		if bool(d.get("expiring", false)):
+			var fade: float = maxf(0.0, float(d["fade"]) - delta)
+			d["fade"] = fade
+			dec.modulate.a = float(d.get("base_alpha", 1.0)) * (fade / DECAL_FADE_TIME)
+			if fade <= 0.0:
+				dec.queue_free()
+				_decals.remove_at(i)
+			continue
 		var age: float = float(d["age"]) + delta
 		d["age"] = age
 		var cool: float = float(d["ember_cool"])
@@ -1143,7 +1204,7 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 			dec.queue_free()
 			_decals.remove_at(i)
 		elif age > max_age - 3.0:
-			dec.modulate.a = clampf((max_age - age) / 3.0, 0.0, 1.0) * 0.85
+			dec.modulate.a = float(d.get("base_alpha", 1.0)) * clampf((max_age - age) / 3.0, 0.0, 1.0)
 
 	# 4. Physical bouncing ink-outlined hand-drawn 2.5D debris settling flat on floor tiles!
 	for i in range(_debris.size() - 1, -1, -1):
@@ -1152,6 +1213,14 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 		var sp: Sprite3D = d["sprite"]
 		if not is_instance_valid(holder) or not is_instance_valid(sp):
 			_debris.remove_at(i)
+			continue
+		if bool(d.get("expiring", false)):
+			var fade: float = maxf(0.0, float(d["fade"]) - delta)
+			d["fade"] = fade
+			sp.modulate.a = fade / DEBRIS_FADE_TIME
+			if fade <= 0.0:
+				holder.queue_free()
+				_debris.remove_at(i)
 			continue
 		d["age"] = float(d["age"]) + delta
 		if not bool(d["settled"]):
@@ -1172,6 +1241,11 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 					vel = Vector3.ZERO
 					sp.rotation = Vector3(deg_to_rad(-82.0), randf_range(0.0, TAU), 0.0)
 			d["vel"] = vel
+		else:
+			d["settled_age"] = float(d.get("settled_age", 0.0)) + delta
+			if float(d["settled_age"]) >= DEBRIS_LINGER:
+				d["expiring"] = true
+				d["fade"] = DEBRIS_FADE_TIME
 
 	# 4b. Physical bouncing glowing shell casings
 	for i in range(_shells.size() - 1, -1, -1):
@@ -1243,9 +1317,8 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 			var frac: float = 1.0 - float(d["life"]) / float(d["max_life"])
 			var rad: float = lerpf(float(d["r_start"]), float(d["r_end"]), 1.0 - pow(1.0 - frac, 2.2))
 			mi.scale = Vector3(rad, 0.12, rad)
-			var mat: StandardMaterial3D = d["mat"]
 			var c: Color = d["color"]
-			mat.albedo_color = Color(c.r * 2.2, c.g * 2.2, c.b * 2.2, (1.0 - frac) * 0.88)
+			_set_tint(mi, Color(c.r * 2.2, c.g * 2.2, c.b * 2.2, (1.0 - frac) * 0.88))
 
 	# 6b. Expanding vertical 3D Mach / air-compression shock rings
 	for i in range(_vrings.size() - 1, -1, -1):
@@ -1260,9 +1333,8 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 			var frac: float = 1.0 - float(d["life"]) / float(d["max_life"])
 			var rad: float = lerpf(float(d["r_start"]), float(d["r_end"]), 1.0 - pow(1.0 - frac, 2.5))
 			mi.scale = Vector3(rad, 0.22 * (1.0 - frac * 0.65), rad)
-			var mat: StandardMaterial3D = d["mat"]
 			var c: Color = d["color"]
-			mat.albedo_color = Color(c.r * 2.5, c.g * 2.5, c.b * 2.5, (1.0 - frac) * 0.92)
+			_set_tint(mi, Color(c.r * 2.5, c.g * 2.5, c.b * 2.5, (1.0 - frac) * 0.92))
 
 	# 7. Dual-layer swelling impact Rail Cannon beams (1.8x 2-frame pop -> razor ionized filament!)
 	for i in range(_beams.size() - 1, -1, -1):
@@ -1279,11 +1351,14 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 			# First 22% of beam life = explosive 1.8x impact flare swell!
 			var swell: float = lerpf(1.85, 1.0, prog / 0.22) if prog < 0.22 else pow(t / 0.78, 1.45)
 			var core_sc: float = swell * (1.15 if prog < 0.20 else 0.72)
-			(d["outer"] as MeshInstance3D).scale = Vector3(1.0, swell, swell)
-			(d["core"] as MeshInstance3D).scale = Vector3(1.0, core_sc, core_sc)
+			var length_3d: float = float(d["length"])
+			var outer_node: MeshInstance3D = d["outer"]
+			var core_node: MeshInstance3D = d["core"]
+			outer_node.scale = Vector3(length_3d, float(d["outer_y"]) * swell, float(d["outer_z"]) * swell)
+			core_node.scale = Vector3(length_3d, float(d["core_y"]) * core_sc, float(d["core_z"]) * core_sc)
 			var c: Color = d["color"]
-			(d["omat"] as StandardMaterial3D).albedo_color = Color(c.r * 2.6, c.g * 2.6, c.b * 2.6, t)
-			(d["cmat"] as StandardMaterial3D).albedo_color = Color(3.6, 3.6, 3.8, minf(t * 1.4, 1.0))
+			_set_tint(outer_node, Color(c.r * 2.6, c.g * 2.6, c.b * 2.6, t))
+			_set_tint(core_node, Color(3.6, 3.6, 3.8, minf(t * 1.4, 1.0)))
 
 	# 7b. Hand-drawn 3-layer 3D Cyber Katana Slash Crescent Arcs (2-frame white-hot impact flash!)
 	for i in range(_slashes.size() - 1, -1, -1):
@@ -1300,14 +1375,12 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 			var sc: float = 0.88 + prog * 0.24
 			mi.scale = Vector3(sc, 1.0, sc)
 			mi.rotation.y = float(d["base_y_rot"]) + float(d["swing_sign"]) * prog * 0.34
-			var mat: StandardMaterial3D = d["mat"]
-			var imat: StandardMaterial3D = d["imat"]
 			var c: Color = d["color"]
 			var ac: Color = d["accent"]
 			var impact_boost: float = 3.6 if prog < 0.26 else 2.2
 			var col_mix: Color = c.lerp(Color.WHITE, 0.82 if prog < 0.26 else 0.35)
-			mat.albedo_color = Color(col_mix.r * impact_boost, col_mix.g * impact_boost, col_mix.b * impact_boost, pow(t, 0.72))
-			imat.albedo_color = Color(ac.r * 2.2, ac.g * 2.2, ac.b * 2.2, pow(t, 0.85) * 0.85)
+			_set_tint(mi, Color(col_mix.r * impact_boost, col_mix.g * impact_boost, col_mix.b * impact_boost, pow(t, 0.72)))
+			_set_tint(d["inner"], Color(ac.r * 2.2, ac.g * 2.2, ac.b * 2.2, pow(t, 0.85) * 0.85))
 
 	# 7c. Hand-drawn Comic Muzzle Flashes & 2-Frame Impact Starbursts
 	for i in range(_fx_sprites.size() - 1, -1, -1):
@@ -1339,9 +1412,9 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 		else:
 			var t: float = clampf(float(d["life"]) / float(d["max_life"]), 0.0, 1.0)
 			var prog: float = 1.0 - t
-			mi.scale = Vector3(1.0 + prog * 0.55, t * 1.2, t * 1.2)
+			mi.scale = Vector3(float(d["base_len"]) * (1.0 + prog * 0.55), 0.032 * t * 1.2, 0.042 * t * 1.2)
 			var c: Color = d["color"]
-			(d["mat"] as StandardMaterial3D).albedo_color = Color(c.r * 3.2, c.g * 3.2, c.b * 3.2, t)
+			_set_tint(mi, Color(c.r * 3.2, c.g * 3.2, c.b * 3.2, t))
 
 	# 8. Dash afterimages
 	for i in range(_afterimages.size() - 1, -1, -1):

@@ -62,13 +62,25 @@ var _spawn_timer: float = 0.8
 var _current_wave_idx: int = -1
 var _boss_ref: EnemyActor = null
 var _boss_triggered: bool = false
-var _shake_strength: float = 0.0
+## 震屏：22 为满创伤基准；噪声平滑 + 轻微 roll，替代逐帧均匀随机。
+const SHAKE_FULL_AMOUNT: float = 22.0
+const SHAKE_MAX_OFFSET: float = 24.0
+const SHAKE_MAX_ROLL: float = 0.035
+const SHAKE_DECAY: float = 2.2
+const SHAKE_DIRECTION_BLEND: float = 0.45
+
+var _shake_trauma: float = 0.0
+var _shake_dir: Vector2 = Vector2.ZERO
+var _shake_clock: float = 0.0
 var _cam_kick: Vector2 = Vector2.ZERO
 var _zoom_punch: float = 0.0
 var _hitstop_timer: float = 0.0
+var _hit_stop_policy: HitStopPolicy = HitStopPolicy.new()
+var _fx_clock: float = 0.0
 var _slowmo_timer: float = 0.0
 var _combo_count: int = 0
 var _combo_timer: float = 0.0
+var _rain_splash_timer: float = 0.0
 var _radar_timer: float = 0.0
 var _nav_timer: float = 0.0
 var _gimmick_timer: float = 5.5
@@ -174,13 +186,16 @@ func start_new_run(stage_id: String = "") -> void:
 	survived_seconds = 0.0
 	_boss_ref = null
 	_boss_triggered = false
-	_shake_strength = 0.0
+	shake_trauma_reset()
 	_cam_kick = Vector2.ZERO
 	_zoom_punch = 0.0
 	_hitstop_timer = 0.0
+	_hit_stop_policy.reset()
+	_fx_clock = 0.0
 	_slowmo_timer = 0.0
 	_combo_count = 0
 	_combo_timer = 0.0
+	_rain_splash_timer = 0.0
 	_radar_timer = 0.0
 	_nav_timer = 0.0
 	_gimmick_timer = 6.5
@@ -490,9 +505,13 @@ func _process(delta: float) -> void:
 
 	if not player.is_dead():
 		survived_seconds += delta
+	_fx_clock += delta
 	var madness: float = player.get_madness_ratio()
 	vfx.step_vfx(delta, player.pos2d)
 	_step_camera(delta, madness)
+	_rain_splash_timer -= delta
+	if _rain_splash_timer <= 0.0:
+		_spawn_rain_ripple()
 
 	if _combo_timer > 0.0:
 		_combo_timer -= delta
@@ -787,16 +806,40 @@ func _step_interactables(delta: float, p_pos: Vector2) -> void:
 
 
 func _step_camera(delta: float, madness: float) -> void:
+	_shake_clock += delta
+	var trauma_sq: float = _shake_trauma * _shake_trauma
+	var shake_roll: float = _shake_noise(41.7) * trauma_sq * SHAKE_MAX_ROLL
 	var shake_offset := Vector2.ZERO
-	if _shake_strength > 0.18:
-		shake_offset = Vector2(randf_range(-_shake_strength, _shake_strength), randf_range(-_shake_strength, _shake_strength))
-		_shake_strength = lerpf(_shake_strength, 0.0, minf(delta * 13.0, 1.0))
-	else:
-		_shake_strength = 0.0
+	if _shake_trauma > 0.001:
+		var noise := Vector2(_shake_noise(0.0), _shake_noise(17.3))
+		shake_offset = (noise + _shake_dir * SHAKE_DIRECTION_BLEND) * (pow(_shake_trauma, 1.35) * SHAKE_MAX_OFFSET)
+	_shake_trauma = maxf(0.0, _shake_trauma - delta * SHAKE_DECAY)
+	_shake_dir = _shake_dir.lerp(Vector2.ZERO, minf(delta * 7.0, 1.0))
 	_cam_kick = _cam_kick.lerp(Vector2.ZERO, minf(delta * 16.0, 1.0))
 	_zoom_punch = lerpf(_zoom_punch, 0.0, minf(delta * 12.0, 1.0))
 	var hyperclock_ratio: float = clampf((player.san - 65.0) / 35.0, 0.0, 1.0)
-	stage.step_stage(delta, player.pos2d, _cam_kick, shake_offset, _zoom_punch, madness, hyperclock_ratio)
+	stage.step_stage(delta, player.pos2d, _cam_kick, shake_offset, _zoom_punch, madness, hyperclock_ratio, shake_roll)
+
+
+func _shake_noise(seed: float) -> float:
+	return sin(_shake_clock * 31.0 + seed) * 0.62 + sin(_shake_clock * 57.0 + seed * 1.7) * 0.38
+
+
+func shake_trauma_reset() -> void:
+	_shake_trauma = 0.0
+	_shake_dir = Vector2.ZERO
+	_shake_clock = 0.0
+
+
+func _spawn_rain_ripple() -> void:
+	_rain_splash_timer = randf_range(0.09, 0.18)
+	if stage == null or not stage.is_raining() or player.is_dead():
+		return
+	var half: Vector2 = stage.current_half_size * 0.9
+	var p := player.pos2d + Vector2(randf_range(-340.0, 340.0), randf_range(-260.0, 260.0))
+	p.x = clampf(p.x, -half.x, half.x)
+	p.y = clampf(p.y, -half.y, half.y)
+	vfx.spawn_rain_ripple(p, randf_range(0.55, 1.0))
 
 
 func _step_director(delta: float) -> void:
@@ -919,7 +962,7 @@ func _on_boss_phase_changed(phase: int) -> void:
 	AudioSfx.play("boss_alarm", 0.04, 3.5)
 	add_shake(20.0)
 	add_zoom_punch(0.06)
-	trigger_hitstop(0.11)
+	trigger_hitstop("boss_phase")
 	if _boss_ref != null and is_instance_valid(_boss_ref):
 		request_impact_frame(ImpactFrameRequest.new(1.0, _boss_ref.pos2d, GameData.COLOR_ABYSS_CRIMSON))
 		mechanics.on_boss_phase_changed(phase, _boss_ref, self)
@@ -933,7 +976,7 @@ func _on_boss_phase_changed(phase: int) -> void:
 func _on_boss_act_changed(act: int, def: Dictionary) -> void:
 	add_shake(12.0)
 	add_zoom_punch(0.04)
-	trigger_hitstop(0.07)
+	trigger_hitstop("boss_act")
 	if _boss_ref == null or not is_instance_valid(_boss_ref):
 		return
 	request_impact_frame(ImpactFrameRequest.new(0.60, _boss_ref.pos2d, GameData.COLOR_ABYSS_PURPLE))
@@ -1179,7 +1222,7 @@ func spawn_abyss_frenzy_tentacles(origin: Vector2, dir: Vector2, base_dmg: float
 
 func on_player_overdrive_start(pos: Vector2, is_hyperclock: bool = false) -> void:
 	_slowmo_timer = maxf(_slowmo_timer, 0.26)
-	trigger_hitstop(0.06)
+	trigger_hitstop("overdrive_start")
 	add_shake(13.0)
 	add_zoom_punch(0.055)
 	request_impact_frame(ImpactFrameRequest.new(0.90, pos, GameData.COLOR_CYBER_CYAN if is_hyperclock else GameData.COLOR_ABYSS_PURPLE))
@@ -1289,7 +1332,7 @@ func _reflect_projectile_by_parry(pr: Projectile, p_pos: Vector2) -> void:
 	vfx.spawn_directional_sparks(pr.pos2d, reflect_dir, GameData.COLOR_GOLD, 16, 0.65, 200.0, 480.0)
 	vfx.spawn_text(p_pos + Vector2(0, -34), "弹反！", GameData.COLOR_GOLD, true)
 	AudioSfx.play("parry", 0.05, 1.0)
-	trigger_hitstop(0.045)
+	trigger_hitstop("parry_bullet")
 	_slowmo_timer = maxf(_slowmo_timer, 0.18)
 	add_shake(6.5)
 	add_zoom_punch(0.028)
@@ -1304,7 +1347,7 @@ func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> 
 	shop_mgr.add_credits(4)
 	var dir_out: Vector2 = hit_dir.normalized() if hit_dir.length_squared() > 0.01 else player.aim_dir
 	AudioSfx.play("parry", 0.04, 2.0)
-	trigger_hitstop(0.068)
+	trigger_hitstop("parry_melee")
 	_slowmo_timer = maxf(_slowmo_timer, 0.24)
 	add_shake(9.5)
 	add_zoom_punch(0.038)
@@ -1395,7 +1438,7 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 	score += 150 + chain_idx * 60
 	shop_mgr.add_credits(5)
 	AudioSfx.play("execute", 0.05, 1.5)
-	trigger_hitstop(0.085)
+	trigger_hitstop("execution")
 	_slowmo_timer = maxf(_slowmo_timer, 0.28)
 	add_shake(13.5)
 	add_zoom_punch(0.058)
@@ -1466,7 +1509,7 @@ func _launch_bomber_into_pack(bomber: EnemyActor, dir: Vector2) -> void:
 	vfx.spawn_ring(bomber.pos2d, 8.0, 62.0, Color(1.0, 0.55, 0.12, 1.0), 0.20, 3.0)
 	vfx.spawn_text(bomber.pos2d + Vector2(0, -28), "全垒打！轰飞引爆", Color(1.0, 0.72, 0.18, 1.0), true)
 	add_style_points("bomber_bowling", 26.0)
-	trigger_hitstop(0.032)
+	trigger_hitstop("bomber_launch")
 
 
 func check_launched_bomber_collision(bomber: EnemyActor) -> bool:
@@ -1486,7 +1529,7 @@ func detonate_launched_bomber(bomber: EnemyActor) -> void:
 	AudioSfx.play("explosion", 0.06, 2.5)
 	add_shake(13.5)
 	add_zoom_punch(0.045)
-	trigger_hitstop(0.055)
+	trigger_hitstop("bomber_detonate")
 	request_impact_frame(ImpactFrameRequest.new(0.75, pos, Color(1.0, 0.48, 0.10, 1.0)))
 
 	var blast_dmg: float = 125.0 * player.get_effective_damage_mult()
@@ -1544,9 +1587,9 @@ func _apply_damage_to_enemy(
 		request_impact_frame(ImpactFrameRequest.new(0.45, e.pos2d, hit_color))
 		vfx.spawn_ring(e.pos2d, 4.0, e.radius * 2.1, GameData.COLOR_GOLD, 0.20, 3.5)
 		vfx.spawn_arc_lightning(e.pos2d - shot_dir * 26.0, e.pos2d + shot_dir * 28.0, GameData.COLOR_GOLD, 5, 12.0, 0.14)
-		add_shake(4.2)
+		add_shake_dir(4.2, shot_dir)
 		add_cam_kick(shot_dir * 5.0)
-		trigger_hitstop(0.016)
+		trigger_hitstop("crit_hit")
 		AudioSfx.play("crit_hit", 0.12, -2.0)
 	else:
 		add_shake(1.4)
@@ -1592,7 +1635,7 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 		vfx.spawn_glitch_cubes(pos, e.accent_color, 22)
 		add_shake(22.0)
 		add_zoom_punch(0.07)
-		trigger_hitstop(0.12)
+		trigger_hitstop("boss_kill")
 		request_impact_frame(ImpactFrameRequest.new(1.0, pos, GameData.COLOR_ABYSS_CRIMSON))
 		AudioSfx.play("heavy_kill", 0.04, 4.0)
 	elif was_executed:
@@ -1603,9 +1646,9 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 		vfx.spawn_explosion(pos, 108.0 if was_elite else 82.0, e.body_color, true, 10 if was_elite else 6)
 		vfx.spawn_glitch_cubes(pos, e.accent_color, 12)
 		if not was_executed:
-			add_shake(11.0 if was_elite else 7.5)
+			add_shake_dir(11.0 if was_elite else 7.5, kill_dir)
 			add_zoom_punch(0.04 if was_elite else 0.025)
-			trigger_hitstop(0.055 if was_elite else 0.03)
+			trigger_hitstop("elite_kill" if was_elite else "bomber_kill")
 			request_impact_frame(ImpactFrameRequest.new(0.55, pos, e.accent_color))
 			AudioSfx.play("heavy_kill" if was_elite else "explosion", 0.08, 1.2)
 	else:
@@ -1615,10 +1658,10 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 		vfx.spawn_glitch_cubes(pos, e.accent_color, 6)
 		vfx.spawn_ring(pos, 6.0, e.radius * 3.0, e.accent_color, 0.26, 3.5)
 		vfx.spawn_glow(pos, e.body_color.lerp(Color(1.0, 0.55, 0.18), 0.45), 90.0, 0.28, 0.85)
-		add_shake(4.8)
+		add_shake_dir(4.8, kill_dir)
 		add_cam_kick(kill_dir * 6.0)
 		add_zoom_punch(0.015)
-		trigger_hitstop(0.022)
+		trigger_hitstop("kill")
 		request_impact_frame(ImpactFrameRequest.new(0.30, pos, e.accent_color))
 		AudioSfx.play("kill", 0.10, -1.0)
 
@@ -1671,7 +1714,15 @@ func _collect_pickup(item: PickupItem) -> void:
 # --- Callbacks used by Player, Weapons & Enemies ---
 
 func add_shake(amount: float) -> void:
-	_shake_strength = maxf(_shake_strength, amount)
+	_shake_trauma = maxf(_shake_trauma, clampf(amount / SHAKE_FULL_AMOUNT, 0.0, 1.0))
+
+
+## 带方向的震屏：命中/击杀/轨道炮沿冲击轴叠加少量方向分量。
+func add_shake_dir(amount: float, dir: Vector2) -> void:
+	add_shake(amount)
+	if dir.length_squared() > 0.001:
+		var trauma: float = clampf(amount / SHAKE_FULL_AMOUNT, 0.0, 1.0)
+		_shake_dir = (_shake_dir + dir.normalized() * trauma).limit_length(1.0)
 
 
 func add_cam_kick(kick_vec: Vector2) -> void:
@@ -1682,8 +1733,10 @@ func add_zoom_punch(amount: float) -> void:
 	_zoom_punch = clampf(_zoom_punch + amount, 0.0, 0.085)
 
 
-func trigger_hitstop(duration: float) -> void:
-	_hitstop_timer = maxf(_hitstop_timer, duration)
+func trigger_hitstop(kind: String) -> void:
+	var duration: float = _hit_stop_policy.request(kind, _fx_clock)
+	if duration > 0.0:
+		_hitstop_timer = maxf(_hitstop_timer, duration)
 
 
 ## 强打击统一入口：对比度冲击照常触发，漫画冲击帧以真实命中点为发散中心。
@@ -1695,12 +1748,12 @@ func request_impact_frame(request: ImpactFrameRequest) -> void:
 func on_player_shot(muzzle_pos: Vector2, dir: Vector2, col: Color, scale_mult: float = 1.0, recoil_power: float = 1.0, weapon_type: String = "pulse") -> void:
 	vfx.spawn_muzzle_flash_typed(muzzle_pos, dir, col, weapon_type, scale_mult)
 	vfx.spawn_shell_casing(muzzle_pos - dir * 10.0, dir, GameData.COLOR_GOLD if weapon_type == "pulse" else col)
-	add_shake(1.35 * recoil_power)
+	add_shake_dir(1.35 * recoil_power, -dir)
 	add_cam_kick(-dir * (2.6 * recoil_power))
 	if recoil_power >= 1.8:
 		vfx.spawn_vertical_ring(muzzle_pos + dir * 10.0, dir, 6.0, 44.0, col, 0.16)
 		add_zoom_punch(0.016)
-		trigger_hitstop(0.018)
+		trigger_hitstop("shotgun_recoil")
 		impact_flash_requested.emit(0.55)
 
 
@@ -1718,7 +1771,7 @@ func on_player_damaged(amount: float) -> void:
 	_emit_style_rank()
 	add_shake(14.0)
 	add_zoom_punch(0.045)
-	trigger_hitstop(0.05)
+	trigger_hitstop("player_hurt")
 	hit_flash_requested.emit(1.0)
 	vfx.spawn_burst(player.pos2d, GameData.COLOR_ABYSS_CRIMSON, 22, 110.0, 340.0, 5.0)
 	vfx.spawn_ring(player.pos2d, 10.0, 88.0, GameData.COLOR_ABYSS_CRIMSON, 0.30, 4.5)
@@ -1797,7 +1850,7 @@ func perform_melee_slash(
 						_emit_relic_water_ring(e.pos2d)
 
 	if hits_count > 0:
-		add_shake(7.0 if slash_kind == "riposte" else (4.0 if is_heavy_slash else 2.0))
+		add_shake_dir(7.0 if slash_kind == "riposte" else (4.0 if is_heavy_slash else 2.0), norm_dir)
 		AudioSfx.play("katana_deflect" if is_heavy_slash else "hit", 0.02, 1.0 if is_heavy_slash else 0.0)
 		player.on_melee_hit(self)
 		# Melee hits fuel sidearm ammo, overdrive & style rank!
@@ -1805,7 +1858,14 @@ func perform_melee_slash(
 		player.add_sidearm_ammo(minf(float(hits_count) * ammo_per_hit, 12.0 + player.melee_ammo_bonus * 2.0))
 		player.add_overdrive(minf(float(hits_count) * 4.5, 12.0))
 		add_style_points("melee_" + slash_kind, (18.0 if slash_kind == "iai" else (14.0 if slash_kind == "heavy" else 8.5)) + float(hits_count - 1) * 3.0)
-		trigger_hitstop(0.065 if slash_kind == "riposte" else (0.045 if is_heavy_slash else (0.030 if is_crit else 0.022)))
+		var hitstop_kind: String = "melee_slash"
+		if slash_kind == "riposte":
+			hitstop_kind = "melee_riposte"
+		elif is_heavy_slash:
+			hitstop_kind = "melee_heavy"
+		elif is_crit:
+			hitstop_kind = "melee_crit"
+		trigger_hitstop(hitstop_kind)
 		add_zoom_punch(0.028 if slash_kind == "iai" else (0.020 if is_crit else 0.012))
 		var impact_strength: float = 0.70 if is_crit else 0.42
 		impact_strength = float(MELEE_IMPACT_FRAME_STRENGTH.get(slash_kind, impact_strength))
@@ -1935,7 +1995,7 @@ func fire_rail_laser(
 	var beam_col: Color = GameData.COLOR_GOLD if is_crit else GameData.COLOR_CYBER_CYAN
 	vfx.spawn_beam(from_pos, end_pos, beam_col, width, 0.34)
 	vfx.spawn_muzzle_flash_typed(from_pos + norm_dir * 8.0, norm_dir, beam_col, "rail", 1.15)
-	add_shake(10.5)
+	add_shake_dir(10.5, -norm_dir)
 	add_cam_kick(-norm_dir * 10.5)
 	add_zoom_punch(0.032)
 	var rail_strength: float = 0.85 if is_crit else 0.65
@@ -1965,7 +2025,7 @@ func fire_rail_laser(
 				else:
 					_apply_damage_to_enemy(e, shot_dmg, norm_dir, is_crit or bonus_hit, hit_col, stagger_dmg)
 	if rail_hit_any:
-		trigger_hitstop(0.042 if is_crit else 0.028)
+		trigger_hitstop("rail_crit" if is_crit else "rail_hit")
 
 
 func fire_abyss_tentacles(from_pos: Vector2, strikes: int, range_r: float, base_dmg: float, p_actor: PlayerActor) -> bool:
