@@ -13,6 +13,7 @@ signal boss_defeated()
 signal banner_requested(text: String, color: Color)
 signal hit_flash_requested(intensity: float)
 signal impact_flash_requested(intensity: float)
+signal impact_frame_requested(request: ImpactFrameRequest)
 signal chain_updated(chain_count: int, chain_ratio: float)
 signal style_updated(rank_id: String, rank_title: String, rank_color: Color, rank_ratio: float, parries: int, executions: int)
 signal radar_updated(player_pos: Vector2, player_angle: float, enemy_points: Array, hostiles_count: int)
@@ -24,6 +25,12 @@ signal interact_prompt_changed(is_visible: bool, title: String, subtitle: String
 signal room_transition_updated(alpha: float)
 signal coach_hint_requested(text: String)
 signal san_route_flashed(is_cyber: bool)
+
+## 近战触发漫画冲击帧的刀种与强度；普通命中/终段重击仍只走对比度冲击。
+const MELEE_IMPACT_FRAME_STRENGTH: Dictionary = {
+	"iai": 0.80,
+	"riposte": 0.78,
+}
 
 var stage: Arena3DStage = null
 var _stage_preview_ready: bool = false
@@ -508,9 +515,13 @@ func _process(delta: float) -> void:
 
 	player.tick_riposte(delta, self)
 	if _hitstop_timer > 0.0:
-		# Preserve a discrete J press during impact freeze, especially after parry.
+		# Preserve discrete presses during impact freeze: J keeps its one-slot buffer,
+		# the other action keys are latched and replayed on the first unfrozen frame.
 		if Input.is_action_just_pressed("attack") and not player.is_dead():
 			player.queue_melee_attack()
+		for action in PlayerActor.BUFFERED_PRESS_ACTIONS:
+			if Input.is_action_just_pressed(action):
+				player.queue_action_press(action)
 		_hitstop_timer = maxf(0.0, _hitstop_timer - delta)
 		return
 
@@ -909,6 +920,7 @@ func _on_boss_phase_changed(phase: int) -> void:
 	add_zoom_punch(0.06)
 	trigger_hitstop(0.11)
 	if _boss_ref != null and is_instance_valid(_boss_ref):
+		request_impact_frame(ImpactFrameRequest.new(1.0, _boss_ref.pos2d, GameData.COLOR_ABYSS_CRIMSON))
 		mechanics.on_boss_phase_changed(phase, _boss_ref, self)
 		vfx.spawn_explosion(_boss_ref.pos2d, 160.0, GameData.COLOR_ABYSS_CRIMSON, true, 12)
 		vfx.spawn_glitch_cubes(_boss_ref.pos2d, GameData.COLOR_ABYSS_GREEN, 18)
@@ -923,6 +935,7 @@ func _on_boss_act_changed(act: int, def: Dictionary) -> void:
 	trigger_hitstop(0.07)
 	if _boss_ref == null or not is_instance_valid(_boss_ref):
 		return
+	request_impact_frame(ImpactFrameRequest.new(0.60, _boss_ref.pos2d, GameData.COLOR_ABYSS_PURPLE))
 	vfx.spawn_ring(_boss_ref.pos2d, 22.0, 340.0, GameData.COLOR_ABYSS_PURPLE, 0.42, 5.0)
 	vfx.spawn_glitch_cubes(_boss_ref.pos2d, GameData.COLOR_ABYSS_PURPLE, 10)
 	boss_hp_updated.emit(_boss_ref.hp, _boss_ref.max_hp, act)
@@ -1168,7 +1181,7 @@ func on_player_overdrive_start(pos: Vector2, is_hyperclock: bool = false) -> voi
 	trigger_hitstop(0.06)
 	add_shake(13.0)
 	add_zoom_punch(0.055)
-	impact_flash_requested.emit(0.90)
+	request_impact_frame(ImpactFrameRequest.new(0.90, pos, GameData.COLOR_CYBER_CYAN if is_hyperclock else GameData.COLOR_ABYSS_PURPLE))
 	if is_hyperclock:
 		vfx.spawn_explosion(pos, 175.0, GameData.COLOR_CYBER_CYAN, false, 8)
 		vfx.spawn_ring(pos, 12.0, 240.0, GameData.COLOR_CYBER_CYAN, 0.36, 5.0)
@@ -1279,7 +1292,7 @@ func _reflect_projectile_by_parry(pr: Projectile, p_pos: Vector2) -> void:
 	_slowmo_timer = maxf(_slowmo_timer, 0.18)
 	add_shake(6.5)
 	add_zoom_punch(0.028)
-	impact_flash_requested.emit(0.65)
+	request_impact_frame(ImpactFrameRequest.new(0.65, pr.pos2d, GameData.COLOR_GOLD))
 	add_style_points("parry_bullet", 18.0)
 
 
@@ -1294,8 +1307,8 @@ func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> 
 	_slowmo_timer = maxf(_slowmo_timer, 0.24)
 	add_shake(9.5)
 	add_zoom_punch(0.038)
-	impact_flash_requested.emit(0.80)
 	var clash_pos: Vector2 = p_pos + dir_out * 24.0
+	request_impact_frame(ImpactFrameRequest.new(0.80, clash_pos, GameData.COLOR_GOLD))
 	vfx.spawn_vertical_ring(clash_pos, dir_out, 12.0, 78.0, GameData.COLOR_GOLD, 0.22)
 	vfx.spawn_cross_cut(clash_pos, dir_out.angle() + 0.72, GameData.COLOR_GOLD, 138.0, 0.15)
 	vfx.spawn_cross_cut(clash_pos, dir_out.angle() - 0.72, GameData.COLOR_CYBER_CYAN, 124.0, 0.15)
@@ -1385,7 +1398,7 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 	_slowmo_timer = maxf(_slowmo_timer, 0.28)
 	add_shake(13.5)
 	add_zoom_punch(0.058)
-	impact_flash_requested.emit(0.95)
+	request_impact_frame(ImpactFrameRequest.new(0.95, target_pos, GameData.COLOR_GOLD))
 
 	var slash_dir: Vector2 = (end_pos - start_pos).normalized() if start_pos.distance_squared_to(end_pos) > 4.0 else player.aim_dir
 	var exec_col: Color = GameData.COLOR_CYBER_MAGENTA if chain_idx >= 2 else GameData.COLOR_ABYSS_CRIMSON
@@ -1473,7 +1486,7 @@ func detonate_launched_bomber(bomber: EnemyActor) -> void:
 	add_shake(13.5)
 	add_zoom_punch(0.045)
 	trigger_hitstop(0.055)
-	impact_flash_requested.emit(0.75)
+	request_impact_frame(ImpactFrameRequest.new(0.75, pos, Color(1.0, 0.48, 0.10, 1.0)))
 
 	var blast_dmg: float = 125.0 * player.get_effective_damage_mult()
 	for i in range(_enemies.size() - 1, -1, -1):
@@ -1527,6 +1540,7 @@ func _apply_damage_to_enemy(
 		add_style_points("stagger_break", 18.0)
 
 	if is_crit:
+		request_impact_frame(ImpactFrameRequest.new(0.45, e.pos2d, hit_color))
 		vfx.spawn_ring(e.pos2d, 4.0, e.radius * 2.1, GameData.COLOR_GOLD, 0.20, 3.5)
 		vfx.spawn_arc_lightning(e.pos2d - shot_dir * 26.0, e.pos2d + shot_dir * 28.0, GameData.COLOR_GOLD, 5, 12.0, 0.14)
 		add_shake(4.2)
@@ -1578,6 +1592,7 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 		add_shake(22.0)
 		add_zoom_punch(0.07)
 		trigger_hitstop(0.12)
+		request_impact_frame(ImpactFrameRequest.new(1.0, pos, GameData.COLOR_ABYSS_CRIMSON))
 		AudioSfx.play("heavy_kill", 0.04, 4.0)
 	elif was_executed:
 		# 斩杀本身已有光束/双交叉斩/星爆/冲击环/14 颗故障方块；
@@ -1590,6 +1605,7 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 			add_shake(11.0 if was_elite else 7.5)
 			add_zoom_punch(0.04 if was_elite else 0.025)
 			trigger_hitstop(0.055 if was_elite else 0.03)
+			request_impact_frame(ImpactFrameRequest.new(0.55, pos, e.accent_color))
 			AudioSfx.play("heavy_kill" if was_elite else "explosion", 0.08, 1.2)
 	else:
 		vfx.spawn_decal(pos, e.body_color, 26.0)
@@ -1602,6 +1618,7 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 		add_cam_kick(kill_dir * 6.0)
 		add_zoom_punch(0.015)
 		trigger_hitstop(0.022)
+		request_impact_frame(ImpactFrameRequest.new(0.30, pos, e.accent_color))
 		AudioSfx.play("kill", 0.10, -1.0)
 
 	if player.lifesteal_chance > 0.0 and randf() < player.lifesteal_chance:
@@ -1666,6 +1683,12 @@ func add_zoom_punch(amount: float) -> void:
 
 func trigger_hitstop(duration: float) -> void:
 	_hitstop_timer = maxf(_hitstop_timer, duration)
+
+
+## 强打击统一入口：对比度冲击照常触发，漫画冲击帧以真实命中点为发散中心。
+func request_impact_frame(request: ImpactFrameRequest) -> void:
+	impact_flash_requested.emit(request.strength)
+	impact_frame_requested.emit(request)
 
 
 func on_player_shot(muzzle_pos: Vector2, dir: Vector2, col: Color, scale_mult: float = 1.0, recoil_power: float = 1.0, weapon_type: String = "pulse") -> void:
@@ -1743,6 +1766,7 @@ func perform_melee_slash(
 	var melee_hitstun: float = 0.36 if slash_kind in ["iai", "dash_counter", "riposte"] else (0.28 if slash_kind == "heavy" else 0.17)
 
 	var hits_count: int = mechanics.handle_melee_hit(from_pos, dir, slash_radius, arc_rad, dmg, launches_bomber, self)
+	var impact_pos: Vector2 = from_pos + norm_dir * (slash_radius * 0.55)
 	for i in range(_enemies.size() - 1, -1, -1):
 		var e: EnemyActor = _enemies[i]
 		if not is_instance_valid(e) or e.is_launched_bomb:
@@ -1754,6 +1778,7 @@ func perform_melee_slash(
 			if ang_diff <= half_arc + 0.22 or dist <= e.radius + 32.0:
 				hits_count += 1
 				var e_pos: Vector2 = e.pos2d
+				impact_pos = e_pos
 				var hit_dir: Vector2 = rel.normalized() if dist > 1.0 else norm_dir
 				var e_col: Color = e.body_color
 				# Crisp katana flesh/cyber-armor impact package right on the struck enemy!
@@ -1781,7 +1806,13 @@ func perform_melee_slash(
 		add_style_points("melee_" + slash_kind, (18.0 if slash_kind == "iai" else (14.0 if slash_kind == "heavy" else 8.5)) + float(hits_count - 1) * 3.0)
 		trigger_hitstop(0.065 if slash_kind == "riposte" else (0.045 if is_heavy_slash else (0.030 if is_crit else 0.022)))
 		add_zoom_punch(0.028 if slash_kind == "iai" else (0.020 if is_crit else 0.012))
-		impact_flash_requested.emit(0.80 if slash_kind == "iai" else (0.70 if is_crit else 0.42))
+		var impact_strength: float = 0.70 if is_crit else 0.42
+		impact_strength = float(MELEE_IMPACT_FRAME_STRENGTH.get(slash_kind, impact_strength))
+		var is_strong_impact: bool = is_crit or MELEE_IMPACT_FRAME_STRENGTH.has(slash_kind)
+		if is_strong_impact:
+			request_impact_frame(ImpactFrameRequest.new(impact_strength, impact_pos, GameData.COLOR_GOLD))
+		else:
+			impact_flash_requested.emit(impact_strength)
 		if slash_kind == "iai":
 			vfx.spawn_text(from_pos + norm_dir * 45.0, "居合破防！", GameData.COLOR_GOLD, true)
 		elif slash_kind == "dash_counter":
@@ -1906,7 +1937,11 @@ func fire_rail_laser(
 	add_shake(10.5)
 	add_cam_kick(-norm_dir * 10.5)
 	add_zoom_punch(0.032)
-	impact_flash_requested.emit(0.85 if is_crit else 0.65)
+	var rail_strength: float = 0.85 if is_crit else 0.65
+	if is_crit:
+		request_impact_frame(ImpactFrameRequest.new(rail_strength, from_pos + norm_dir * (eff_length * 0.5), GameData.COLOR_GOLD))
+	else:
+		impact_flash_requested.emit(rail_strength)
 	mechanics.handle_beam_hit(from_pos, norm_dir, eff_length, width, dmg, true, self)
 	var half_w: float = width * 0.6
 	var rail_hit_any: bool = false

@@ -28,6 +28,12 @@ enum OverdriveMode { NONE, HYPERCLOCK, ABYSS }
 const S: float = Arena3DStage.WORLD_SCALE
 ## 主角基础生命：低 SAN（狂化承伤 +20%）下也要留出容错，不再是 4~5 下被打死。
 const BASE_MAX_HP: float = 140.0
+## 顿帧期间由 arena 锁存、解冻首帧回放的动作键（J 另有独立一格缓冲）。
+const PRESS_DASH: String = "dash"
+const PRESS_GUARD: String = "guard"
+const PRESS_EXECUTE: String = "execute"
+const PRESS_OVERDRIVE: String = "overdrive"
+const BUFFERED_PRESS_ACTIONS: Array[String] = [PRESS_DASH, PRESS_GUARD, PRESS_EXECUTE, PRESS_OVERDRIVE]
 
 var pos2d: Vector2 = Vector2.ZERO
 var max_hp: float = BASE_MAX_HP
@@ -128,6 +134,7 @@ var _move_facing: Vector2 = Vector2.RIGHT
 var _combo_step: int = 0
 var _combo_reset_timer: float = 0.0
 var _attack_buffer_timer: float = 0.0
+var _queued_presses: Dictionary = {}
 var _j_hold_time: float = 0.0
 var _iai_charging: bool = false
 var _dash_counter_timer: float = 0.0
@@ -592,6 +599,7 @@ func reset_for_run() -> void:
 	_combo_step = 0
 	_combo_reset_timer = 0.0
 	_attack_buffer_timer = 0.0
+	_queued_presses.clear()
 	_j_hold_time = 0.0
 	_iai_charging = false
 	_dash_counter_timer = 0.0
@@ -1152,6 +1160,7 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 		return true
 	if hp <= 0.0:
 		_is_dead = true
+		clear_queued_presses()
 		_death_timer = 0.88
 		_death_signal_sent = false
 		AudioSfx.stop_charge_loop()
@@ -1318,6 +1327,22 @@ func queue_melee_attack() -> void:
 	_is_guarding = false
 
 
+func queue_action_press(action: String) -> void:
+	if BUFFERED_PRESS_ACTIONS.has(action):
+		_queued_presses[action] = true
+
+
+func _consume_action_press(action: String) -> bool:
+	if not _queued_presses.has(action):
+		return false
+	_queued_presses.erase(action)
+	return true
+
+
+func clear_queued_presses() -> void:
+	_queued_presses.clear()
+
+
 func step_player(delta: float, arena: Node) -> void:
 	_time += delta
 	_drone_orbit_angle += delta * 2.8
@@ -1422,7 +1447,7 @@ func step_player(delta: float, arena: Node) -> void:
 	facing_angle = aim_dir.angle()
 
 	# 3. [O] DUAL-MODE OVERDRIVE ACTIVATION (High SAN >= 75 -> HYPERCLOCK 5.2s | Otherwise -> ABYSS 6.8s!)
-	if Input.is_action_just_pressed("overdrive") and not is_overdrive() and overdrive_meter >= 100.0:
+	if (Input.is_action_just_pressed("overdrive") or _consume_action_press(PRESS_OVERDRIVE)) and not is_overdrive() and overdrive_meter >= 100.0:
 		if san >= 75.0:
 			overdrive_mode = OverdriveMode.HYPERCLOCK
 			overdrive_timer = 5.2
@@ -1451,16 +1476,16 @@ func step_player(delta: float, arena: Node) -> void:
 	if has_run_action("act_chain_exec") and _exec_chain_count >= 3 and _chain_exec_timer > 0.0:
 		exec_target = null
 	_exec_available_now = (exec_target != null and is_instance_valid(exec_target))
-	if Input.is_action_just_pressed("execute") and _exec_available_now and _exec_anim_timer <= 0.0:
+	if (Input.is_action_just_pressed("execute") or _consume_action_press(PRESS_EXECUTE)) and _exec_available_now and _exec_anim_timer <= 0.0:
 		_perform_flash_execute(exec_target, arena)
 
 	# 5. [K / Space] PHASE DASH + Perfect Dodge Bullet-Time (blocked during parry whiff recovery!)
-	if Input.is_action_just_pressed("dash"):
+	if Input.is_action_just_pressed("dash") or _consume_action_press(PRESS_DASH):
 		try_phase_dash(move_vec if has_move_input else aim_dir, arena)
 
 	# 6. [L] DIRECTIONAL NEURAL GUARD & SEKIIRO-STYLE ANTI-SPAM PARRY (145 deg front arc + whiff stun!)
 	var guard_held: bool = Input.is_action_pressed("guard")
-	if Input.is_action_just_pressed("guard") and _dash_timer <= 0.0 and _exec_anim_timer <= 0.0 and _parry_whiff_stun_timer <= 0.0:
+	if (Input.is_action_just_pressed("guard") or _consume_action_press(PRESS_GUARD)) and _dash_timer <= 0.0 and _exec_anim_timer <= 0.0 and _parry_whiff_stun_timer <= 0.0:
 		if _parry_cooldown_timer <= 0.0 and _guard_break_timer <= 0.0 and guard_energy >= 18.0:
 			guard_energy = maxf(0.0, guard_energy - 18.0)
 			var route_parry_bonus: float = 0.035 if is_cyber_sync() else 0.0

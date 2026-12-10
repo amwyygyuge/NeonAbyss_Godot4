@@ -150,6 +150,66 @@ func run_suite() -> void:
 	player.step_player(0.016, arena)
 	check(player._parry_cooldown_timer == 0.95 and player._parry_whiff_stun_timer == 0.22, "whiff penalties retained")
 
+	# P0: impact frame is a 3-render-frame hard cut, not a smooth fade.
+	var feedback := ScreenImpactFeedback.new()
+	feedback.request_impact_frame(ImpactFrameRequest.new(0.9, Vector2(65.0, 0.0), GameData.COLOR_GOLD), Vector2(0.5, 0.5))
+	feedback.step(0.016)
+	check(feedback.impact_frame > 0.0, "impact frame renders on its first held frame")
+	feedback.step(0.016)
+	feedback.step(0.016)
+	check(is_equal_approx(feedback.impact_frame, 0.9), "impact frame holds for three render frames")
+	feedback.step(0.016)
+	check(feedback.impact_frame == 0.0, "impact frame hard-cuts after the hold")
+	# Weaker duplicates are throttled; a stronger kill/phase hit may escalate during the cooldown.
+	feedback.request_impact_frame(ImpactFrameRequest.new(0.9, Vector2.ZERO, GameData.COLOR_GOLD), Vector2(0.5, 0.5))
+	feedback.step(0.02)
+	feedback.request_impact_frame(ImpactFrameRequest.new(0.5, Vector2.ZERO, GameData.COLOR_CYBER_CYAN), Vector2(0.2, 0.2))
+	check(feedback.impact_uv == Vector2(0.5, 0.5), "equal or weaker impact request is throttled")
+	feedback.request_impact_frame(ImpactFrameRequest.new(1.0, Vector2.ZERO, GameData.COLOR_ABYSS_CRIMSON), Vector2(0.8, 0.8))
+	check(feedback.impact_uv == Vector2(0.8, 0.8), "stronger impact request escalates during cooldown")
+	# The contrast channel shares the frame envelope: two held frames, then a hard cut.
+	feedback.reset()
+	feedback.request_impact_flash(0.8)
+	feedback.step(0.016)
+	feedback.step(0.016)
+	check(is_equal_approx(feedback.impact_flash, 0.8), "contrast flash holds for two render frames")
+	feedback.step(0.016)
+	check(feedback.impact_flash == 0.0, "contrast flash hard-cuts after the hold")
+
+	# P0: arena -> main wiring maps the real hit point into screen UV.
+	game._screen_fx.reset()
+	arena.impact_frame_requested.emit(ImpactFrameRequest.new(0.9, Vector2(65.0, 0.0), GameData.COLOR_GOLD))
+	game._screen_fx.step(0.016)
+	var hit_uv: Vector2 = game._impact_screen_uv(Vector2(65.0, 0.0))
+	check(game._screen_fx.impact_frame > 0.0, "strong impact signal reaches the screen feedback channel")
+	check(hit_uv.x >= 0.0 and hit_uv.x <= 1.0 and hit_uv.y >= 0.0 and hit_uv.y <= 1.0, "hit point maps inside screen UV")
+	game._screen_fx.reset()
+
+	# P0: hitstop latches dash/guard/execute/overdrive instead of eating the presses.
+	fresh()
+	arena.active = true
+	Input.action_press("dash")
+	arena._hitstop_timer = 0.10
+	arena._process(0.016)
+	Input.action_release("dash")
+	await get_tree().process_frame
+	check(not player._queued_presses.is_empty(), "dash press is latched during hitstop")
+	check(not player.is_dashing(), "hitstop still freezes the world")
+	player.step_player(0.016, arena)
+	check(player.is_dashing(), "dash press latched during hitstop replays on the first free frame")
+
+	fresh()
+	arena.active = true
+	Input.action_press("guard")
+	arena._hitstop_timer = 0.08
+	arena._process(0.016)
+	Input.action_release("guard")
+	await get_tree().process_frame
+	check(not player._queued_presses.is_empty(), "guard press is latched during hitstop")
+	player.step_player(0.016, arena)
+	check(player._parry_window_timer > 0.0, "guard press latched during hitstop replays on the first free frame")
+	fresh()
+
 	if DisplayServer.get_name() != "headless":
 		fresh()
 		game.hud.show_gameplay()

@@ -5,6 +5,10 @@ uniform float madness : hint_range(0.0, 1.0) = 0.0;
 uniform float injury : hint_range(0.0, 1.0) = 0.0;
 uniform float hit_flash : hint_range(0.0, 1.0) = 0.0;
 uniform float impact_flash : hint_range(0.0, 1.0) = 0.0;
+// 强冲击帧：由 ScreenImpactFeedback 按渲染帧保持 3 帧后硬切，中心为真实命中点。
+uniform float impact_frame : hint_range(0.0, 1.0) = 0.0;
+uniform vec2 impact_uv = vec2(0.5, 0.5);
+uniform vec4 impact_color : source_color = vec4(1.0, 0.95, 0.84, 1.0);
 uniform float time_sec = 0.0;
 uniform float cyber_pulse : hint_range(0.0, 1.0) = 0.0;
 
@@ -44,11 +48,45 @@ void fragment() {
 	float b = texture(screen_texture, clamp(sample_uv - vec2(ca, 0.0), vec2(0.001), vec2(0.999))).b;
 	vec3 col = vec3(r, g, b);
 
-	// Crisp comic impact-frame contrast & micro-flash pop (0.04~0.06s on heavy hits / rail / shotgun / crit slash)
+	// Crisp comic contrast pop on confirmed hits; the envelope is frame-held by the game side.
 	if (impact_flash > 0.001) {
 		float lum = dot(col, vec3(0.299, 0.587, 0.114));
 		vec3 boosted = mix(col, (col - 0.5) * 1.28 + 0.53, impact_flash * 0.50);
 		col = boosted + vec3(0.07, 0.10, 0.13) * impact_flash * (0.35 + lum * 0.65);
+	}
+
+	// Manga impact frame: posterized ink field, radial smear and action lines originating
+	// from the real hit point (3-frame hold). Only strong events feed this channel.
+	if (impact_frame > 0.001) {
+		vec2 impact_rel = uv - impact_uv;
+		float impact_dist = length(impact_rel);
+		vec2 impact_dir = impact_dist > 0.0001 ? impact_rel / impact_dist : vec2(1.0, 0.0);
+
+		// Radial smear away from the hit point reads as a violent zoom punch.
+		float smear = impact_frame * 0.020;
+		vec3 impact_blur = texture(screen_texture, uv).rgb * 0.52;
+		impact_blur += texture(screen_texture, clamp(uv - impact_dir * smear, vec2(0.001), vec2(0.999))).rgb * 0.29;
+		impact_blur += texture(screen_texture, clamp(uv - impact_dir * smear * 2.3, vec2(0.001), vec2(0.999))).rgb * 0.19;
+		col = mix(col, impact_blur, impact_frame * 0.55);
+
+		// Posterized high-contrast ink flash on the outer field; the combat center stays readable.
+		float frame_lum = dot(col, vec3(0.299, 0.587, 0.114));
+		vec3 posterized = floor(col * 4.0 + 0.5) * 0.25;
+		vec3 ink_frame = mix(vec3(0.015, 0.020, 0.035), vec3(1.0), smoothstep(0.34, 0.80, frame_lum));
+		float frame_mask = impact_frame * (0.30 + 0.70 * perimeter_only);
+		col = mix(col, mix(posterized, ink_frame, 0.50), frame_mask * 0.46);
+
+		// Concentrated action lines radiating from the hit point.
+		float line_cell = floor(atan(impact_rel.y, impact_rel.x) * 34.0);
+		float line_noise = rand1d(line_cell + floor(time_sec * 24.0));
+		float lines = step(0.84 - impact_frame * 0.10, line_noise);
+		lines *= smoothstep(0.05, 0.30, impact_dist) * smoothstep(1.02, 0.20, impact_dist);
+		col += impact_color.rgb * lines * impact_frame * (0.08 + 0.30 * perimeter_only);
+
+		// Directional chromatic split along the impact ray.
+		float impact_ca = impact_frame * 0.0045;
+		col.r = max(col.r, texture(screen_texture, clamp(uv + impact_dir * impact_ca, vec2(0.001), vec2(0.999))).r);
+		col.b = max(col.b, texture(screen_texture, clamp(uv - impact_dir * impact_ca, vec2(0.001), vec2(0.999))).b);
 	}
 
 	// Subtle diorama cinema film grain

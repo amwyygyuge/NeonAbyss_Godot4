@@ -11,8 +11,7 @@ var arena: CombatArena = null
 var hud: GameHUD = null
 var overlay: RoomOverlayUI = null
 var _shader_mat: ShaderMaterial = null
-var _hit_flash: float = 0.0
-var _impact_flash: float = 0.0
+var _screen_fx: ScreenImpactFeedback = ScreenImpactFeedback.new()
 var _injury_smooth: float = 0.0
 var _shader_time: float = 0.0
 var _san_route_pulse: float = 0.0
@@ -35,6 +34,8 @@ const WEB_PROGRESS_STAGE_END: float = 0.78
 const WEB_PROGRESS_WARMUP_START: float = 0.80
 const WEB_PROGRESS_WARMUP_END: float = 0.98
 const JS_BRIDGE_SINGLETON: String = "JavaScriptBridge"
+## 冲击帧从命中点发散；取胸腔高度而非地面，避免镜头俯角把 UV 压到脚下。
+const IMPACT_FOCUS_HEIGHT: float = 0.62
 
 
 ## Web 首帧要摆的东西太多（GLB、字体、整场舞台、整曲解码），一次做完 Chrome 会判定页面无响应。
@@ -236,8 +237,9 @@ func _connect_signals() -> void:
 	arena.boss_hp_updated.connect(hud.update_boss_bar)
 	arena.boss_defeated.connect(func() -> void: _end_run(true))
 	arena.banner_requested.connect(hud.show_banner)
-	arena.hit_flash_requested.connect(func(v: float) -> void: _hit_flash = maxf(_hit_flash, v))
-	arena.impact_flash_requested.connect(func(v: float) -> void: _impact_flash = maxf(_impact_flash, v))
+	arena.hit_flash_requested.connect(_screen_fx.request_hit_flash)
+	arena.impact_flash_requested.connect(_screen_fx.request_impact_flash)
+	arena.impact_frame_requested.connect(_on_impact_frame_requested)
 	arena.chain_updated.connect(hud.update_chain)
 	arena.style_updated.connect(hud.update_style_rank)
 	arena.radar_updated.connect(hud.update_radar)
@@ -253,8 +255,7 @@ func _connect_signals() -> void:
 
 func _process(delta: float) -> void:
 	_shader_time += delta
-	_hit_flash = maxf(0.0, _hit_flash - delta * 2.6)
-	_impact_flash = maxf(0.0, _impact_flash - delta * 15.0)
+	_screen_fx.step(delta)
 	if state == GameState.LEVEL_UP and _levelup_lock_timer > 0.0:
 		_levelup_lock_timer = maxf(0.0, _levelup_lock_timer - delta)
 		if hud != null and hud.has_method("set_upgrade_lock_progress"):
@@ -272,8 +273,11 @@ func _process(delta: float) -> void:
 		var madness: float = minf(1.0, base_madness + _san_route_pulse * 0.55)
 		_shader_mat.set_shader_parameter("madness", madness)
 		_shader_mat.set_shader_parameter("injury", _injury_smooth)
-		_shader_mat.set_shader_parameter("hit_flash", _hit_flash)
-		_shader_mat.set_shader_parameter("impact_flash", _impact_flash)
+		_shader_mat.set_shader_parameter("hit_flash", _screen_fx.hit_flash)
+		_shader_mat.set_shader_parameter("impact_flash", _screen_fx.impact_flash)
+		_shader_mat.set_shader_parameter("impact_frame", _screen_fx.impact_frame)
+		_shader_mat.set_shader_parameter("impact_uv", _screen_fx.impact_uv)
+		_shader_mat.set_shader_parameter("impact_color", _screen_fx.impact_color)
 		_shader_mat.set_shader_parameter("time_sec", _shader_time)
 		_shader_mat.set_shader_parameter("cyber_pulse", _san_route_pulse_cyber)
 
@@ -281,6 +285,24 @@ func _process(delta: float) -> void:
 func _on_san_route_flash(is_cyber: bool) -> void:
 	_san_route_pulse = 1.0 if not is_cyber else 0.0
 	_san_route_pulse_cyber = 1.0 if is_cyber else 0.0
+
+
+func _on_impact_frame_requested(request: ImpactFrameRequest) -> void:
+	_screen_fx.request_impact_frame(request, _impact_screen_uv(request.world_pos))
+
+
+func _impact_screen_uv(world_pos2d: Vector2) -> Vector2:
+	var stage: Arena3DStage = arena.stage if arena != null else null
+	var cam: Camera3D = stage.camera if stage != null else null
+	if cam == null:
+		return ScreenImpactFeedback.DEFAULT_IMPACT_UV
+	var world: Vector3 = Arena3DStage.to_world(world_pos2d, IMPACT_FOCUS_HEIGHT)
+	if cam.is_position_behind(world):
+		return ScreenImpactFeedback.DEFAULT_IMPACT_UV
+	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
+	if viewport_size.x <= 1.0 or viewport_size.y <= 1.0:
+		return ScreenImpactFeedback.DEFAULT_IMPACT_UV
+	return (cam.unproject_position(world) / viewport_size).clamp(Vector2.ZERO, Vector2.ONE)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -430,7 +452,7 @@ func _start_run() -> void:
 	_unlock_doors_after_modal = false
 	_current_choices.clear()
 	_injury_smooth = 0.0
-	_hit_flash = 0.0
+	_screen_fx.reset()
 	overlay.hide_build_inspector()
 	get_tree().paused = false
 	state = GameState.PLAYING
