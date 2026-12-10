@@ -28,6 +28,10 @@ enum OverdriveMode { NONE, HYPERCLOCK, ABYSS }
 const S: float = Arena3DStage.WORLD_SCALE
 ## 主角基础生命：低 SAN（狂化承伤 +20%）下也要留出容错，不再是 4~5 下被打死。
 const BASE_MAX_HP: float = 140.0
+## 受击无敌帧：挨打后必须留出一步脱身窗口，否则同屏杂兵会把掉血变成无法打断的连拍。
+const HIT_INVULN: float = 0.60
+## 举盾格挡只给短保护，避免格挡变成无限硬直。
+const GUARD_CHIP_INVULN: float = 0.24
 ## 顿帧期间由 arena 锁存、解冻首帧回放的动作键（J 另有独立一格缓冲）。
 const PRESS_DASH: String = "dash"
 const PRESS_GUARD: String = "guard"
@@ -1099,7 +1103,7 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 		var chip_dmg: float = maxf(1.0, amount * 0.22)
 		hp = maxf(hp - chip_dmg, 1.0)
 		hp_changed.emit(hp, max_hp)
-		invuln_timer = 0.24
+		invuln_timer = GUARD_CHIP_INVULN
 		_guard_hit_ripple = 1.0
 		_guard_freeze_timer = 0.6
 		weapon_mount.trigger_guard_impact()
@@ -1131,7 +1135,7 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 	var dmg_taken: float = amount * (1.20 if is_abyss_frenzy() else 1.0) * protocols.damage_taken_mult()
 	var was_cyber_sync: bool = (san >= 75.0)
 	hp = maxf(hp - dmg_taken, 0.0)
-	invuln_timer = 0.50 + invuln_bonus
+	invuln_timer = HIT_INVULN + invuln_bonus
 	_hit_flash = 0.22
 	_attack_buffer_timer = 0.0
 	weapon_mount.cancel_pending_melee()

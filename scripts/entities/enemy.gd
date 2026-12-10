@@ -20,6 +20,20 @@ const BOSS_PHASE2_SPIRAL: float = 1.70
 const BOSS_PHASE1_PATTERN_CD: float = 1.55
 const BOSS_PHASE2_PATTERN_CD: float = 1.05
 
+## 两套伤害通道分开缩放：接触只做走位税，预警招式才是真实威胁。
+const DIFFICULTY_CONTACT_SCALE: float = 0.18
+const DIFFICULTY_ATTACK_SCALE: float = 0.22
+## 红色不可格挡突进比金色可弹反突进更疼。
+const LUNGE_DMG_MULT_PARRYABLE: float = 1.0
+const LUNGE_DMG_MULT_UNBLOCKABLE: float = 1.25
+## 邪眼无人机双发齐射单发更轻：三连发靠弹数叠加压力。
+const SHOOTER_TWIN_SHOT_MULT: float = 0.85
+## 收割者环形弹幕靠密度施压，单发低于突进。
+const REAPER_RING_DMG_MULT: float = 0.70
+## 理智幻影是贴身骚扰，不是处决级威胁。
+const PHANTOM_CONTACT_DAMAGE: float = 4.0
+const PHANTOM_ATTACK_DAMAGE: float = 14.0
+
 var pos2d: Vector2 = Vector2.ZERO
 var enemy_id: String = "cyber_husk"
 var display_name: String = ""
@@ -42,7 +56,8 @@ var stagger: float = 0.0
 var staggered_timer: float = 0.0
 var speed: float = 152.0
 var radius: float = 17.0
-var contact_damage: float = 15.0
+var contact_damage: float = 5.0
+var attack_damage: float = 18.0
 var xp_value: int = 18
 var score_value: int = 55
 var body_color: Color = GameData.COLOR_ABYSS_CRIMSON
@@ -133,7 +148,9 @@ func setup(id: String, spawn_pos: Vector2, difficulty_scale: float = 1.0) -> voi
 	staggered_timer = 0.0
 	speed = float(cfg["speed"]) * (1.0 + (difficulty_scale - 1.0) * 0.16)
 	radius = float(cfg["radius"])
-	contact_damage = float(cfg["contact_damage"]) * (1.0 + (difficulty_scale - 1.0) * 0.22)
+	var diff_span: float = difficulty_scale - 1.0
+	contact_damage = float(cfg["contact_damage"]) * (1.0 + diff_span * DIFFICULTY_CONTACT_SCALE)
+	attack_damage = float(cfg["attack_damage"]) * (1.0 + diff_span * DIFFICULTY_ATTACK_SCALE)
 	xp_value = int(cfg["xp"])
 	score_value = int(cfg["score"])
 	body_color = cfg["color"]
@@ -490,7 +507,8 @@ func setup_as_phantom(spawn_pos: Vector2) -> void:
 	hp = 1.0
 	max_stagger = 20.0
 	speed = 278.0
-	contact_damage = 19.0
+	contact_damage = PHANTOM_CONTACT_DAMAGE
+	attack_damage = PHANTOM_ATTACK_DAMAGE
 	xp_value = 0
 	score_value = 0
 	body_color = GameData.COLOR_ABYSS_PURPLE
@@ -692,7 +710,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 		pos2d += lunge_dir * (get_move_speed() * (3.55 if not lunge_parryable else 3.20)) * delta
 		if not lunge_hit_done and dist <= radius + 26.0:
 			lunge_hit_done = true
-			var lunge_dmg: float = contact_damage * (1.55 if not lunge_parryable else 1.25)
+			var lunge_dmg: float = attack_damage * (LUNGE_DMG_MULT_UNBLOCKABLE if not lunge_parryable else LUNGE_DMG_MULT_PARRYABLE)
 			arena.call("resolve_enemy_melee_attack", self, lunge_dmg, lunge_dir, lunge_parryable)
 		_clamp_and_sync_visuals(delta, lunge_dir, arena)
 		return true
@@ -734,7 +752,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 		"bomber":
 			pos2d += nav_dir * get_move_speed() * aggro_mult * delta
 			if dist <= _explosion_radius * 0.56:
-				arena.call("spawn_hazard_zone", pos2d, _explosion_radius, contact_damage * 1.45, 0.52, Color(1.0, 0.45, 0.08, 1.0))
+				arena.call("spawn_hazard_zone", pos2d, _explosion_radius, attack_damage, 0.52, Color(1.0, 0.45, 0.08, 1.0))
 				return false
 		"shooter":
 			if dist > _preferred_dist + 40.0:
@@ -828,7 +846,7 @@ func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node)
 			AudioSfx.play("enemy_shoot", 0.08, -1.0)
 			for bi in range(-1, 2):
 				var bdir: Vector2 = dir.rotated(float(bi) * 0.24)
-				arena.call("spawn_projectile", pos2d + bdir * 26.0, bdir, 215.0, contact_damage, GameData.COLOR_ABYSS_GREEN, false, 8.2, 0, 4.6, false, 0.0, 12.0, false, "eldritch_orb")
+				arena.call("spawn_projectile", pos2d + bdir * 26.0, bdir, 215.0, attack_damage, GameData.COLOR_ABYSS_GREEN, false, 8.2, 0, 4.6, false, 0.0, 12.0, false, "eldritch_orb")
 		"boss":
 			if kind == "boss_tentacle_sweep":
 				lunge_timer = 0.26
@@ -838,7 +856,7 @@ func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node)
 				if arena.get("vfx") != null:
 					arena.get("vfx").spawn_slash_arc(pos2d, dir.angle(), 210.0, deg_to_rad(140.0), 1.0, GameData.COLOR_GOLD, GameData.COLOR_ABYSS_GREEN, 0.26)
 				if pos2d.distance_to(player_pos) <= 215.0:
-					arena.call("resolve_enemy_melee_attack", self, contact_damage * 1.2, dir, true)
+					arena.call("resolve_enemy_melee_attack", self, attack_damage, dir, true)
 					lunge_hit_done = true
 		"chaser":
 			lunge_timer = 0.24
@@ -855,7 +873,7 @@ func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node)
 					arena.get("vfx").spawn_ring(muzzle_p, 4.0, 26.0, col_g, 0.16, 2.2)
 				for i in [-1, 1]:
 					var shot_d: Vector2 = dir.rotated(float(i) * 0.09)
-					arena.call("spawn_projectile", muzzle_p, shot_d, 355.0, 15.0, col_g, false, 7.6, 0, 3.6, false, 0.0, 12.0, false, "eyeball_bolt")
+					arena.call("spawn_projectile", muzzle_p, shot_d, 355.0, attack_damage * SHOOTER_TWIN_SHOT_MULT, col_g, false, 7.6, 0, 3.6, false, 0.0, 12.0, false, "eyeball_bolt")
 			else:
 				var col_r := Color(1.0, 0.24, 0.34, 1.0)
 				if arena.get("vfx") != null:
@@ -863,12 +881,12 @@ func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node)
 					arena.get("vfx").spawn_directional_sparks(muzzle_p, dir, col_r, 5, 0.55, 90.0, 220.0)
 				for i in range(-1, 2):
 					var shot_d: Vector2 = dir.rotated(float(i) * 0.21)
-					arena.call("spawn_projectile", muzzle_p, shot_d, 315.0, 14.0, col_r, false, 7.6, 0, 3.8, false, 0.0, 12.0, false, "eyeball_bolt")
+					arena.call("spawn_projectile", muzzle_p, shot_d, 315.0, attack_damage, col_r, false, 7.6, 0, 3.8, false, 0.0, 12.0, false, "eyeball_bolt")
 		"hazard_caster":
 			var lead_pos: Vector2 = player_pos + Vector2(randf_range(-28.0, 28.0), randf_range(-28.0, 28.0))
 			if arena.get("vfx") != null:
 				arena.get("vfx").spawn_ring(pos2d, 10.0, 48.0, GameData.COLOR_ABYSS_PURPLE, 0.24, 2.5)
-			arena.call("spawn_hazard_zone", lead_pos, 84.0, 22.0, 0.86, GameData.COLOR_ABYSS_PURPLE)
+			arena.call("spawn_hazard_zone", lead_pos, 84.0, attack_damage, 0.86, GameData.COLOR_ABYSS_PURPLE)
 		"elite_reaper":
 			if kind == "parryable" or pos2d.distance_to(player_pos) <= 195.0:
 				lunge_timer = 0.28
@@ -884,8 +902,8 @@ func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node)
 				for i in range(ring_count):
 					var ang: float = _time + float(i) * (TAU / float(ring_count))
 					var s_dir := Vector2.from_angle(ang)
-					arena.call("spawn_projectile", pos2d + s_dir * (radius * 0.85), s_dir, 295.0, 16.0, GameData.COLOR_ABYSS_CRIMSON, false, 8.2, 0, 4.0, false, 0.0, 14.0, false, "reaper_crescent")
-				arena.call("spawn_hazard_zone", player_pos, 78.0, 20.0, 0.90, GameData.COLOR_ABYSS_CRIMSON)
+					arena.call("spawn_projectile", pos2d + s_dir * (radius * 0.85), s_dir, 295.0, attack_damage * REAPER_RING_DMG_MULT, GameData.COLOR_ABYSS_CRIMSON, false, 8.2, 0, 4.0, false, 0.0, 14.0, false, "reaper_crescent")
+				arena.call("spawn_hazard_zone", player_pos, 78.0, attack_damage, 0.90, GameData.COLOR_ABYSS_CRIMSON)
 
 
 func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
