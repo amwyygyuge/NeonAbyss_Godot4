@@ -31,6 +31,9 @@ const MELEE_IMPACT_FRAME_STRENGTH: Dictionary = {
 	"iai": 0.80,
 	"riposte": 0.78,
 }
+## 敌人身体分离：追击速度最高 250 px/s，推离必须能在这股速度下把重叠真正推开。
+const ENEMY_SEPARATION_PUSH: float = 8.0
+const ENEMY_SEPARATION_GAP: float = 10.0
 
 var stage: Arena3DStage = null
 var _stage_preview_ready: bool = false
@@ -1047,11 +1050,11 @@ func _separate_enemies(delta: float) -> void:
 			if b.is_launched_bomb:
 				continue
 			var diff: Vector2 = a.pos2d - b.pos2d
-			var min_d: float = a.radius + b.radius + 6.0
+			var min_d: float = a.radius + b.radius + ENEMY_SEPARATION_GAP
 			var d_sq: float = diff.length_squared()
 			if d_sq > 0.01 and d_sq < min_d * min_d:
 				var d: float = sqrt(d_sq)
-				var push: Vector2 = (diff / d) * (min_d - d) * 3.2 * delta
+				var push: Vector2 = (diff / d) * (min_d - d) * ENEMY_SEPARATION_PUSH * delta
 				if not a.is_boss:
 					a.pos2d += push
 				if not b.is_boss:
@@ -1842,33 +1845,49 @@ func perform_melee_slash(
 
 	var hits_count: int = mechanics.handle_melee_hit(from_pos, dir, slash_radius, arc_rad, dmg, launches_bomber, self)
 	var impact_pos: Vector2 = from_pos + norm_dir * (slash_radius * 0.55)
-	for i in range(_enemies.size() - 1, -1, -1):
-		var e: EnemyActor = _enemies[i]
+	var strike_targets: Array[Dictionary] = []
+	for enemy in _enemies:
+		var e: EnemyActor = enemy
 		if not is_instance_valid(e) or e.is_launched_bomb:
 			continue
 		var rel: Vector2 = e.pos2d - from_pos
 		var dist: float = rel.length()
-		if dist <= slash_radius + e.radius:
-			var ang_diff: float = absf(wrapf(rel.angle() - base_ang, -PI, PI))
-			if ang_diff <= half_arc + 0.22 or dist <= e.radius + 32.0:
-				hits_count += 1
-				var e_pos: Vector2 = e.pos2d
-				impact_pos = e_pos
-				var hit_dir: Vector2 = rel.normalized() if dist > 1.0 else norm_dir
-				var e_col: Color = e.body_color
-				# Crisp katana flesh/cyber-armor impact package right on the struck enemy!
-				vfx.spawn_cross_cut(e_pos, base_ang + 0.65 * swing_sign, col, 150.0 if (is_crit or is_heavy_slash) else 108.0, 0.16)
-				vfx.spawn_impact_star(e_pos, col, 1.30 if (is_crit or is_heavy_slash) else 0.94, 0.08)
-				vfx.spawn_vertical_ring(e_pos, hit_dir, 8.0, 54.0 if is_heavy_slash else 38.0, col, 0.18)
-				vfx.spawn_directional_sparks(e_pos, hit_dir, e_col.lerp(GameData.COLOR_ABYSS_CRIMSON, 0.45), 14 if is_heavy_slash else 8, 0.65, 190.0, 460.0 if is_heavy_slash else 320.0)
-				vfx.spawn_debris(e_pos, e_col, 2 if is_heavy_slash else 1, 0.58)
-				vfx.spawn_decal(e_pos + hit_dir * 12.0, e_col, 17.0 if is_heavy_slash else 11.5)
-				if launches_bomber and e.ai_type == "bomber":
-					_launch_bomber_into_pack(e, hit_dir)
-				else:
-					_apply_damage_to_enemy(e, dmg, hit_dir, is_crit, col, stagger_dmg, melee_kb, melee_hitstun, is_heavy_slash)
-					if slash_kind == "heavy" and player.has_relic("relic_cthulhu_eye"):
-						_emit_relic_water_ring(e.pos2d)
+		if dist > slash_radius + e.radius:
+			continue
+		var ang_diff: float = absf(wrapf(rel.angle() - base_ang, -PI, PI))
+		if ang_diff <= half_arc + 0.22 or dist <= e.radius + 32.0:
+			strike_targets.append({"enemy": e, "dist": dist})
+	# 由近到远排序：最近的目标满额，其后按 CLEAVE 表衰减，堆叠不再等于多份满额伤害。
+	strike_targets.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dist"]) < float(b["dist"]))
+
+	var damaged_rank: int = 0
+	for entry in strike_targets:
+		var e: EnemyActor = entry["enemy"]
+		if not is_instance_valid(e):
+			continue
+		var rel: Vector2 = e.pos2d - from_pos
+		var dist: float = rel.length()
+		var e_pos: Vector2 = e.pos2d
+		impact_pos = e_pos
+		hits_count += 1
+		var hit_dir: Vector2 = rel.normalized() if dist > 1.0 else norm_dir
+		var e_col: Color = e.body_color
+		# Crisp katana flesh/cyber-armor impact package right on the struck enemy!
+		vfx.spawn_cross_cut(e_pos, base_ang + 0.65 * swing_sign, col, 150.0 if (is_crit or is_heavy_slash) else 108.0, 0.16)
+		vfx.spawn_impact_star(e_pos, col, 1.30 if (is_crit or is_heavy_slash) else 0.94, 0.08)
+		vfx.spawn_vertical_ring(e_pos, hit_dir, 8.0, 54.0 if is_heavy_slash else 38.0, col, 0.18)
+		vfx.spawn_directional_sparks(e_pos, hit_dir, e_col.lerp(GameData.COLOR_ABYSS_CRIMSON, 0.45), 14 if is_heavy_slash else 8, 0.65, 190.0, 460.0 if is_heavy_slash else 320.0)
+		vfx.spawn_debris(e_pos, e_col, 2 if is_heavy_slash else 1, 0.58)
+		vfx.spawn_decal(e_pos + hit_dir * 12.0, e_col, 17.0 if is_heavy_slash else 11.5)
+		if launches_bomber and e.ai_type == "bomber":
+			_launch_bomber_into_pack(e, hit_dir)
+			continue
+		var cleave_mult: float = GameData.melee_cleave_mult(damaged_rank)
+		var stagger_cleave: float = GameData.melee_cleave_stagger_mult(damaged_rank)
+		damaged_rank += 1
+		_apply_damage_to_enemy(e, dmg * cleave_mult, hit_dir, is_crit, col, stagger_dmg * stagger_cleave, melee_kb, melee_hitstun, is_heavy_slash)
+		if slash_kind == "heavy" and player.has_relic("relic_cthulhu_eye"):
+			_emit_relic_water_ring(e.pos2d)
 
 	if hits_count > 0:
 		add_shake_dir(7.0 if slash_kind == "riposte" else (4.0 if is_heavy_slash else 2.0), norm_dir)

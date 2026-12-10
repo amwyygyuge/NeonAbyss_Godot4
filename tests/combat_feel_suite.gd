@@ -287,6 +287,24 @@ func run_suite() -> void:
 	player.toggle_aim_mode()
 	check(arena.find_soft_lock_target(player.pos2d, Vector2.RIGHT, 640.0, player.soft_lock_mode) == near_enemy, "toggling back restores nearest lock")
 
+	# 近战横扫按距离衰减：堆叠不再等于多份满额伤害。
+	fresh()
+	var cleave_near: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(60.0, 0.0), 1.0)
+	var cleave_far: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(92.0, 0.0), 1.0)
+	arena.perform_melee_slash(player.pos2d, Vector2.RIGHT, 96.0, deg_to_rad(116.0), 1.0, 22.0, false, GameData.COLOR_CYBER_CYAN, GameData.COLOR_CYBER_MAGENTA, false, 20.0, false, "slash")
+	check(is_equal_approx(cleave_near.max_hp - cleave_near.hp, 22.0), "cleave primary target takes full damage")
+	check(is_equal_approx(cleave_far.max_hp - cleave_far.hp, 22.0 * GameData.melee_cleave_mult(1)), "cleave second target takes falloff damage")
+
+	# 同波敌人各自取得不同的接近扇区，重叠会被身体分离推开。
+	fresh()
+	var fan_a: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(120.0, 0.0), 1.0)
+	var fan_b: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(125.0, 0.0), 1.0)
+	check(not is_equal_approx(fan_a._flank_angle, fan_b._flank_angle), "same-wave enemies get different flank bearings")
+	check(fan_a._flank_approach(Vector2.RIGHT, 600.0).is_equal_approx(Vector2.RIGHT), "far approach stays on the nav ray")
+	var gap_before: float = fan_a.pos2d.distance_to(fan_b.pos2d)
+	arena._separate_enemies(0.05)
+	check(fan_a.pos2d.distance_to(fan_b.pos2d) > gap_before, "overlapping enemies are pushed apart")
+
 	if DisplayServer.get_name() != "headless":
 		fresh()
 		game.hud.show_gameplay()

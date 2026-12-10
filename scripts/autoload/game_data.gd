@@ -7,6 +7,13 @@ const BOSS_SPAWN_TIME := 180.0 # 3:00 compact MVP pace; also triggerable via F9 
 ## 全局难度基线：敌人出手冷却走速。抬高威胁密度而不抬高单次伤害，是「更难但不秒死」的总旋钮。
 const BASE_ENEMY_CADENCE: float = 1.10
 
+## 近战横扫按命中距离排序后逐个衰减：第 1 个目标满额，越靠后越低，避免一堆敌人等于多份满额 AOE。
+const MELEE_CLEAVE_MULT: Array[float] = [1.0, 0.72, 0.52, 0.38]
+const MELEE_CLEAVE_MIN_MULT: float = 0.30
+## 破防衰减更缓：一刀让一堆人同时破防会让 [U] 连锁直接清场。
+const MELEE_STAGGER_CLEAVE_MULT: Array[float] = [1.0, 0.85, 0.70]
+const MELEE_STAGGER_CLEAVE_MIN_MULT: float = 0.70
+
 const COLOR_CYBER_CYAN := Color(0.0, 0.94, 1.0, 1.0)
 const COLOR_CYBER_MAGENTA := Color(1.0, 0.16, 0.52, 1.0)
 const COLOR_CYBER_WHITE := Color(0.88, 0.97, 1.0, 1.0)
@@ -750,3 +757,20 @@ func get_style_rank(pts: float) -> Dictionary:
 		if pts >= float(r["min_pts"]):
 			best = r
 	return best
+
+
+## 横扫衰减查询：rank 是本刀实际吃伤害的第几个目标（按距离升序，0 = 最近）。
+func melee_cleave_mult(rank: int) -> float:
+	return _ranked_cleave_mult(MELEE_CLEAVE_MULT, MELEE_CLEAVE_MIN_MULT, rank)
+
+
+func melee_cleave_stagger_mult(rank: int) -> float:
+	return _ranked_cleave_mult(MELEE_STAGGER_CLEAVE_MULT, MELEE_STAGGER_CLEAVE_MIN_MULT, rank)
+
+
+func _ranked_cleave_mult(table: Array[float], floor_value: float, rank: int) -> float:
+	if rank < 0:
+		return 0.0
+	if rank < table.size():
+		return table[rank]
+	return floor_value

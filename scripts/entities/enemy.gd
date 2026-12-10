@@ -33,6 +33,11 @@ const REAPER_RING_DMG_MULT: float = 0.70
 ## 理智幻影是贴身骚扰，不是处决级威胁。
 const PHANTOM_CONTACT_DAMAGE: float = 4.0
 const PHANTOM_ATTACK_DAMAGE: float = 14.0
+## 同波敌人接近时按实例 id 各取一个扇区角，避免多只共用同一条 nav 射线叠成一坨。
+const FLANK_MAX_ANGLE: float = 0.96
+const FLANK_RADIUS: float = 300.0
+## 黄金比例步进：连续实例 id 在扇区内低差异分布，相邻出生的敌人不会拿到同一角度。
+const FLANK_SEED_STEP: float = 0.6180339887
 
 var pos2d: Vector2 = Vector2.ZERO
 var enemy_id: String = "cyber_husk"
@@ -58,6 +63,7 @@ var speed: float = 152.0
 var radius: float = 17.0
 var contact_damage: float = 5.0
 var attack_damage: float = 18.0
+var _flank_angle: float = 0.0
 var xp_value: int = 18
 var score_value: int = 55
 var body_color: Color = GameData.COLOR_ABYSS_CRIMSON
@@ -165,6 +171,8 @@ func setup(id: String, spawn_pos: Vector2, difficulty_scale: float = 1.0) -> voi
 
 	pos2d = spawn_pos
 	position = Arena3DStage.to_world(pos2d, 0.0)
+	var flank_seed: float = fposmod(float(get_instance_id()) * FLANK_SEED_STEP, 1.0)
+	_flank_angle = lerpf(-FLANK_MAX_ANGLE, FLANK_MAX_ANGLE, flank_seed)
 	_build_3d_visuals(cfg)
 
 
@@ -620,6 +628,13 @@ func _refresh_bars() -> void:
 		_bar_mat.set_shader_parameter("hit_pulse", clampf(_hit_flash / maxf(_hit_flash_max, 0.01), 0.0, 1.0))
 
 
+## 接近方向：远距离仍走 nav 射线；进入近战半径后各自偏转固定扇区角，形成包抄而不是排队。
+func _flank_approach(nav_dir: Vector2, dist: float) -> Vector2:
+	if dist > FLANK_RADIUS:
+		return nav_dir
+	return nav_dir.rotated(_flank_angle)
+
+
 func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: Node) -> bool:
 	_time += delta
 	if _hit_flash > 0.0:
@@ -748,9 +763,9 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 				_begin_telegraph(0.50 if is_red_unblock else 0.42, "unblockable" if is_red_unblock else "parryable", dir, arena)
 				_melee_cd = 1.45
 			else:
-				pos2d += nav_dir * get_move_speed() * aggro_mult * delta
+				pos2d += _flank_approach(nav_dir, dist) * get_move_speed() * aggro_mult * delta
 		"bomber":
-			pos2d += nav_dir * get_move_speed() * aggro_mult * delta
+			pos2d += _flank_approach(nav_dir, dist) * get_move_speed() * aggro_mult * delta
 			if dist <= _explosion_radius * 0.56:
 				arena.call("spawn_hazard_zone", pos2d, _explosion_radius, attack_damage, 0.52, Color(1.0, 0.45, 0.08, 1.0))
 				return false
@@ -781,7 +796,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 				_begin_telegraph(0.50 if red_cleave else 0.42, "unblockable" if red_cleave else "parryable", dir, arena)
 				_melee_cd = 1.55
 			else:
-				pos2d += nav_dir * get_move_speed() * aggro_mult * delta
+				pos2d += _flank_approach(nav_dir, dist) * get_move_speed() * aggro_mult * delta
 				_shoot_timer -= cadence_delta(delta) * aggro_mult
 				if _shoot_timer <= 0.0:
 					_shoot_timer = _shoot_cd
@@ -804,7 +819,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 				_begin_telegraph(0.36, "parryable", dir, arena)
 				_melee_cd = 0.42
 			else:
-				pos2d += nav_dir * get_move_speed() * aggro_mult * delta
+				pos2d += _flank_approach(nav_dir, dist) * get_move_speed() * aggro_mult * delta
 		"brood_caster":
 			if dist > _preferred_dist + 40.0:
 				pos2d += nav_dir * get_move_speed() * delta
