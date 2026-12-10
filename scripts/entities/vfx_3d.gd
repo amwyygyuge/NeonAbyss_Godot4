@@ -460,7 +460,8 @@ func spawn_debris(pos: Vector2, tint: Color, count: int = 8, impulse_scale: floa
 		sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 		sp.alpha_scissor_threshold = 0.35
 		sp.double_sided = true
-		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		# 碎块数量大（上限 84），逐块投影会把 draw call 翻倍；地面已有湿反射与接触暗角。
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		sp.pixel_size = randf_range(0.0025, 0.0042) * clampf(impulse_scale, 0.85, 1.35)
 		if sp.frame == 2:
 			# Crisp white shattered lab ceramic/glass shard like reference!
