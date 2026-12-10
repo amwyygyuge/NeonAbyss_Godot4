@@ -48,6 +48,12 @@ var _beams: Array[Dictionary] = []
 var _slashes: Array[Dictionary] = []
 var _fx_sprites: Array[Dictionary] = []
 var _cuts: Array[Dictionary] = []
+var _ring_pool: Array[MeshInstance3D] = []
+var _cut_pool: Array[MeshInstance3D] = []
+var _beam_pool: Array[Dictionary] = []
+var _decal_pool: Array[Decal] = []
+var _light_pool: Array[OmniLight3D] = []
+var _slash_mesh_cache: Dictionary = {}
 var _afterimages: Array[Dictionary] = []
 var _texts: Array[Dictionary] = []
 
@@ -171,10 +177,112 @@ func _set_tint(node: GeometryInstance3D, tint: Color) -> void:
 	node.set_instance_shader_parameter("tint", tint)
 
 
+func _take_ring_node() -> MeshInstance3D:
+	if not _ring_pool.is_empty():
+		var pooled: MeshInstance3D = _ring_pool.pop_back()
+		move_child(pooled, get_child_count() - 1)
+		pooled.rotation = Vector3.ZERO
+		pooled.visible = true
+		return pooled
+	var mi := MeshInstance3D.new()
+	mi.mesh = _ring_mesh
+	mi.material_override = _tint_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mi
+
+
+func _release_ring_node(mi: MeshInstance3D) -> void:
+	if is_instance_valid(mi):
+		mi.visible = false
+		_ring_pool.append(mi)
+
+
+func _take_cut_node() -> MeshInstance3D:
+	if not _cut_pool.is_empty():
+		var pooled: MeshInstance3D = _cut_pool.pop_back()
+		move_child(pooled, get_child_count() - 1)
+		pooled.visible = true
+		return pooled
+	var mi := MeshInstance3D.new()
+	mi.mesh = _unit_box
+	mi.material_override = _tint_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mi
+
+
+func _release_cut_node(mi: MeshInstance3D) -> void:
+	if is_instance_valid(mi):
+		mi.visible = false
+		_cut_pool.append(mi)
+
+
+func _take_beam_node() -> Dictionary:
+	if not _beam_pool.is_empty():
+		var pooled: Dictionary = _beam_pool.pop_back()
+		(pooled["node"] as Node3D).visible = true
+		return pooled
+	var root := Node3D.new()
+	var outer := MeshInstance3D.new()
+	outer.mesh = _unit_box
+	outer.material_override = _tint_mat
+	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(outer)
+	var core := MeshInstance3D.new()
+	core.mesh = _unit_box
+	core.material_override = _tint_mat
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(core)
+	add_child(root)
+	return {"node": root, "outer": outer, "core": core}
+
+
+func _release_beam_node(d: Dictionary) -> void:
+	var root: Node3D = d["node"]
+	if is_instance_valid(root):
+		root.visible = false
+		_beam_pool.append(d)
+
+
+func _take_decal() -> Decal:
+	if not _decal_pool.is_empty():
+		var dec: Decal = _decal_pool.pop_back()
+		# 复用节点移到末尾，复现 HEAD 中"新 decal 最后加入"的叠放顺序。
+		move_child(dec, get_child_count() - 1)
+		dec.visible = true
+		return dec
+	var dec := Decal.new()
+	add_child(dec)
+	return dec
+
+
+func _release_decal(dec: Decal) -> void:
+	if is_instance_valid(dec):
+		dec.visible = false
+		_decal_pool.append(dec)
+
+
+func _take_light() -> OmniLight3D:
+	if not _light_pool.is_empty():
+		var l: OmniLight3D = _light_pool.pop_back()
+		l.visible = true
+		return l
+	var l := OmniLight3D.new()
+	add_child(l)
+	return l
+
+
+func _release_light(l: OmniLight3D) -> void:
+	if is_instance_valid(l):
+		l.light_energy = 0.0
+		l.visible = false
+		_light_pool.append(l)
+
+
 func clear_all() -> void:
 	for d in _lights:
-		if is_instance_valid(d["node"]):
-			d["node"].queue_free()
+		_release_light(d["node"])
 	_lights.clear()
 	for g in _glow_sprites:
 		if is_instance_valid(g.get("node")):
@@ -189,8 +297,7 @@ func clear_all() -> void:
 			d["node"].queue_free()
 	_flames.clear()
 	for d in _decals:
-		if is_instance_valid(d["node"]):
-			d["node"].queue_free()
+		_release_decal(d["node"])
 	_decals.clear()
 	for d in _debris:
 		if is_instance_valid(d["node"]):
@@ -201,16 +308,13 @@ func clear_all() -> void:
 			d["node"].queue_free()
 	_shells.clear()
 	for d in _rings:
-		if is_instance_valid(d["node"]):
-			d["node"].queue_free()
+		_release_ring_node(d["node"])
 	_rings.clear()
 	for d in _vrings:
-		if is_instance_valid(d["node"]):
-			d["node"].queue_free()
+		_release_ring_node(d["node"])
 	_vrings.clear()
 	for d in _beams:
-		if is_instance_valid(d["node"]):
-			d["node"].queue_free()
+		_release_beam_node(d)
 	_beams.clear()
 	for d in _slashes:
 		if is_instance_valid(d["node"]):
@@ -221,8 +325,7 @@ func clear_all() -> void:
 			d["node"].queue_free()
 	_fx_sprites.clear()
 	for d in _cuts:
-		if is_instance_valid(d["node"]):
-			d["node"].queue_free()
+		_release_cut_node(d["node"])
 	_cuts.clear()
 	for d in _afterimages:
 		if is_instance_valid(d["node"]):
@@ -339,18 +442,16 @@ func spawn_scorch_crater(pos: Vector2, radius_2d: float, ember_col: Color = Colo
 	if _tex_scorch == null:
 		return
 	_trim_decals(DECAL_MAX)
-	var dec := Decal.new()
+	var dec := _take_decal()
 	dec.texture_albedo = _tex_scorch
-	if _tex_scorch_em != null:
-		dec.texture_emission = _tex_scorch_em
-		dec.emission_energy = 4.6
+	dec.texture_emission = _tex_scorch_em
+	dec.emission_energy = 4.6 if _tex_scorch_em != null else 0.0
 	var sz: float = clampf(radius_2d * S * 2.25, 1.2, 4.8)
 	dec.size = Vector3(sz, 0.6, sz)
 	dec.position = Arena3DStage.to_world(pos, 0.0)
 	dec.rotation_degrees.y = randf_range(0.0, 360.0)
 	dec.modulate = Color(1.0, 0.92, 0.85, 0.98)
 	dec.albedo_mix = 0.98
-	add_child(dec)
 	_decals.append({
 		"node": dec,
 		"age": 0.0,
@@ -368,15 +469,16 @@ func spawn_decal(pos: Vector2, color: Color, radius_2d: float) -> void:
 	if _tex_splatter == null:
 		return
 	_trim_decals(DECAL_MAX)
-	var dec := Decal.new()
+	var dec := _take_decal()
 	dec.texture_albedo = _tex_splatter
+	dec.texture_emission = null
+	dec.emission_energy = 0.0
 	var sz: float = clampf(radius_2d * S * 2.4, 0.55, 3.2)
 	dec.size = Vector3(sz, 0.5, sz)
 	dec.position = Arena3DStage.to_world(pos, 0.0)
 	dec.rotation_degrees.y = randf_range(0.0, 360.0)
 	dec.modulate = Color(color.r * 0.65, color.g * 0.65, color.b * 0.65, 0.68)
 	dec.albedo_mix = 0.88
-	add_child(dec)
 	_decals.append({
 		"node": dec,
 		"age": 0.0,
@@ -394,14 +496,15 @@ func spawn_footprint(pos: Vector2, move_dir: Vector2, is_right_foot: bool) -> vo
 		return
 	_trim_decals(DECAL_MAX)
 	var side := Vector2(-move_dir.y, move_dir.x) * (7.5 if is_right_foot else -7.5)
-	var dec := Decal.new()
+	var dec := _take_decal()
 	dec.texture_albedo = _tex_footprint
+	dec.texture_emission = null
+	dec.emission_energy = 0.0
 	dec.size = Vector3(0.24, 0.35, 0.34)
 	dec.position = Arena3DStage.to_world(pos + side, 0.0)
 	dec.rotation.y = -move_dir.angle() + PI * 0.5
 	dec.modulate = Color(0.55, 0.68, 0.78, 0.42)
 	dec.albedo_mix = 0.75
-	add_child(dec)
 	_decals.append({
 		"node": dec,
 		"age": 0.0,
@@ -492,9 +595,8 @@ func spawn_glow(pos: Vector2, color: Color, radius_2d: float, duration: float = 
 		return
 	if _lights.size() >= 18:
 		var old: Dictionary = _lights.pop_front()
-		if is_instance_valid(old["node"]):
-			old["node"].queue_free()
-	var l := OmniLight3D.new()
+		_release_light(old["node"])
+	var l := _take_light()
 	l.position = Arena3DStage.to_world(pos, 0.72)
 	l.light_color = color
 	# Crisp localized warm spill illuminating wet tiles without fogging the mid-ground!
@@ -504,7 +606,6 @@ func spawn_glow(pos: Vector2, color: Color, radius_2d: float, duration: float = 
 	l.omni_attenuation = 1.42
 	l.light_volumetric_fog_energy = 0.42
 	l.shadow_enabled = false
-	add_child(l)
 	_lights.append({
 		"node": l,
 		"life": duration,
@@ -761,19 +862,14 @@ func spawn_impact_star(pos: Vector2, color: Color, scale_mult: float = 1.0, dura
 func spawn_cross_cut(pos: Vector2, angle: float, color: Color, length_2d: float = 115.0, duration: float = 0.14) -> void:
 	if _cuts.size() >= 28:
 		var old: Dictionary = _cuts.pop_front()
-		if is_instance_valid(old["node"]):
-			old["node"].queue_free()
+		_release_cut_node(old["node"])
 	var length_3d: float = maxf(length_2d * S, 0.55)
-	var mi := MeshInstance3D.new()
-	mi.mesh = _unit_box
-	mi.material_override = _tint_mat
+	var mi := _take_cut_node()
 	mi.scale = Vector3(length_3d, 0.032, 0.042)
 	_set_tint(mi, color.lerp(Color.WHITE, 0.65) * 3.2)
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = Arena3DStage.to_world(pos, 0.64)
 	mi.rotation.y = -angle
 	mi.rotation.z = randf_range(-0.32, 0.32)
-	add_child(mi)
 	_cuts.append({
 		"node": mi,
 		"color": color.lerp(Color.WHITE, 0.65),
@@ -787,13 +883,9 @@ func spawn_cross_cut(pos: Vector2, angle: float, color: Color, length_2d: float 
 func spawn_vertical_ring(pos: Vector2, dir: Vector2, r_start: float, r_end: float, color: Color, duration: float = 0.22, height_y: float = 0.78) -> void:
 	if _vrings.size() >= 36:
 		var old: Dictionary = _vrings.pop_front()
-		if is_instance_valid(old["node"]):
-			old["node"].queue_free()
+		_release_ring_node(old["node"])
 	var norm_dir: Vector2 = dir.normalized() if dir.length_squared() > 0.001 else Vector2.RIGHT
-	var mi := MeshInstance3D.new()
-	mi.mesh = _ring_mesh
-	mi.material_override = _tint_mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mi := _take_ring_node()
 	mi.position = Arena3DStage.to_world(pos, height_y)
 	# Orient torus normal along the 3D firing axis!
 	mi.rotation = Vector3(0.0, -norm_dir.angle(), PI * 0.5)
@@ -801,7 +893,6 @@ func spawn_vertical_ring(pos: Vector2, dir: Vector2, r_start: float, r_end: floa
 	mi.scale = Vector3(rs, 0.22, rs)
 	var ring_col: Color = color.lerp(Color.WHITE, 0.35)
 	_set_tint(mi, Color(ring_col.r * 2.5, ring_col.g * 2.5, ring_col.b * 2.5, 0.92))
-	add_child(mi)
 	_vrings.append({
 		"node": mi,
 		"r_start": rs,
@@ -867,17 +958,12 @@ func spawn_bullet_tracer(from_pos: Vector2, to_pos: Vector2, color: Color, durat
 func spawn_ring(pos: Vector2, r_start: float, r_end: float, color: Color, duration: float = 0.28, _width: float = 3.0) -> void:
 	if _rings.size() >= 36:
 		var old: Dictionary = _rings.pop_front()
-		if is_instance_valid(old["node"]):
-			old["node"].queue_free()
-	var mi := MeshInstance3D.new()
-	mi.mesh = _ring_mesh
-	mi.material_override = _tint_mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_release_ring_node(old["node"])
+	var mi := _take_ring_node()
 	mi.position = Arena3DStage.to_world(pos, 0.06)
 	var rs: float = maxf(r_start * S, 0.05)
 	mi.scale = Vector3(rs, 0.14, rs)
 	_set_tint(mi, Color(color.r * 2.2, color.g * 2.2, color.b * 2.2, 0.88))
-	add_child(mi)
 	_rings.append({
 		"node": mi,
 		"r_start": rs,
@@ -898,34 +984,20 @@ func spawn_beam(from_pos: Vector2, to_pos: Vector2, color: Color, width: float =
 	var length_3d: float = maxf(diff.length() * S, 0.1)
 	var mid_2d := (from_pos + to_pos) * 0.5
 
-	var root := Node3D.new()
-	root.position = Arena3DStage.to_world(mid_2d, 0.78)
-	root.rotation.y = -norm_dir.angle()
-
 	var outer_y: float = width * S * 0.55
 	var outer_z: float = width * S * 1.10
 	var core_y: float = width * S * 0.36
 	var core_z: float = width * S * 0.58
-
-	# Outer neon plasma sheath
-	var outer := MeshInstance3D.new()
-	outer.mesh = _unit_box
-	outer.material_override = _tint_mat
+	var beam_nodes: Dictionary = _take_beam_node()
+	var root: Node3D = beam_nodes["node"]
+	var outer: MeshInstance3D = beam_nodes["outer"]
+	var core: MeshInstance3D = beam_nodes["core"]
+	root.position = Arena3DStage.to_world(mid_2d, 0.78)
+	root.rotation.y = -norm_dir.angle()
 	outer.scale = Vector3(length_3d, outer_y, outer_z)
 	_set_tint(outer, color * 2.5)
-	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(outer)
-
-	# Inner pure white-hot impact core (swells violently on frames 1-2, then snaps to ionized filament!)
-	var core := MeshInstance3D.new()
-	core.mesh = _unit_box
-	core.material_override = _tint_mat
 	core.scale = Vector3(length_3d, core_y, core_z)
 	_set_tint(core, Color(3.6, 3.6, 3.8, 1.0))
-	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(core)
-
-	add_child(root)
 	_beams.append({
 		"node": root,
 		"outer": outer,
@@ -969,6 +1041,51 @@ func spawn_beam(from_pos: Vector2, to_pos: Vector2, color: Color, width: float =
 	spawn_scorch_crater(from_pos.lerp(to_pos, 0.56), 46.0, color)
 
 
+## 刀光网格按 (半径, 弧度, 挥砍方向) 精确缓存：几何与 UV 完全一致，只省重建。
+func _slash_arc_mesh(radius_2d: float, arc_rad: float, swing_sign: float) -> Mesh:
+	var key := Vector3(radius_2d, arc_rad, swing_sign)
+	if _slash_mesh_cache.has(key):
+		return _slash_mesh_cache[key] as Mesh
+	var r_m: float = maxf(radius_2d * S, 0.42)
+	var half_arc: float = arc_rad * 0.5
+	var segs: int = 24
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var outer_pts: Array[Vector3] = []
+	var inner_pts: Array[Vector3] = []
+	var u_vals: Array[float] = []
+	for i in range(segs + 1):
+		var u: float = float(i) / float(segs)
+		# Map U along sweep direction so leading razor edge is always sharp!
+		var u_tex: float = u if swing_sign > 0.0 else (1.0 - u)
+		var a: float = lerpf(-half_arc, half_arc, u)
+		var taper: float = sin(u * PI)
+		var thick: float = r_m * 0.52 * (0.25 + 0.75 * taper)
+		var ca: float = cos(a)
+		var sa: float = sin(a)
+		outer_pts.append(Vector3(ca * (r_m + thick * 0.18), 0.0, sa * (r_m + thick * 0.18)))
+		inner_pts.append(Vector3(ca * maxf(r_m - thick, 0.14), 0.0, sa * maxf(r_m - thick, 0.14)))
+		u_vals.append(u_tex)
+	for i in range(segs):
+		st.set_uv(Vector2(u_vals[i], 0.0))
+		st.add_vertex(outer_pts[i])
+		st.set_uv(Vector2(u_vals[i + 1], 0.0))
+		st.add_vertex(outer_pts[i + 1])
+		st.set_uv(Vector2(u_vals[i], 1.0))
+		st.add_vertex(inner_pts[i])
+		st.set_uv(Vector2(u_vals[i + 1], 0.0))
+		st.add_vertex(outer_pts[i + 1])
+		st.set_uv(Vector2(u_vals[i + 1], 1.0))
+		st.add_vertex(inner_pts[i + 1])
+		st.set_uv(Vector2(u_vals[i], 1.0))
+		st.add_vertex(inner_pts[i])
+	var mesh := st.commit()
+	if _slash_mesh_cache.size() >= 32:
+		_slash_mesh_cache.clear()
+	_slash_mesh_cache[key] = mesh
+	return mesh
+
+
 ## Upgraded 3-Layer Hand-Drawn Brush 3D Katana Crescent Slash:
 ## - UV-mapped curved ribbon using hand-painted comic ink brush texture (white razor edge + cyan dry-brush + magenta trail)
 ## - 2-frame white-hot impact flash pop on swing release + high-velocity edge sparks!
@@ -982,45 +1099,7 @@ func spawn_slash_arc(
 	accent: Color = Color(1.0, 0.18, 0.62, 1.0),
 	duration: float = 0.24
 ) -> void:
-	var r_m: float = maxf(radius_2d * S, 0.42)
-	var half_arc: float = arc_rad * 0.5
-	var segs: int = 24
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-
-	var outer_pts: Array[Vector3] = []
-	var inner_pts: Array[Vector3] = []
-	var u_vals: Array[float] = []
-
-	for i in range(segs + 1):
-		var u: float = float(i) / float(segs)
-		# Map U along sweep direction so leading razor edge is always sharp!
-		var u_tex: float = u if swing_sign > 0.0 else (1.0 - u)
-		var a: float = lerpf(-half_arc, half_arc, u)
-		var taper: float = sin(u * PI)
-		var thick: float = r_m * 0.52 * (0.25 + 0.75 * taper)
-		var ca: float = cos(a)
-		var sa: float = sin(a)
-		outer_pts.append(Vector3(ca * (r_m + thick * 0.18), 0.0, sa * (r_m + thick * 0.18)))
-		inner_pts.append(Vector3(ca * maxf(r_m - thick, 0.14), 0.0, sa * maxf(r_m - thick, 0.14)))
-		u_vals.append(u_tex)
-
-	for i in range(segs):
-		st.set_uv(Vector2(u_vals[i], 0.0))
-		st.add_vertex(outer_pts[i])
-		st.set_uv(Vector2(u_vals[i + 1], 0.0))
-		st.add_vertex(outer_pts[i + 1])
-		st.set_uv(Vector2(u_vals[i], 1.0))
-		st.add_vertex(inner_pts[i])
-
-		st.set_uv(Vector2(u_vals[i + 1], 0.0))
-		st.add_vertex(outer_pts[i + 1])
-		st.set_uv(Vector2(u_vals[i + 1], 1.0))
-		st.add_vertex(inner_pts[i + 1])
-		st.set_uv(Vector2(u_vals[i], 1.0))
-		st.add_vertex(inner_pts[i])
-
-	var mesh := st.commit()
+	var mesh: Mesh = _slash_arc_mesh(radius_2d, arc_rad, swing_sign)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	var slash_mat: ShaderMaterial = _slash_mat if _slash_mat != null else _tint_mat
@@ -1135,8 +1214,7 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 		var d: Dictionary = _lights[i]
 		d["life"] = float(d["life"]) - delta
 		if float(d["life"]) <= 0.0 or not is_instance_valid(d["node"]):
-			if is_instance_valid(d["node"]):
-				d["node"].queue_free()
+			_release_light(d["node"])
 			_lights.remove_at(i)
 		else:
 			var t: float = float(d["life"]) / float(d["max_life"])
@@ -1205,7 +1283,7 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 			d["fade"] = fade
 			dec.modulate.a = float(d.get("base_alpha", 1.0)) * (fade / DECAL_FADE_TIME)
 			if fade <= 0.0:
-				dec.queue_free()
+				_release_decal(dec)
 				_decals.remove_at(i)
 			continue
 		var age: float = float(d["age"]) + delta
@@ -1216,7 +1294,7 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 			dec.emission_energy = float(d["base_em"]) * (e_frac * e_frac)
 		var max_age: float = float(d["max_age"])
 		if age >= max_age:
-			dec.queue_free()
+			_release_decal(dec)
 			_decals.remove_at(i)
 		elif age > max_age - 3.0:
 			dec.modulate.a = float(d.get("base_alpha", 1.0)) * clampf((max_age - age) / 3.0, 0.0, 1.0)
@@ -1325,8 +1403,7 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 		d["life"] = float(d["life"]) - delta
 		var mi: MeshInstance3D = d["node"]
 		if float(d["life"]) <= 0.0 or not is_instance_valid(mi):
-			if is_instance_valid(mi):
-				mi.queue_free()
+			_release_ring_node(mi)
 			_rings.remove_at(i)
 		else:
 			var frac: float = 1.0 - float(d["life"]) / float(d["max_life"])
@@ -1341,8 +1418,7 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 		d["life"] = float(d["life"]) - delta
 		var mi: MeshInstance3D = d["node"]
 		if float(d["life"]) <= 0.0 or not is_instance_valid(mi):
-			if is_instance_valid(mi):
-				mi.queue_free()
+			_release_ring_node(mi)
 			_vrings.remove_at(i)
 		else:
 			var frac: float = 1.0 - float(d["life"]) / float(d["max_life"])
@@ -1357,8 +1433,7 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 		d["life"] = float(d["life"]) - delta
 		var root: Node3D = d["node"]
 		if float(d["life"]) <= 0.0 or not is_instance_valid(root):
-			if is_instance_valid(root):
-				root.queue_free()
+			_release_beam_node(d)
 			_beams.remove_at(i)
 		else:
 			var t: float = clampf(float(d["life"]) / float(d["max_life"]), 0.0, 1.0)
@@ -1421,8 +1496,7 @@ func step_vfx(delta: float, _cam_pos: Vector2 = Vector2.ZERO) -> void:
 		d["life"] = float(d["life"]) - delta
 		var mi: MeshInstance3D = d["node"]
 		if float(d["life"]) <= 0.0 or not is_instance_valid(mi):
-			if is_instance_valid(mi):
-				mi.queue_free()
+			_release_cut_node(mi)
 			_cuts.remove_at(i)
 		else:
 			var t: float = clampf(float(d["life"]) / float(d["max_life"]), 0.0, 1.0)
