@@ -14,6 +14,7 @@ const HORIZONTAL_FIELDS := [
 	"equipped_relic",
 	"active_protocols",
 	"tutorial_seen",
+	"reduce_flash",
 ]
 
 ## 首通第一章的永久横向解锁；首通结算与 `new_unlocks` 共用这一份表。
@@ -43,6 +44,7 @@ var equipped_relic: String = ""
 var active_protocols: Array[String] = []
 ## 情境教学已读表：每条提示只出现一次，`F1` 面板可整表重置。
 var tutorial_seen: Dictionary = {}
+var reduce_flash: bool = false
 var last_run_summary: Dictionary = {}
 
 

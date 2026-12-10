@@ -161,6 +161,7 @@ func _build_arena() -> void:
 
 
 func _finish_boot(stage_prepared: bool = false) -> void:
+	_screen_fx.strong_frames_enabled = not SaveManager.reduce_flash
 	_connect_signals()
 	if not stage_prepared:
 		arena.preview_stage(RoomLibrary.DEFAULT_STAGE_ID)
@@ -216,6 +217,7 @@ func _connect_signals() -> void:
 			_toggle_pause()
 		arena.force_spawn_boss()
 	)
+	hud.reduce_flash_toggled.connect(_on_reduce_flash_toggled)
 	hud.upgrade_chosen.connect(_on_upgrade_chosen)
 	hud.upgrade_focus_changed.connect(func(idx: int) -> void: _upgrade_focus_idx = idx)
 	hud.weapon_slot_clicked.connect(func(slot_idx: int) -> void:
@@ -280,6 +282,12 @@ func _process(delta: float) -> void:
 		_shader_mat.set_shader_parameter("impact_color", _screen_fx.impact_color)
 		_shader_mat.set_shader_parameter("time_sec", _shader_time)
 		_shader_mat.set_shader_parameter("cyber_pulse", _san_route_pulse_cyber)
+
+
+func _on_reduce_flash_toggled(enabled: bool) -> void:
+	_screen_fx.strong_frames_enabled = not enabled
+	SaveManager.reduce_flash = enabled
+	SaveManager.save_profile()
 
 
 func _on_san_route_flash(is_cyber: bool) -> void:

@@ -12,6 +12,7 @@ signal resume_pressed()
 signal toggle_aim_pressed()
 signal toggle_mute_pressed()
 signal summon_boss_pressed()
+signal reduce_flash_toggled(enabled: bool)
 signal upgrade_chosen(upgrade: Dictionary)
 signal upgrade_focus_changed(idx: int)
 signal weapon_slot_clicked(slot_idx: int)
@@ -1183,6 +1184,16 @@ func _build_pause_screen() -> void:
 	vbox.add_child(title)
 
 	vbox.add_child(_build_audio_mixer_box())
+
+	var flash_btn := _make_button("强冲击帧：开" if not SaveManager.reduce_flash else "强冲击帧：已降低（光敏）", GameData.COLOR_CYBER_CYAN, Vector2(330, 38), 13)
+	flash_btn.toggle_mode = true
+	flash_btn.button_pressed = not SaveManager.reduce_flash
+	flash_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	flash_btn.toggled.connect(func(on: bool) -> void:
+		flash_btn.text = "强冲击帧：开" if on else "强冲击帧：已降低（光敏）"
+		reduce_flash_toggled.emit(not on)
+	)
+	vbox.add_child(flash_btn)
 
 	var btn_resume := _make_button("▶  继续战斗 (ESC)", GameData.COLOR_CYBER_CYAN, Vector2(330, 48), 15)
 	btn_resume.size_flags_horizontal = Control.SIZE_SHRINK_CENTER

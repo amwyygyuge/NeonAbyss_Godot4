@@ -634,6 +634,8 @@ func _process(delta: float) -> void:
 		if stage != null and stage.point_in_wall(pr.pos2d, pr.radius * 0.5):
 			vfx.spawn_burst(pr.pos2d, pr.color, 6, 75.0, 200.0, 2.8)
 			vfx.spawn_impact_star(pr.pos2d, pr.color, 0.65, 0.06, 0.50)
+			vfx.spawn_vertical_ring(pr.pos2d, pr.velocity, 4.0, 20.0, pr.color, 0.14)
+			vfx.spawn_decal(pr.pos2d, pr.color, 9.0)
 			_projectiles.remove_at(i)
 			pr.queue_free()
 			continue

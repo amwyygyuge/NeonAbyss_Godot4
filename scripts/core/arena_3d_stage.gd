@@ -65,6 +65,10 @@ var _neon_base_colors: Array[Color] = []
 var _beacon_lights: Array[OmniLight3D] = []
 var _rain_mesh: MultiMeshInstance3D = null
 var _rain_drops: Array[Vector3] = []
+var _ember_mesh: MultiMeshInstance3D = null
+var _ember_pos: Array[Vector3] = []
+var _ember_speed: Array[float] = []
+var _ember_phase: Array[float] = []
 var _time: float = 0.0
 var _scenes_ready: bool = false
 ## 灯光/广告牌这类装饰动画按 15Hz 更新：省下每帧的灯光与材质重传（WebGL2 上开销明显）。
@@ -92,6 +96,7 @@ func _ready() -> void:
 	_setup_environment()
 	_setup_lighting()
 	_build_cyber_rain()
+	_build_abyss_embers()
 	_setup_camera()
 	# Web 舞台由 main 的启动序列调用 `prepare_room_async()` 逐帧装配；
 	# 桌面（含 GL 兼容预览/无头测试）同步装配，测试依赖 arena 建好即可用。
@@ -963,6 +968,65 @@ func _build_cyber_rain() -> void:
 		_rain_drops.append(Vector3(rng.randf_range(-13.0, 13.0), rng.randf_range(0.5, 9.5), rng.randf_range(-10.0, 10.0)))
 
 
+func _build_abyss_embers() -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.instance_count = 24 if is_web_compat else 48
+	var box := BoxMesh.new()
+	box.size = Vector3(0.025, 0.025, 0.025)
+	mm.mesh = box
+
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+
+	_ember_mesh = MultiMeshInstance3D.new()
+	_ember_mesh.multimesh = mm
+	_ember_mesh.material_override = mat
+	_ember_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_ember_mesh)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9917
+	var half: Vector2 = current_half_size * WORLD_SCALE * 0.95
+	_ember_pos.clear()
+	_ember_speed.clear()
+	_ember_phase.clear()
+	for i in range(mm.instance_count):
+		_ember_pos.append(Vector3(rng.randf_range(-half.x, half.x), rng.randf_range(0.05, 3.2), rng.randf_range(-half.y, half.y)))
+		_ember_speed.append(rng.randf_range(0.10, 0.42))
+		_ember_phase.append(rng.randf_range(0.0, TAU))
+
+
+func _step_embers(delta: float, madness: float, breach: float) -> void:
+	if _ember_mesh == null:
+		return
+	var mm := _ember_mesh.multimesh
+	var half: Vector2 = current_half_size * WORLD_SCALE * 0.95
+	var base: Color = Color(0.35, 0.86, 1.0).lerp(Color(0.95, 0.22, 0.35), breach)
+	base = base.lerp(Color(0.68, 0.22, 0.98), madness * 0.7)
+	for i in range(_ember_pos.size()):
+		var p: Vector3 = _ember_pos[i]
+		p.y += _ember_speed[i] * delta
+		p.x += sin(_time * 0.7 + _ember_phase[i]) * 0.05 * delta
+		p.z += cos(_time * 0.55 + _ember_phase[i] * 1.3) * 0.05 * delta
+		if p.y > 3.4:
+			p.y = 0.04
+			p.x = randf_range(-half.x, half.x)
+			p.z = randf_range(-half.y, half.y)
+		_ember_pos[i] = p
+		var pulse: float = 0.55 + 0.45 * sin(_time * 2.4 + _ember_phase[i])
+		var scale: float = 0.5 + pulse * 0.6
+		var c: Color = base * (0.45 + pulse * 0.55)
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * scale), p))
+		mm.set_instance_color(i, Color(c.r, c.g, c.b, 0.10 + pulse * 0.16))
+
+
 func _setup_camera() -> void:
 	camera = Camera3D.new()
 	camera.name = "DioramaCamera3D"
@@ -1126,6 +1190,8 @@ func step_stage(delta: float, target_2d: Vector2, kick_2d: Vector2, shake_2d: Ve
 				d.z = _cam_current_target.z + randf_range(-8.5, 8.5)
 			_rain_drops[i] = d
 			mm.set_instance_transform(i, Transform3D(slant_basis, d))
+
+	_step_embers(delta, _san_madness_smooth, _abyss_breach_smooth)
 
 
 func screen_to_arena_2d(screen_pos: Vector2) -> Vector2:

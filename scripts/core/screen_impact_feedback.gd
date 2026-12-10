@@ -14,6 +14,8 @@ const DEFAULT_IMPACT_UV: Vector2 = Vector2(0.5, 0.5)
 const DEFAULT_IMPACT_COLOR: Color = Color(1.0, 0.95, 0.84)
 
 var hit_flash: float = 0.0
+## 光敏/无障碍降级：关闭 3 帧强冲击帧，仅保留轻微的对比度冲击。
+var strong_frames_enabled: bool = true
 var impact_uv: Vector2 = DEFAULT_IMPACT_UV
 var impact_color: Color = DEFAULT_IMPACT_COLOR
 
@@ -41,7 +43,7 @@ func request_impact_flash(intensity: float) -> void:
 
 
 func request_impact_frame(request: ImpactFrameRequest, screen_uv: Vector2) -> void:
-	if request == null or request.strength <= 0.0:
+	if not strong_frames_enabled or request == null or request.strength <= 0.0:
 		return
 	# 冷却只挡不弱于当前的重复请求；更强的击杀/换相位仍可升级覆盖。
 	if _frame_cooldown > 0.0 and request.strength <= _frame.peak_value():

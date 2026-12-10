@@ -249,6 +249,34 @@ func run_suite() -> void:
 	check(arena.vfx._rings.size() > 0 and arena.vfx._sparks.size() > 0, "water splash uses pooled rings and beads")
 	arena.vfx.clear_all()
 
+	# P2: photosensitivity mode blocks the strong frame but keeps the soft contrast pop.
+	var soft_feedback := ScreenImpactFeedback.new()
+	soft_feedback.strong_frames_enabled = false
+	soft_feedback.request_impact_frame(ImpactFrameRequest.new(1.0, Vector2.ZERO, GameData.COLOR_GOLD), Vector2(0.5, 0.5))
+	soft_feedback.step(0.016)
+	check(soft_feedback.impact_frame == 0.0, "reduced-flash mode blocks strong impact frames")
+	soft_feedback.request_impact_flash(0.8)
+	soft_feedback.step(0.016)
+	check(soft_feedback.impact_flash > 0.0, "reduced-flash mode keeps the soft contrast pop")
+
+	# P2: stacked damage numbers offset vertically instead of overlapping.
+	arena.vfx.clear_all()
+	arena.vfx.spawn_text(Vector2.ZERO, "1", Color.WHITE, false)
+	arena.vfx.spawn_text(Vector2.ZERO, "2", Color.WHITE, false)
+	var text_y0: float = float(arena.vfx._texts[0]["world_pos"].y)
+	var text_y1: float = float(arena.vfx._texts[1]["world_pos"].y)
+	check(text_y1 < text_y0 - 0.10, "stacked damage numbers offset vertically")
+	arena.vfx.clear_all()
+
+	# P2: pulse rifle muzzle now emits a short smoke puff.
+	arena.vfx.clear_all()
+	arena.vfx.spawn_muzzle_flash_typed(Vector2.ZERO, Vector2.RIGHT, GameData.COLOR_CYBER_CYAN, "pulse")
+	check(arena.vfx._smokes.size() > 0, "pulse muzzle flash emits smoke")
+	arena.vfx.clear_all()
+
+	# P2: ambient abyss embers exist and are driven by the stage.
+	check(arena.stage._ember_mesh != null and arena.stage._ember_mesh.multimesh.instance_count > 0, "ambient abyss embers are active")
+
 	if DisplayServer.get_name() != "headless":
 		fresh()
 		game.hud.show_gameplay()
@@ -263,6 +291,12 @@ func run_suite() -> void:
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("res://docs/combat_feel_gold.png")
+	SaveManager.reduce_flash = true
+	SaveManager.save_profile()
+	SaveManager.reduce_flash = false
+	SaveManager.load_profile()
+	check(SaveManager.reduce_flash, "photosensitivity setting persists in the profile")
+	SaveManager.reduce_flash = false
 	Input.action_release("attack")
 	Input.action_release("guard")
 	game.queue_free()

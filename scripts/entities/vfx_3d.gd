@@ -670,6 +670,13 @@ func spawn_muzzle_flash_typed(pos: Vector2, dir: Vector2, color: Color, weapon_t
 		)
 		spawn_directional_sparks(pos + norm_dir * 8.0, norm_dir, color, 6, 0.36, 280.0, 520.0)
 		spawn_shell_casing(pos - norm_dir * 12.0, norm_dir, Color(0.25, 0.95, 1.0))
+		spawn_smoke_puff(
+			pos + norm_dir * 16.0,
+			Vector3(norm_dir.x * 0.5, 0.38, norm_dir.y * 0.5),
+			0.42,
+			0.30,
+			Color(0.34, 0.38, 0.48, 0.42)
+		)
 
 
 func _spawn_oriented_fx_sprite(
@@ -1104,8 +1111,16 @@ func spawn_afterimage(pos: Vector2, _angle: float, color: Color, tex: Texture2D 
 func spawn_text(pos: Vector2, text: String, color: Color, is_crit: bool = false) -> void:
 	if _texts.size() > 75:
 		_texts.pop_front()
+	var world: Vector3 = Arena3DStage.to_world(pos, 1.05)
+	var nearby: int = 0
+	for tx in _texts:
+		if (tx["world_pos"] as Vector3).distance_squared_to(world) < 0.45:
+			nearby += 1
+	nearby = mini(nearby, 5)
+	world.x += randf_range(-0.10, 0.10)
+	world.y -= float(nearby) * 0.20 + randf_range(0.0, 0.04)
 	_texts.append({
-		"world_pos": Arena3DStage.to_world(pos + Vector2(randf_range(-16, 16), randf_range(-12, 12)), 1.05),
+		"world_pos": world,
 		"text": text,
 		"color": color,
 		"is_crit": is_crit,
