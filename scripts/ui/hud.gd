@@ -1654,7 +1654,7 @@ func set_upgrade_focus(focus_idx: int) -> void:
 func hide_upgrade_choices() -> void:
 	_upgrade_panel.visible = false
 
-func show_result(victory: bool, elapsed: float, kills: int, score: int, level: int, grazes: int, san: float, parries: int = 0, executions: int = 0, room_reached: int = 1, total_rooms: int = 7, run_summary: Dictionary = {}) -> void:
+func show_result(victory: bool, elapsed: float, kills: int, score: int, level: int, san: float, parries: int = 0, executions: int = 0, room_reached: int = 1, total_rooms: int = 7, run_summary: Dictionary = {}) -> void:
 	_upgrade_panel.visible = false
 	_pause_panel.visible = false
 	if shop_modal != null and shop_modal.is_open():
@@ -1696,7 +1696,7 @@ func show_result(victory: bool, elapsed: float, kills: int, score: int, level: i
 	_result_body.text = (
 		grade_line +
 		progress_line +
-		"击杀 %d · 弹反 %d · 斩杀 %d · 擦弹 %d\n" % [kills, parries, executions, grazes] +
+		"击杀 %d · 弹反 %d · 斩杀 %d\n" % [kills, parries, executions] +
 		"得分 %d (×%.2f) · 理智 %d%s\n" % [score, s_mult, int(round(san)), mode_note] +
 		"本局黑市经济：赚 ¢%d / 花 ¢%d · 最高分 %d · 通关 %d 次%s" % [c_earned, c_spent, SaveManager.best_score, SaveManager.runs_cleared, (" · 热力 %d" % heat_lv) if heat_lv > 0 else ""] +
 		unlock_line

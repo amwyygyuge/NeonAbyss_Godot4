@@ -663,17 +663,6 @@ const UPGRADES: Array[Dictionary] = [
 		"effect": {"overdrive_gain_mult": 0.28, "overdrive_ext_add": 0.35, "madness_power": 0.22},
 	},
 	{
-		"id": "eldritch_graze_feast",
-		"name": "擦弹虚空反噬",
-		"faction": "eldritch",
-		"tag": "闪避流派",
-		"desc": "擦弹与极限闪避发射追踪虚空弹；额外回弹与超载。理智 -16。",
-		"icon_path": "res://assets/ui/icon_eldritch_graze_feast.png",
-		"san_delta": -16.0,
-		"max_stacks": 3,
-		"effect": {"graze_retaliate": 1, "damage_mult": 0.10},
-	},
-	{
 		"id": "eldritch_tentacle",
 		"name": "古神契约：深渊触手鞭",
 		"faction": "eldritch",

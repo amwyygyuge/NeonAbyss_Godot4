@@ -771,7 +771,6 @@ func _end_run(victory: bool) -> void:
 		arena.kills,
 		int(run_summary.get("final_score", arena.score)),
 		arena.player.level,
-		arena.grazes,
 		arena.player.san,
 		arena.parries,
 		arena.executions,

@@ -23,7 +23,6 @@ var pierce_left: int = 0
 var lifetime: float = 2.4
 var is_crit: bool = false
 var homing_strength: float = 0.0
-var grazed: bool = false
 var parryable: bool = true
 var is_reflected: bool = false
 var launches_bomber: bool = false
@@ -88,7 +87,6 @@ func setup(
 	lifetime = p_lifetime
 	is_crit = p_crit
 	homing_strength = p_homing
-	grazed = false
 	parryable = not p_is_player
 	is_reflected = false
 	explosion_radius = 0.0
@@ -118,7 +116,6 @@ func reflect_by_parry(new_dir: Vector2, new_dmg: float) -> void:
 	is_reflected = true
 	parryable = false
 	is_crit = false
-	grazed = true
 	launches_bomber = false
 	style = "reflected_dart"
 	hit_ids.clear()

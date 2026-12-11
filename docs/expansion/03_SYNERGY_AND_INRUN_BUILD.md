@@ -25,7 +25,7 @@
 | `syn_parry` | **⚡ 皇家弹反** | 金青 `#FFD23F` | `cyber_parry_arc`（神经反制电弧）、`cyber_parry_prism`（相位折射棱镜）、`cyber_unlock_drone`（拦截无人机） |
 | `syn_katana` | **🗡️ 次元刀术** | 霓虹青 `#00F0FF` | `cyber_iai_afterimage`（终结残影剑气）、`cyber_resonance_blade`（高频共振刃）、`eldritch_tentacle`（深渊触手鞭） |
 | `syn_gunblade` | **🔫 全弹倾泻** | 琥珀橙 `#FF9F1C` | `cyber_gunblade_core`（枪斗磁轨核心）、`cyber_ammo_capacitor`（战术节弹回路）、`eldritch_whisper_frenzy`（深渊超载低语） |
-| `syn_dodge_exec` | **🩸 幻影死神** | 猩红紫 `#FF2A6D` | `cyber_thruster`（相位推进靴）、`eldritch_blood_lens`（血瞳处决镜片）、`eldritch_flesh_siphon`（血肉吞噬神经）、`eldritch_void_echo`（虚空爆影闪步）、`eldritch_graze_feast`（擦弹虚空反噬） |
+| `syn_dodge_exec` | **🩸 幻影死神** | 猩红紫 `#FF2A6D` | `cyber_thruster`（相位推进靴）、`eldritch_blood_lens`（血瞳处决镜片）、`eldritch_flesh_siphon`（血肉吞噬神经）、`eldritch_void_echo`（虚空爆影闪步） |
 
 > 计数规则：同一张卡叠加多层（如 2 层）**只算作该流派的 1 点还是按总层数算？** 建议**按总层数计数（凑满任意 3 层即激活 3/3 觉醒）**，这样在 6~7 波的紧凑单局节奏内，玩家第 4~5 级左右就能稳稳爽到至少 1 个终极羁绊觉醒！
 

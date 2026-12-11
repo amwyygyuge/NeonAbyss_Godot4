@@ -68,7 +68,6 @@ var checkpoints_enabled: bool = true
 var elapsed: float = 0.0
 var kills: int = 0
 var score: int = 0
-var grazes: int = 0
 var parries: int = 0
 var executions: int = 0
 var _spawn_timer: float = 0.8
@@ -192,7 +191,6 @@ func start_new_run(stage_id: String = "", record_start: bool = true) -> void:
 	elapsed = 0.0
 	kills = 0
 	score = 0
-	grazes = 0
 	parries = 0
 	executions = 0
 	waves_cleared = 0
@@ -655,7 +653,7 @@ func _process(delta: float) -> void:
 			_hazards.remove_at(i)
 			hz.queue_free()
 
-	# 5. Step Projectiles & solid wall / prop / hit / parry / graze checks
+	# 5. Step Projectiles & solid wall / prop / hit / parry checks
 	var cur_half: Vector2 = stage.current_half_size
 	for i in range(_projectiles.size() - 1, -1, -1):
 		var pr: Projectile = _projectiles[i]
@@ -729,15 +727,6 @@ func _process(delta: float) -> void:
 				elif player.take_damage(pr.damage, self, pr.parryable, null, pr.velocity.normalized()):
 					_projectiles.remove_at(i)
 					pr.queue_free()
-			elif not pr.grazed and d_player <= player.graze_radius + pr.radius and not player.is_dashing():
-				pr.grazed = true
-				grazes += 1
-				score += 18
-				player.on_graze(self)
-				var mid_p: Vector2 = p_pos.lerp(pr.pos2d, 0.5)
-				vfx.spawn_burst(mid_p, GameData.COLOR_CYBER_CYAN, 8, 90.0, 240.0, 3.2)
-				vfx.spawn_arc_lightning(p_pos, pr.pos2d, GameData.COLOR_CYBER_CYAN, 5, 10.0, 0.14)
-				vfx.spawn_text(p_pos + Vector2(0, -22), "擦弹！", GameData.COLOR_CYBER_CYAN, false)
 
 	# 6. Step Pickups (auto-vacuum entire arena between waves!)
 	var eff_magnet: float = 2200.0 if director.state == RunDirector.StageState.TERMINAL_CHOICE else player.magnet_radius
@@ -1042,7 +1031,6 @@ func _store_checkpoint() -> void:
 		"elapsed": elapsed,
 		"kills": kills,
 		"score": score,
-		"grazes": grazes,
 		"parries": parries,
 		"executions": executions,
 		"waves_cleared": waves_cleared,
@@ -1080,7 +1068,6 @@ func restore_checkpoint(snapshot: Dictionary) -> bool:
 	survived_seconds = elapsed
 	kills = maxi(0, int(snapshot.get("kills", 0)))
 	score = maxi(0, int(snapshot.get("score", 0)))
-	grazes = maxi(0, int(snapshot.get("grazes", 0)))
 	parries = maxi(0, int(snapshot.get("parries", 0)))
 	executions = maxi(0, int(snapshot.get("executions", 0)))
 	waves_cleared = maxi(0, int(snapshot.get("waves_cleared", target_wave - 1)))
@@ -2248,17 +2235,6 @@ func fire_dash_nova(from_pos: Vector2, nova_lv: int) -> void:
 	for i in range(count):
 		var ang: float = float(i) * (TAU / float(count))
 		spawn_projectile(from_pos, Vector2.from_angle(ang), 520.0, dmg, GameData.COLOR_ABYSS_PURPLE, true, 5.5, 1, 0.9, false, 0.0, 14.0, false)
-
-
-func fire_graze_retaliation(from_pos: Vector2, lv: int) -> void:
-	var count: int = lv
-	var dmg: float = 34.0 * player.get_effective_damage_mult()
-	AudioSfx.play("drone_shot", 0.10, 2.0)
-	for i in range(count):
-		var ang: float = randf() * TAU
-		spawn_projectile(from_pos, Vector2.from_angle(ang), 620.0, dmg, GameData.COLOR_ABYSS_GREEN, true, 6.0, 0, 1.4, true, 8.5, 18.0, false)
-
-
 
 
 func on_player_neural_restart(origin: Vector2) -> void:

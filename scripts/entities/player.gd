@@ -54,7 +54,6 @@ var xp: int = 0
 var xp_next: int = 75
 var level: int = 1
 var radius: float = 17.0
-var graze_radius: float = 40.0
 var god_mode: bool = false
 
 # Action Combat Resources & Dual-Route SAN Mechanics
@@ -81,7 +80,6 @@ var crit_mult: float = 1.70
 var lifesteal_chance: float = 0.0
 var madness_power: float = 0.0
 var dash_nova_level: int = 0
-var graze_retaliate_level: int = 0
 var invuln_bonus: float = 0.0
 var pulse_extra_proj: int = 0
 var pulse_pierce: int = 0
@@ -588,7 +586,6 @@ func reset_for_run() -> void:
 	lifesteal_chance = 0.0
 	madness_power = 0.0
 	dash_nova_level = 0
-	graze_retaliate_level = 0
 	invuln_bonus = 0.0
 	pulse_extra_proj = 0
 	pulse_pierce = 0
@@ -1268,8 +1265,6 @@ func apply_upgrade(upg: Dictionary) -> void:
 		dash_nova_level += int(eff["dash_nova"])
 	if eff.has("madness_power"):
 		madness_power += float(eff["madness_power"])
-	if eff.has("graze_retaliate"):
-		graze_retaliate_level += int(eff["graze_retaliate"])
 	if eff.has("invuln_add"):
 		invuln_bonus += float(eff["invuln_add"])
 	if eff.has("parry_window_add"):
@@ -1342,20 +1337,6 @@ func _sync_drone_meshes() -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		add_child(mi)
 		_drone_nodes.append(mi)
-
-
-func on_graze(arena: Node) -> void:
-	if _is_dead:
-		return
-	modify_san(-1.0)
-	_dash_cd_timer = maxf(0.0, _dash_cd_timer - 0.30)
-	add_sidearm_ammo(3.0 + float(graze_retaliate_level) * 1.0)
-	add_overdrive(6.0 + float(graze_retaliate_level) * 3.0)
-	AudioSfx.play("graze", 0.12, -2.0)
-	if arena.has_method("add_style_points"):
-		arena.call("add_style_points", "graze", 8.0)
-	if graze_retaliate_level > 0 and arena.has_method("fire_graze_retaliation"):
-		arena.call("fire_graze_retaliation", pos2d, graze_retaliate_level)
 
 
 func queue_melee_attack() -> void:
@@ -2059,11 +2040,9 @@ func try_phase_dash(direction: Vector2, arena: Node) -> bool:
 	if perfect_dodge:
 		_dash_cd_timer = 0.14
 		_dash_counter_timer = 1.65
-		add_sidearm_ammo(6.0 + float(graze_retaliate_level) * 2.0)
-		add_overdrive(16.0 + float(graze_retaliate_level) * 4.0)
+		add_sidearm_ammo(6.0)
+		add_overdrive(16.0)
 		modify_san(2.0)
-		if graze_retaliate_level > 0 and arena.has_method("fire_graze_retaliation"):
-			arena.call("fire_graze_retaliation", pos2d, graze_retaliate_level)
 		if arena.has_method("on_player_perfect_dodge"):
 			arena.call("on_player_perfect_dodge", pos2d, _dash_dir)
 	else:
