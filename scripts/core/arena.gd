@@ -38,6 +38,13 @@ const ENEMY_SEPARATION_PUSH: float = 8.0
 const ENEMY_SEPARATION_GAP: float = 10.0
 ## 远程预警环贴屏幕边缘时保留的安全边距（像素）。
 const TELEGRAPH_SCREEN_MARGIN: float = 46.0
+## 斩杀冲击波只负责把周围敌人推进连锁处决线，伤害压到象征性。
+const EXEC_SHOCKWAVE_RADIUS: float = 155.0
+const EXEC_SHOCKWAVE_DAMAGE: float = 6.0
+const EXEC_SHOCKWAVE_STAGGER: float = 30.0
+const EXEC_CHAIN_SHOCKWAVE_RADIUS: float = 280.0
+const EXEC_CHAIN_SHOCKWAVE_DAMAGE: float = 12.0
+const EXEC_CHAIN_SHOCKWAVE_STAGGER: float = 48.0
 
 var stage: Arena3DStage = null
 var _stage_preview_ready: bool = false
@@ -1660,7 +1667,7 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 	# Balanced Execution Shockwave (30 stagger): primes weakened enemies for Chain Execute
 	# without auto-staggering full-health packs into an infinite invuln loop!
 	var third_chain: bool = chain_idx == 3 and player.has_run_action("act_chain_exec")
-	var wave_r: float = 280.0 if third_chain else 155.0
+	var wave_r: float = EXEC_CHAIN_SHOCKWAVE_RADIUS if third_chain else EXEC_SHOCKWAVE_RADIUS
 	if third_chain:
 		vfx.spawn_ring(target_pos, 14.0, wave_r, GameData.COLOR_GOLD, 0.4, 5.0)
 	for i in range(_enemies.size() - 1, -1, -1):
@@ -1670,7 +1677,14 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 		var d: float = other.pos2d.distance_to(target_pos)
 		if d <= wave_r + other.radius:
 			var push_d: Vector2 = (other.pos2d - target_pos).normalized() if d > 1.0 else slash_dir
-			_apply_damage_to_enemy(other, (48.0 if third_chain else 20.0) * player.get_effective_damage_mult(), push_d * 1.8, false, GameData.COLOR_GOLD if third_chain else exec_col, 48.0 if third_chain else 30.0)
+			_apply_damage_to_enemy(
+				other,
+				(EXEC_CHAIN_SHOCKWAVE_DAMAGE if third_chain else EXEC_SHOCKWAVE_DAMAGE) * player.get_effective_damage_mult(),
+				push_d * 1.8,
+				false,
+				GameData.COLOR_GOLD if third_chain else exec_col,
+				EXEC_CHAIN_SHOCKWAVE_STAGGER if third_chain else EXEC_SHOCKWAVE_STAGGER,
+			)
 
 
 func _launch_bomber_into_pack(bomber: EnemyActor, dir: Vector2) -> void:
