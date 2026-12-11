@@ -498,7 +498,7 @@ func _build_charge_orb() -> void:
 	add_child(_charge_orb)
 
 
-## HUD 屏幕空间预警环的投影高度：浮在敌人头顶，避免与高亮身体/红色底光糊在一起。
+## HUD 屏幕空间预警箭头的高度：浮在敌人头顶，避免与高亮身体/红色底光糊在一起。
 func get_telegraph_height() -> float:
 	return _sprite_base_y + 0.85
 
@@ -734,17 +734,12 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 			_sprite.rotation.z += delta * 18.0
 		return true
 
-	# Staggered stun state (wide open for [U] Execution!)
+	# 失衡窗口：只标记可斩杀，不再定身；敌人继续移动与出招。
 	if staggered_timer > 0.0:
 		staggered_timer -= delta
 		if staggered_timer <= 0.0:
 			stagger = 0.0
 			_refresh_bars()
-		if _knockback.length() > 1.0:
-			pos2d += _knockback * delta
-			_knockback = _knockback.lerp(Vector2.ZERO, minf(delta * 7.5, 1.0))
-		_clamp_and_sync_visuals(delta, (player_pos - pos2d).normalized(), arena)
-		return true
 	elif stagger > 0.0:
 		stagger = maxf(0.0, stagger - delta * (14.0 if is_boss else 5.5))
 		_refresh_bars()

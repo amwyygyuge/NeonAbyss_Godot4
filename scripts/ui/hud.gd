@@ -2058,11 +2058,12 @@ func update_telegraph_threats(threats: Array) -> void:
 
 
 class _TelegraphOverlay extends Control:
-	const MARKER_RADIUS: float = 18.0
-	const PROGRESS_SEGMENTS: int = 28
-	const INNER_DOT_RADIUS: float = 3.2
-	const EDGE_ARROW_SIZE: float = 7.0
-	const LOCK_RING_RATIO: float = 0.72
+	const CHEVRON_HALF_WIDTH: float = 11.0
+	const CHEVRON_RISE: float = 7.0
+	const CHEVRON_DROP: float = 10.0
+	const OFFSCREEN_ARROW_HALF: float = 9.0
+	const OFFSCREEN_ARROW_LENGTH: float = 13.0
+	const PULSE_HZ: float = 4.0
 
 	var _threats: Array = []
 
@@ -2071,25 +2072,25 @@ class _TelegraphOverlay extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
+		var now: float = float(Time.get_ticks_msec()) * 0.001
+		var pulse: float = 0.78 + 0.22 * sin(now * TAU * PULSE_HZ)
 		for threat in _threats:
 			var pos: Vector2 = threat.get("pos", Vector2.ZERO)
 			var kind: String = str(threat.get("kind", "parryable"))
 			var is_gold: bool = kind == "parryable" or kind == "boss_tentacle_sweep"
 			var col: Color = GameData.COLOR_GOLD if is_gold else GameData.COLOR_ABYSS_CRIMSON
-			var progress: float = clampf(float(threat.get("progress", 0.0)), 0.0, 1.0)
-			var pulse: float = 0.82 + 0.18 * sin(progress * TAU * 3.0)
-			draw_arc(pos, MARKER_RADIUS + 2.5, 0.0, TAU, PROGRESS_SEGMENTS, Color(0.0, 0.0, 0.0, 0.55), 5.0)
-			draw_arc(pos, MARKER_RADIUS, 0.0, TAU, PROGRESS_SEGMENTS, Color(1.0, 1.0, 1.0, 0.42), 1.5)
-			if progress > 0.0:
-				draw_arc(pos, MARKER_RADIUS, -PI * 0.5, -PI * 0.5 + TAU * progress, PROGRESS_SEGMENTS, Color(col.r, col.g, col.b, pulse), 3.4)
-			draw_circle(pos, INNER_DOT_RADIUS + 1.2, Color(1.0, 1.0, 1.0, 0.88))
-			draw_circle(pos, INNER_DOT_RADIUS, Color(col.r, col.g, col.b, 0.98))
-			if progress >= LOCK_RING_RATIO:
-				var inner: float = MARKER_RADIUS * (0.45 + 0.20 * sin(progress * TAU * 4.0))
-				draw_arc(pos, inner, 0.0, TAU, 18, Color(1.0, 1.0, 1.0, 0.75), 1.4)
+			var points: PackedVector2Array
 			if bool(threat.get("off_screen", false)):
 				var edge_dir: Vector2 = threat.get("edge_dir", Vector2.DOWN)
-				var base: Vector2 = pos + edge_dir * (MARKER_RADIUS + 1.0)
-				var tip: Vector2 = pos + edge_dir * (MARKER_RADIUS + EDGE_ARROW_SIZE)
-				var side: Vector2 = Vector2(-edge_dir.y, edge_dir.x) * (EDGE_ARROW_SIZE * 0.7)
-				draw_colored_polygon(PackedVector2Array([tip, base + side, base - side]), Color(col.r, col.g, col.b, 0.95))
+				var side: Vector2 = Vector2(-edge_dir.y, edge_dir.x) * OFFSCREEN_ARROW_HALF
+				var tip: Vector2 = pos + edge_dir * OFFSCREEN_ARROW_LENGTH
+				var base: Vector2 = pos - edge_dir * (OFFSCREEN_ARROW_LENGTH * 0.35)
+				points = PackedVector2Array([base + side, tip, base - side])
+			else:
+				points = PackedVector2Array([
+					pos + Vector2(-CHEVRON_HALF_WIDTH, -CHEVRON_RISE),
+					pos + Vector2(0.0, CHEVRON_DROP),
+					pos + Vector2(CHEVRON_HALF_WIDTH, -CHEVRON_RISE),
+				])
+			draw_polyline(points, Color(0.0, 0.0, 0.0, 0.65), 5.0)
+			draw_polyline(points, Color(col.r, col.g, col.b, pulse), 3.0)

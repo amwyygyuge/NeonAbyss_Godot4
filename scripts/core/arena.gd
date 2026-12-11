@@ -629,7 +629,7 @@ func _process(delta: float) -> void:
 			_enemies.erase(e)
 			e.queue_free()
 			continue
-		if not e.is_staggered() and not e.is_launched_bomb and e.pos2d.distance_to(p_pos) <= e.radius + player.radius:
+		if not e.is_launched_bomb and e.pos2d.distance_to(p_pos) <= e.radius + player.radius:
 			var push_d: Vector2 = (p_pos - e.pos2d).normalized()
 			player.take_damage(e.contact_damage, self, true, e, push_d)
 
@@ -793,7 +793,6 @@ func _build_telegraph_threats() -> Array:
 		threats.append({
 			"pos": clamped,
 			"kind": e.telegraph_kind,
-			"progress": 1.0 - clampf(e.telegraph_timer / maxf(e.telegraph_duration, 0.01), 0.0, 1.0),
 			"off_screen": is_off,
 			"edge_dir": (screen - clamped).normalized() if is_off else Vector2.ZERO,
 		})
@@ -1453,7 +1452,7 @@ func sweep_active_parry(p_pos: Vector2, aim_dir: Vector2, parry_radius: float) -
 	# 2. Only parry point-blank lunging strikes or charging bombers directly in front 145 deg shield arc!
 	# (Remote telegraphing enemies are NO LONGER vacuum-parried from 90px away!)
 	for e in _enemies:
-		if not is_instance_valid(e) or e.is_staggered() or e.is_launched_bomb:
+		if not is_instance_valid(e) or e.is_launched_bomb:
 			continue
 		var rel_e: Vector2 = e.pos2d - p_pos
 		var d: float = rel_e.length()
