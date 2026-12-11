@@ -30,6 +30,8 @@ enum SoftLockMode { NEAREST, FORWARD }
 const S: float = Arena3DStage.WORLD_SCALE
 ## 主角基础生命：低 SAN（狂化承伤 +20%）下也要留出容错，不再是 4~5 下被打死。
 const BASE_MAX_HP: float = 140.0
+## 起始副手弹药：压弹矩阵升级仍每次 +15，但基础池收窄以抬高打空压力。
+const BASE_MAX_SIDEARM_AMMO: float = 80.0
 ## 受击无敌帧：挨打后必须留出一步脱身窗口，否则同屏杂兵会把掉血变成无法打断的连拍。
 const HIT_INVULN: float = 0.60
 ## 举盾格挡只给短保护，避免格挡变成无限硬直。
@@ -54,8 +56,8 @@ var graze_radius: float = 40.0
 var god_mode: bool = false
 
 # Action Combat Resources & Dual-Route SAN Mechanics
-var max_sidearm_ammo: float = 100.0
-var sidearm_ammo: float = 100.0
+var max_sidearm_ammo: float = BASE_MAX_SIDEARM_AMMO
+var sidearm_ammo: float = BASE_MAX_SIDEARM_AMMO
 var max_guard_energy: float = 100.0
 var guard_energy: float = 100.0
 var overdrive_meter: float = 0.0
@@ -563,8 +565,8 @@ func reset_for_run() -> void:
 	xp_next = 75
 	level = 1
 
-	max_sidearm_ammo = 100.0
-	sidearm_ammo = 100.0
+	max_sidearm_ammo = BASE_MAX_SIDEARM_AMMO
+	sidearm_ammo = BASE_MAX_SIDEARM_AMMO
 	max_guard_energy = 100.0
 	guard_energy = 100.0
 	overdrive_meter = 0.0

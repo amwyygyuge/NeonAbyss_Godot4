@@ -256,7 +256,7 @@ func _run() -> void:
 	check(buy_specific("chassis", "max_guard", 40), "buy max_guard Lv1")
 	check(player.max_guard_energy == 115.0 and is_equal_approx(player.guard_chassis_regen, 1.08), "max_guard raises capacity and regen")
 	check(buy_specific("chassis", "max_ammo", 40), "buy max_ammo Lv1")
-	check(player.max_sidearm_ammo == 115.0 and player.melee_ammo_bonus == 0.5, "max_ammo raises capacity and melee recovery")
+	check(player.max_sidearm_ammo == 95.0 and player.melee_ammo_bonus == 0.5, "max_ammo raises capacity and melee recovery")
 	player.hp = 50.0
 	check(buy_specific("supply", "supply_medkit", 35) and is_equal_approx(player.hp, 85.0), "supply_medkit heals +35 HP")
 	check(buy_specific("supply", "supply_san_cyber", 30) and is_equal_approx(player.san, 82.0), "supply_san_cyber adds +22 SAN")
