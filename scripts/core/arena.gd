@@ -41,10 +41,12 @@ const TELEGRAPH_SCREEN_MARGIN: float = 46.0
 ## 斩杀冲击波只负责把周围敌人推进连锁处决线，伤害压到象征性。
 const EXEC_SHOCKWAVE_RADIUS: float = 155.0
 const EXEC_SHOCKWAVE_DAMAGE: float = 6.0
-const EXEC_SHOCKWAVE_STAGGER: float = 30.0
+const EXEC_SHOCKWAVE_STAGGER: float = 15.0
 const EXEC_CHAIN_SHOCKWAVE_RADIUS: float = 280.0
 const EXEC_CHAIN_SHOCKWAVE_DAMAGE: float = 12.0
-const EXEC_CHAIN_SHOCKWAVE_STAGGER: float = 48.0
+const EXEC_CHAIN_SHOCKWAVE_STAGGER: float = 24.0
+## Boss 斩杀不秒杀，只扣最大生命比例；随冲击波一起收一点。
+const EXEC_BOSS_DAMAGE_RATIO: float = 0.07
 
 var stage: Arena3DStage = null
 var _stage_preview_ready: bool = false
@@ -1659,13 +1661,13 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 		if e.is_boss:
 			e.stagger = 0.0
 			e.staggered_timer = 0.0
-			var boss_exec_dmg: float = e.max_hp * 0.08 * (1.0 + player.staggered_dmg_bonus)
+			var boss_exec_dmg: float = e.max_hp * EXEC_BOSS_DAMAGE_RATIO * (1.0 + player.staggered_dmg_bonus)
 			_apply_damage_to_enemy(e, boss_exec_dmg, slash_dir, true, GameData.COLOR_GOLD, 0.0)
 		else:
 			_on_enemy_killed(e, slash_dir, true)
 
-	# Balanced Execution Shockwave (30 stagger): primes weakened enemies for Chain Execute
-	# without auto-staggering full-health packs into an infinite invuln loop!
+	# Execution Shockwave: primes weakened enemies for Chain Execute without
+	# auto-staggering full-health packs into an infinite invuln loop!
 	var third_chain: bool = chain_idx == 3 and player.has_run_action("act_chain_exec")
 	var wave_r: float = EXEC_CHAIN_SHOCKWAVE_RADIUS if third_chain else EXEC_SHOCKWAVE_RADIUS
 	if third_chain:
