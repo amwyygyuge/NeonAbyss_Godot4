@@ -6,7 +6,7 @@ extends RefCounted
 ## - 对比度冲击与漫画冲击帧按渲染帧保持后硬切（2~3 帧的“帧感”，不是渐隐光）
 ## 冲击帧带命中点 UV 与通道色，供全屏后处理从真实命中位置发散。
 
-const HIT_FLASH_DECAY: float = 2.6
+const HIT_FLASH_DECAY: float = 1.8
 const IMPACT_FLASH_FRAMES: int = 2
 const IMPACT_FRAME_FRAMES: int = 3
 const IMPACT_FRAME_COOLDOWN: float = 0.10
@@ -14,6 +14,7 @@ const DEFAULT_IMPACT_UV: Vector2 = Vector2(0.5, 0.5)
 const DEFAULT_IMPACT_COLOR: Color = Color(1.0, 0.95, 0.84)
 
 var hit_flash: float = 0.0
+var hit_dir: Vector2 = Vector2.ZERO
 ## 光敏/无障碍降级：关闭 3 帧强冲击帧，仅保留轻微的对比度冲击。
 var strong_frames_enabled: bool = true
 var impact_uv: Vector2 = DEFAULT_IMPACT_UV
@@ -36,6 +37,10 @@ func request_hit_flash(intensity: float) -> void:
 	hit_flash = maxf(hit_flash, intensity)
 
 
+func set_hit_dir(dir: Vector2) -> void:
+	hit_dir = dir.normalized() if dir.length_squared() > 0.001 else Vector2.ZERO
+
+
 func request_impact_flash(intensity: float) -> void:
 	if intensity <= 0.0:
 		return
@@ -56,6 +61,8 @@ func request_impact_frame(request: ImpactFrameRequest, screen_uv: Vector2) -> vo
 
 func step(delta: float) -> void:
 	hit_flash = maxf(0.0, hit_flash - delta * HIT_FLASH_DECAY)
+	if hit_flash <= 0.001:
+		hit_dir = Vector2.ZERO
 	_frame_cooldown = maxf(0.0, _frame_cooldown - delta)
 	_flash.step()
 	_frame.step()
@@ -63,6 +70,7 @@ func step(delta: float) -> void:
 
 func reset() -> void:
 	hit_flash = 0.0
+	hit_dir = Vector2.ZERO
 	_frame_cooldown = 0.0
 	impact_uv = DEFAULT_IMPACT_UV
 	impact_color = DEFAULT_IMPACT_COLOR

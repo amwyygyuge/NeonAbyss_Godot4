@@ -182,7 +182,12 @@ var _is_guarding: bool = false
 var _guard_break_timer: float = 0.0
 
 # Flash Execution & Chain Execution
+const EXEC_RANGE_BASE: float = 250.0
+const EXEC_RANGE_CHAIN: float = 540.0
+const EXEC_BASE_COOLDOWN: float = 0.85
+const PARRY_WHIFF_STUN_DUR: float = 0.12
 var _exec_anim_timer: float = 0.0
+var _exec_cd_timer: float = 0.0
 var _chain_exec_timer: float = 0.0
 var _exec_chain_count: int = 0
 var _exec_available_now: bool = false
@@ -627,6 +632,7 @@ func reset_for_run() -> void:
 	_is_guarding = false
 	_guard_break_timer = 0.0
 	_exec_anim_timer = 0.0
+	_exec_cd_timer = 0.0
 	_chain_exec_timer = 0.0
 	_exec_chain_count = 0
 	_exec_available_now = false
@@ -1164,10 +1170,13 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 	_is_guarding = false
 	if weapon_mount != null:
 		weapon_mount.cancel_charge()
+	var knock_dir: Vector2 = -threat_dir.normalized() if threat_dir.length_squared() > 0.001 else (hit_dir.normalized() if hit_dir.length_squared() > 0.001 else -aim_dir.normalized())
+	_slash_lunge_vel = knock_dir * 340.0
+	_recoil_offset = (_recoil_offset + knock_dir * 16.0).limit_length(22.0)
 	modify_san(-12.0 if was_cyber_sync else -4.0)
 	hp_changed.emit(hp, max_hp)
 	if arena.has_method("on_player_damaged"):
-		arena.call("on_player_damaged", dmg_taken)
+		arena.call("on_player_damaged", dmg_taken, threat_dir)
 	if hp <= 0.0 and revive_available and not revive_used:
 		revive_used = true
 		hp = max_hp * 0.4
@@ -1188,7 +1197,7 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 		AudioSfx.play("player_death", 0.03, 0.5)
 		_apply_anim_state(AnimState.DEATH, true)
 	else:
-		AudioSfx.play("hurt", 0.08, 1.5)
+		AudioSfx.play("hurt", 0.06, 4.5)
 		_apply_anim_state(AnimState.HIT, true)
 	return true
 
@@ -1413,13 +1422,14 @@ func step_player(delta: float, arena: Node) -> void:
 		if _parry_window_timer <= 0.0:
 			_parry_window_timer = 0.0
 			if not _parry_succeeded_this_window:
-				# Whiffed Parry Punishment: full 0.95s cooldown + 0.22s recovery stun + Sekiro anti-spam window decay!
+				# Whiffed Parry Punishment: 0.95s parry CD + 0.12s brief recovery (dash-cancellable!) + anti-spam decay
 				_parry_cooldown_timer = 0.95
-				_parry_whiff_stun_timer = 0.22
+				_parry_whiff_stun_timer = PARRY_WHIFF_STUN_DUR
 				_parry_spam_count = mini(2, _parry_spam_count + 1)
 				_parry_spam_decay_timer = 1.40
 	if _guard_break_timer > 0.0: _guard_break_timer -= delta
 	if _exec_anim_timer > 0.0: _exec_anim_timer -= delta
+	if _exec_cd_timer > 0.0: _exec_cd_timer -= delta
 	if _quickdraw_timer > 0.0: _quickdraw_timer -= delta
 	if _exec_heal_cd_timer > 0.0: _exec_heal_cd_timer -= delta
 	if _frenzy_lifesteal_cd > 0.0: _frenzy_lifesteal_cd -= delta
@@ -1490,12 +1500,14 @@ func step_player(delta: float, arena: Node) -> void:
 				arena.call("on_player_overdrive_start", pos2d, false)
 		san_changed.emit(san, max_san, get_san_state_label())
 
-	# 4. [U] FLASH EXECUTION (Instant blink-kill on Staggered / Low-HP targets!)
+	# 4. [U] FLASH EXECUTION (Route 1: focused single execute by default; act_chain_exec unlocks 3-chain!)
+	var has_chain_mod: bool = has_run_action("act_chain_exec")
+	var in_chain_window: bool = has_chain_mod and _chain_exec_timer > 0.0 and _exec_chain_count < 3
+	var exec_blocked: bool = (has_chain_mod and _chain_exec_timer > 0.0 and _exec_chain_count >= 3) or (not in_chain_window and _exec_cd_timer > 0.0)
+	var exec_range: float = EXEC_RANGE_CHAIN if in_chain_window else EXEC_RANGE_BASE
 	var exec_target: Node3D = null
-	if arena.has_method("find_executable_target"):
-		exec_target = arena.call("find_executable_target", pos2d, _move_facing, 540.0 if has_run_action("act_chain_exec") and _chain_exec_timer > 0.0 and _exec_chain_count < 3 else 420.0)
-	if has_run_action("act_chain_exec") and _exec_chain_count >= 3 and _chain_exec_timer > 0.0:
-		exec_target = null
+	if not exec_blocked and arena.has_method("find_executable_target"):
+		exec_target = arena.call("find_executable_target", pos2d, _move_facing, exec_range)
 	_exec_available_now = (exec_target != null and is_instance_valid(exec_target))
 	if (Input.is_action_just_pressed("execute") or _consume_action_press(PRESS_EXECUTE)) and _exec_available_now and _exec_anim_timer <= 0.0:
 		_perform_flash_execute(exec_target, arena)
@@ -1729,7 +1741,11 @@ func _update_riposte_visuals(delta: float, arena: Node) -> void:
 
 
 func _perform_flash_execute(target: Node3D, arena: Node) -> void:
-	if has_run_action("act_chain_exec") and _exec_chain_count >= 3 and _chain_exec_timer > 0.0:
+	var has_chain_mod: bool = has_run_action("act_chain_exec")
+	var in_chain_window: bool = has_chain_mod and _chain_exec_timer > 0.0 and _exec_chain_count < 3
+	if has_chain_mod and _exec_chain_count >= 3 and _chain_exec_timer > 0.0:
+		return
+	if not in_chain_window and _exec_cd_timer > 0.0:
 		return
 	_attack_buffer_timer = 0.0
 	weapon_mount.cancel_pending_melee()
@@ -1766,12 +1782,17 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 
 	invuln_timer = maxf(invuln_timer, 0.34)
 	_exec_anim_timer = 0.14
+	_exec_cd_timer = EXEC_BASE_COOLDOWN
 	_slash_anim_timer = 0.24
 	_iai_charging = false
 	_j_hold_time = 0.0
 	_is_guarding = false
-	_exec_chain_count += 1
-	_chain_exec_timer = 1.1 if has_run_action("act_chain_exec") else 0.90
+	if has_chain_mod:
+		_exec_chain_count += 1
+		_chain_exec_timer = 1.1
+	else:
+		_exec_chain_count = 1
+		_chain_exec_timer = 0.0
 	_apply_anim_state(AnimState.SLASH, true)
 
 	# Balanced Resource Fountain: HP heal obeys 6.5s cooldown!
@@ -1988,12 +2009,13 @@ func on_melee_hit(arena: Node) -> void:
 
 func try_phase_dash(direction: Vector2, arena: Node) -> bool:
 	var second_dash: bool = has_run_action("act_double_dash") and _second_dash_available and _second_dash_window > 0.0
-	if _is_dead or _dash_timer > 0.0 or _exec_anim_timer > 0.0 or _parry_whiff_stun_timer > 0.0:
+	if _is_dead or _dash_timer > 0.0 or _exec_anim_timer > 0.0:
 		return false
 	if second_dash and guard_energy < 14.0:
 		return false
 	if not second_dash and _dash_cd_timer > 0.0:
 		return false
+	_parry_whiff_stun_timer = 0.0
 	_dash_dir = direction.normalized()
 	if _dash_dir.length() < 0.1:
 		_dash_dir = Vector2.RIGHT

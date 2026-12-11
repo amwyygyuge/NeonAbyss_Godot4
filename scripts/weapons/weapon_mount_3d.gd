@@ -342,30 +342,30 @@ func trigger_katana_combo(
 		dmg_mult_step = 2.15
 		stagger_mult = 2.65
 		radius_mult = 1.28
-		arc_bonus = 28.0
+		arc_bonus = 40.0
 		launches_bomber = true
 		can_cut_bullets = true
 	elif is_finisher:
 		dmg_mult_step = 1.70
-		stagger_mult = 1.95
-		radius_mult = 1.16
-		arc_bonus = 34.0
+		stagger_mult = 2.75
+		radius_mult = 1.17
+		arc_bonus = 48.0
 		launches_bomber = true
 		can_cut_bullets = true
 	elif combo_step >= 2:
 		dmg_mult_step = 1.20
-		stagger_mult = 1.15
+		stagger_mult = 1.20
 		radius_mult = 1.04
-		arc_bonus = 10.0
+		arc_bonus = 6.0
 
 	if is_overdrive:
 		radius_mult *= 1.16
 		dmg_mult_step *= 1.18
 
 	var parry_riposte: bool = player.consume_parry_counter()
-	var slash_r: float = (96.0 + float(player.pulse_extra_proj) * 8.0) * radius_mult * (1.16 if parry_riposte else 1.0)
-	var min_arc: float = 96.0
-	var arc_rad: float = deg_to_rad(clampf(116.0 + arc_bonus + float(player.pulse_pierce) * 6.0, min_arc, 220.0))
+	var slash_r: float = (92.0 + float(player.pulse_extra_proj) * 8.0) * radius_mult * (1.16 if parry_riposte else 1.0)
+	var min_arc: float = 72.0
+	var arc_rad: float = deg_to_rad(clampf(78.0 + arc_bonus + float(player.pulse_pierce) * 6.0, min_arc, 200.0))
 	var base_dmg: float = 22.0 * dmg_mult_step * (player.get_riposte_damage_mult() if parry_riposte else 1.0) * (1.0 + float(player.pulse_extra_proj) * 0.08) * player.get_effective_damage_mult()
 	var katana_stagger: float = float(GameData.PRIMARY_WEAPONS["cyber_katana"].get("stagger_damage", 8.0))
 	var stagger_val: float = (katana_stagger * stagger_mult + (35.0 if parry_riposte else 0.0)) * player.get_effective_stagger_mult()

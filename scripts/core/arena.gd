@@ -12,6 +12,7 @@ signal boss_hp_updated(hp: float, max_hp: float, phase: int)
 signal boss_defeated()
 signal banner_requested(text: String, color: Color)
 signal hit_flash_requested(intensity: float)
+signal hit_dir_requested(dir_screen: Vector2)
 signal impact_flash_requested(intensity: float)
 signal impact_frame_requested(request: ImpactFrameRequest)
 signal chain_updated(chain_count: int, chain_ratio: float)
@@ -31,16 +32,18 @@ const MELEE_IMPACT_FRAME_STRENGTH: Dictionary = {
 	"iai": 0.80,
 	"riposte": 0.78,
 }
-## 敌人身体分离：追击速度最高 250 px/s，推离必须能在这股速度下把重叠真正推开。
-const ENEMY_SEPARATION_PUSH: float = 8.0
-const ENEMY_SEPARATION_GAP: float = 10.0
-## 斩杀冲击波只负责把周围敌人推进连锁处决线，伤害压到象征性。
+## 敌人身体分离：拉大间距防止群怪叠成肉球互相遮挡前摇。
+const ENEMY_SEPARATION_PUSH: float = 9.0
+const ENEMY_SEPARATION_GAP: float = 26.0
+## AI 攻击令牌池：同时最多放行有限数量的近战/远程出手，错峰间隔防止同帧齐发。
+const ATTACK_TOKEN_STAGGER_SEC: float = 0.35
+## 斩杀冲击波只负责推开周围杂兵制造呼吸感，不再顺手把全屏推进连环破防。
 const EXEC_SHOCKWAVE_RADIUS: float = 155.0
 const EXEC_SHOCKWAVE_DAMAGE: float = 6.0
-const EXEC_SHOCKWAVE_STAGGER: float = 15.0
+const EXEC_SHOCKWAVE_STAGGER: float = 8.0
 const EXEC_CHAIN_SHOCKWAVE_RADIUS: float = 280.0
 const EXEC_CHAIN_SHOCKWAVE_DAMAGE: float = 12.0
-const EXEC_CHAIN_SHOCKWAVE_STAGGER: float = 24.0
+const EXEC_CHAIN_SHOCKWAVE_STAGGER: float = 18.0
 ## Boss 斩杀不秒杀，只扣最大生命比例；随冲击波一起收一点。
 const EXEC_BOSS_DAMAGE_RATIO: float = 0.05
 
@@ -108,6 +111,10 @@ var _style_decay_delay: float = 0.0
 var _last_style_action: String = ""
 var _current_style_id: String = "D"
 var _phantom_spawn_timer: float = 6.5
+# AI 攻击令牌池：限制同时进入前摇/攻击的近战与远程敌人数量并错峰发放
+var _melee_attack_tokens: Dictionary = {}
+var _ranged_attack_tokens: Dictionary = {}
+var _last_attack_grant_time: float = -10.0
 
 
 func _ready() -> void:
@@ -450,6 +457,9 @@ func _clear_entities() -> void:
 		if is_instance_valid(h):
 			h.queue_free()
 	_hazards.clear()
+	_melee_attack_tokens.clear()
+	_ranged_attack_tokens.clear()
+	_last_attack_grant_time = -10.0
 	_clear_interactables()
 
 
@@ -634,12 +644,26 @@ func _process(delta: float) -> void:
 			continue
 		var alive: bool = e.step_enemy(world_dt, p_pos, madness, self)
 		if not alive:
+			release_attack_token(e)
 			_enemies.erase(e)
 			e.queue_free()
 			continue
-		if not e.is_launched_bomb and e.pos2d.distance_to(p_pos) <= e.radius + player.radius:
-			var push_d: Vector2 = (p_pos - e.pos2d).normalized()
-			player.take_damage(e.contact_damage, self, true, e, push_d)
+		# 取消普通敌人移动时的无前摇贴脸蹭血：改为物理推挤分离，所有掉血必须来自带前摇的招式或弹幕。
+		if not e.is_launched_bomb:
+			var sep_vec: Vector2 = p_pos - e.pos2d
+			var min_contact_d: float = e.radius + player.radius
+			var sep_d: float = sep_vec.length()
+			if sep_d < min_contact_d:
+				var push_n: Vector2 = (sep_vec / sep_d) if sep_d > 0.01 else Vector2.RIGHT
+				var overlap: float = min_contact_d - sep_d
+				if e.is_boss:
+					player.pos2d = stage.resolve_obstacle_push(player.pos2d + push_n * overlap, player.radius)
+				else:
+					e.pos2d = stage.resolve_obstacle_push(e.pos2d - push_n * (overlap * 0.65), e.radius)
+					player.pos2d = stage.resolve_obstacle_push(player.pos2d + push_n * (overlap * 0.35), player.radius)
+				p_pos = player.pos2d
+				player.position = Arena3DStage.to_world(player.pos2d, 0.0)
+				e.position = Arena3DStage.to_world(e.pos2d, 0.0)
 
 	_separate_enemies(world_dt)
 
@@ -925,12 +949,80 @@ func _spawn_scripted_batch(st: RoomData, batch_cfg: Dictionary) -> void:
 		var anchor: Vector2 = _pick_spawn_position()
 		if not st.spawn_points.is_empty():
 			anchor = st.spawn_points[posmod(sp_idx, st.spawn_points.size())]
+		var base_ang: float = randf() * TAU
 		for k in range(cnt):
-			var jitter: Vector2 = Vector2.from_angle(randf() * TAU) * randf_range(18.0, 76.0) if cnt > 1 else Vector2.ZERO
-			var sp_pos: Vector2 = stage.resolve_obstacle_push(anchor + jitter, 28.0)
-			if sp_pos.distance_to(player.pos2d) < 170.0:
+			# 弧形分散进场（115~175px），避免同批 3~5 只怪挤成一个点重叠刷出
+			var jitter: Vector2 = Vector2.ZERO
+			if cnt > 1:
+				var ang: float = base_ang + (TAU * float(k) / float(cnt)) + randf_range(-0.22, 0.22)
+				jitter = Vector2.from_angle(ang) * randf_range(115.0, 175.0)
+			var sp_pos: Vector2 = stage.resolve_obstacle_push(anchor + jitter, 30.0)
+			if sp_pos.distance_to(player.pos2d) < 185.0:
 				sp_pos = _pick_spawn_position()
 			_spawn_enemy(eid, sp_pos, diff_scale)
+
+
+## AI 攻击令牌池：同屏限制近战/远程同时前摇数量，且相邻起手强制错峰 0.35s。
+func _prune_attack_tokens(pool: Dictionary) -> int:
+	var total_cost: int = 0
+	for eid in pool.keys():
+		var inst := instance_from_id(int(eid))
+		if inst == null or not is_instance_valid(inst) or not (inst in _enemies):
+			pool.erase(eid)
+			continue
+		var enemy := inst as EnemyActor
+		if enemy.telegraph_timer <= 0.0 and enemy.lunge_timer <= 0.0 and enemy._melee_cd > 0.25 and enemy._shoot_timer > 0.25:
+			enemy._has_attack_token = false
+			pool.erase(eid)
+			continue
+		total_cost += int(pool[eid])
+	return total_cost
+
+
+func has_attack_slot_available(e: EnemyActor, is_ranged: bool) -> bool:
+	if e == null or not is_instance_valid(e):
+		return false
+	var pool: Dictionary = _ranged_attack_tokens if is_ranged else _melee_attack_tokens
+	var iid: int = e.get_instance_id()
+	if pool.has(iid):
+		return true
+	var used: int = _prune_attack_tokens(pool)
+	var cap: int = 2 if is_ranged else (3 if director.wave_number >= 5 else 2)
+	var cost: int = 2 if (not is_ranged and e.ai_type == "elite_reaper") else 1
+	return used + cost <= cap or (used == 0 and cost > cap)
+
+
+func try_acquire_attack_token(e: EnemyActor, is_ranged: bool) -> bool:
+	if e == null or not is_instance_valid(e):
+		return false
+	if e.is_boss or e.is_phantom:
+		return true
+	var pool: Dictionary = _ranged_attack_tokens if is_ranged else _melee_attack_tokens
+	var iid: int = e.get_instance_id()
+	if pool.has(iid):
+		e._has_attack_token = true
+		return true
+	var used: int = _prune_attack_tokens(pool)
+	if _fx_clock - _last_attack_grant_time < ATTACK_TOKEN_STAGGER_SEC and used > 0:
+		return false
+	var cap: int = 2 if is_ranged else (3 if director.wave_number >= 5 else 2)
+	var cost: int = 2 if (not is_ranged and e.ai_type == "elite_reaper") else 1
+	if used + cost > cap and not (used == 0 and cost > cap):
+		return false
+	pool[iid] = cost
+	e._has_attack_token = true
+	_last_attack_grant_time = _fx_clock
+	return true
+
+
+func release_attack_token(e: EnemyActor) -> void:
+	if e == null:
+		return
+	var iid: int = e.get_instance_id()
+	_melee_attack_tokens.erase(iid)
+	_ranged_attack_tokens.erase(iid)
+	if is_instance_valid(e):
+		e._has_attack_token = false
 
 
 func _on_wave_cleared() -> void:
@@ -1379,25 +1471,27 @@ func sweep_active_parry(p_pos: Vector2, aim_dir: Vector2, parry_radius: float) -
 	if parried_total > 0:
 		return parried_total
 
-	# 2. Only parry point-blank lunging strikes or charging bombers directly in front 145 deg shield arc!
-	# (Remote telegraphing enemies are NO LONGER vacuum-parried from 90px away!)
+	# 2. Parry lunging strikes, charging bombers, OR melee gold telegraphs inside the 0.14s parry flash beat!
 	for e in _enemies:
 		if not is_instance_valid(e) or e.is_launched_bomb:
 			continue
 		var rel_e: Vector2 = e.pos2d - p_pos
 		var d: float = rel_e.length()
-		if d <= 42.0 + e.radius and player.is_in_front_guard_arc(rel_e):
-			if e.ai_type == "bomber":
-				var launch_d: Vector2 = rel_e.normalized() if d > 2.0 else aim_dir
-				_launch_bomber_into_pack(e, launch_d)
-				parries += 1
-				shop_mgr.add_credits(4)
-				parried_total += 1
-				break
-			elif e.lunge_timer > 0.0 and e.lunge_parryable:
-				on_player_parry_melee(p_pos, e, rel_e.normalized())
-				parried_total += 1
-				break
+		if not player.is_in_front_guard_arc(rel_e):
+			continue
+		var in_close_parry: bool = d <= 46.0 + e.radius
+		var in_flash_beat: bool = (not e.telegraph_ranged) and e.telegraph_timer > 0.0 and e.telegraph_timer <= EnemyActor.PARRY_FLASH_LEAD and (e.telegraph_kind == "parryable" or e.telegraph_kind == "boss_tentacle_sweep") and d <= 105.0 + e.radius
+		if in_close_parry and e.ai_type == "bomber":
+			var launch_d: Vector2 = rel_e.normalized() if d > 2.0 else aim_dir
+			_launch_bomber_into_pack(e, launch_d)
+			parries += 1
+			shop_mgr.add_credits(4)
+			parried_total += 1
+			break
+		elif (in_close_parry and e.lunge_timer > 0.0 and e.lunge_parryable) or in_flash_beat:
+			on_player_parry_melee(p_pos, e, rel_e.normalized())
+			parried_total += 1
+			break
 
 	return parried_total
 
@@ -1511,6 +1605,7 @@ func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> 
 			var was_staggered: bool = e.is_staggered()
 			var stag_hit: float = 135.0 if e.is_boss else (e.max_stagger * 0.55 if e.ai_type == "elite_reaper" else e.max_stagger * 1.05)
 			e.on_player_parried()
+			release_attack_token(e)
 			e.lunge_timer = 0.0
 			e.telegraph_timer = 0.0
 			e.take_damage(0.0, push_dir, 320.0, stag_hit, 0.72, true)
@@ -1700,10 +1795,12 @@ func _apply_damage_to_enemy(
 	vfx.spawn_glow(e.pos2d, GameData.COLOR_GOLD if is_crit else hit_color, 76.0 if is_crit else 48.0, 0.14, 0.68 if is_crit else 0.38)
 
 	if not died_now and e.last_hit_interrupted:
+		release_attack_token(e)
 		vfx.spawn_text(e.pos2d + Vector2(0, -44), "打断！", GameData.COLOR_CYBER_CYAN, true)
 		vfx.spawn_ring(e.pos2d, 8.0, e.radius * 2.4, GameData.COLOR_CYBER_CYAN, 0.20, 3.0)
 
 	if not died_now and not was_staggered and e.is_staggered():
+		release_attack_token(e)
 		AudioSfx.play("stagger_break", 0.06, 0.0)
 		vfx.spawn_ring(e.pos2d, 8.0, e.radius * 3.0, GameData.COLOR_GOLD, 0.28, 4.0)
 		vfx.spawn_text(e.pos2d + Vector2(0, -34), "失衡！[U]斩杀", GameData.COLOR_GOLD, true)
@@ -1734,6 +1831,7 @@ func _apply_damage_to_enemy(
 func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_executed: bool = false) -> void:
 	if not is_instance_valid(e) or e not in _enemies:
 		return
+	release_attack_token(e)
 	var pos: Vector2 = e.pos2d
 	mechanics.on_enemy_killed(e, self)
 	if e.is_phantom:
@@ -1778,18 +1876,21 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 			request_impact_frame(ImpactFrameRequest.new(0.55, pos, e.accent_color))
 			AudioSfx.play("heavy_kill" if was_elite else "explosion", 0.08, 1.2)
 	else:
-		vfx.spawn_decal(pos, e.body_color, 26.0)
-		vfx.spawn_debris(pos, e.body_color, 4, 0.95)
-		vfx.spawn_directional_sparks(pos, kill_dir, e.accent_color, 10, 0.9, 160.0, 440.0)
-		vfx.spawn_glitch_cubes(pos, e.accent_color, 6)
-		vfx.spawn_ring(pos, 6.0, e.radius * 3.0, e.accent_color, 0.26, 3.5)
-		vfx.spawn_glow(pos, e.body_color.lerp(Color(1.0, 0.55, 0.18), 0.45), 90.0, 0.28, 0.85)
-		add_shake_dir(4.8, kill_dir)
-		add_cam_kick(kill_dir * 6.0)
-		add_zoom_punch(0.015)
+		# 杂兵击杀终结演出：明显区别于普通受击（大爆散 + 碎块 + 星爆 + 高辨识击杀环 + 42ms 独立顿帧 + 击飞解体）
+		vfx.spawn_decal(pos, e.body_color, 30.0)
+		vfx.spawn_burst(pos, e.accent_color, 12, 130.0, 340.0, 4.4)
+		vfx.spawn_debris(pos, e.body_color, 6, 1.20)
+		vfx.spawn_directional_sparks(pos, kill_dir, e.accent_color, 14, 0.85, 200.0, 500.0)
+		vfx.spawn_glitch_cubes(pos, e.accent_color, 8)
+		vfx.spawn_impact_star(pos, e.accent_color.lerp(Color.WHITE, 0.45), 1.30, 0.09)
+		vfx.spawn_ring(pos, 8.0, e.radius * 3.8, e.accent_color, 0.28, 4.0)
+		vfx.spawn_glow(pos, e.body_color.lerp(Color(1.0, 0.65, 0.24), 0.50), 108.0, 0.30, 0.92)
+		add_shake_dir(6.2, kill_dir)
+		add_cam_kick(kill_dir * 7.5)
+		add_zoom_punch(0.022)
 		trigger_hitstop("kill")
-		request_impact_frame(ImpactFrameRequest.new(0.30, pos, e.accent_color))
-		AudioSfx.play("kill", 0.10, -1.0)
+		request_impact_frame(ImpactFrameRequest.new(0.42, pos, e.accent_color))
+		AudioSfx.play("kill", 0.08, 1.5)
 
 	if player.lifesteal_chance > 0.0 and randf() < player.lifesteal_chance:
 		player.heal(3.0)
@@ -1806,7 +1907,7 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 	if idx >= 0:
 		_enemies.remove_at(idx)
 	if e.has_method("spawn_death_dissolve"):
-		e.spawn_death_dissolve(_entity_root)
+		e.spawn_death_dissolve(_entity_root, kill_dir)
 	e.queue_free()
 
 	if was_boss:
@@ -1892,19 +1993,24 @@ func on_player_dash_start(pos: Vector2, dir: Vector2) -> void:
 	add_zoom_punch(0.02)
 
 
-func on_player_damaged(amount: float) -> void:
+func on_player_damaged(amount: float, threat_dir: Vector2 = Vector2.ZERO) -> void:
 	# Taking a direct hit drops Style Rank!
 	_style_pts = maxf(0.0, _style_pts - 42.0)
 	_emit_style_rank()
-	add_shake(14.0)
-	add_zoom_punch(0.045)
+	if threat_dir.length_squared() > 0.001:
+		add_shake_dir(15.0, -threat_dir.normalized())
+		hit_dir_requested.emit(threat_dir.normalized())
+	else:
+		add_shake(15.0)
+		hit_dir_requested.emit(Vector2.ZERO)
+	add_zoom_punch(0.048)
 	trigger_hitstop("player_hurt")
 	hit_flash_requested.emit(1.0)
 	vfx.spawn_burst(player.pos2d, GameData.COLOR_ABYSS_CRIMSON, 22, 110.0, 340.0, 5.0)
-	vfx.spawn_ring(player.pos2d, 10.0, 88.0, GameData.COLOR_ABYSS_CRIMSON, 0.30, 4.5)
+	vfx.spawn_ring(player.pos2d, 10.0, 96.0, GameData.COLOR_ABYSS_CRIMSON, 0.32, 4.8)
 	vfx.spawn_glitch_cubes(player.pos2d, GameData.COLOR_CYBER_MAGENTA, 10)
-	vfx.spawn_glow(player.pos2d, GameData.COLOR_ABYSS_CRIMSON, 130.0, 0.30, 0.95)
-	vfx.spawn_text(player.pos2d, "-" + str(int(round(amount))), GameData.COLOR_ABYSS_CRIMSON, true)
+	vfx.spawn_glow(player.pos2d, GameData.COLOR_ABYSS_CRIMSON, 136.0, 0.32, 0.95)
+	vfx.spawn_text(player.pos2d + Vector2(0, -18), "-" + str(int(round(amount))), GameData.COLOR_ABYSS_CRIMSON, true)
 
 
 func on_player_weapon_switched(pos: Vector2, weapon_name: String, col: Color) -> void:
@@ -1935,14 +2041,15 @@ func perform_melee_slash(
 	var norm_dir: Vector2 = dir.normalized()
 	var base_ang: float = norm_dir.angle()
 	var half_arc: float = arc_rad * 0.5
-	vfx.spawn_slash_arc(from_pos, base_ang, slash_radius, arc_rad, swing_sign, col, accent, 0.24)
+	var is_heavy_slash: bool = slash_kind in ["heavy", "iai", "riposte"]
+	vfx.spawn_slash_arc(from_pos, base_ang, slash_radius, arc_rad, swing_sign, col, accent, 0.24 if is_heavy_slash else 0.18)
 	if slash_kind == "riposte":
 		vfx.spawn_slash_arc(from_pos, base_ang, slash_radius * 0.90, arc_rad, swing_sign, Color(1.0, 0.96, 0.72), GameData.COLOR_GOLD, 0.18)
-	vfx.spawn_directional_sparks(from_pos + norm_dir * (slash_radius * 0.55), norm_dir, col, 14, half_arc, 180.0, 480.0)
-	add_shake(0.6) # Empty swings stay light; impact feedback belongs to confirmed hits.
-	add_cam_kick(norm_dir * 1.0)
+	# 1~2 段平 A 降噪：精简空挥火花，避免刀光盖住敌人金/红前摇
+	vfx.spawn_directional_sparks(from_pos + norm_dir * (slash_radius * 0.55), norm_dir, col, 12 if is_heavy_slash else 6, half_arc, 160.0, 440.0 if is_heavy_slash else 320.0)
+	add_shake(0.5 if is_heavy_slash else 0.25) # Empty swings stay light; impact feedback belongs to confirmed hits.
+	add_cam_kick(norm_dir * (1.0 if is_heavy_slash else 0.5))
 
-	var is_heavy_slash: bool = slash_kind in ["heavy", "iai", "riposte"]
 	var melee_kb: float = 540.0 if slash_kind in ["iai", "riposte"] else (445.0 if slash_kind == "heavy" else 265.0)
 	var melee_hitstun: float = 0.36 if slash_kind in ["iai", "riposte"] else (0.28 if slash_kind == "heavy" else 0.17)
 
@@ -1958,7 +2065,8 @@ func perform_melee_slash(
 		if dist > slash_radius + e.radius:
 			continue
 		var ang_diff: float = absf(wrapf(rel.angle() - base_ang, -PI, PI))
-		if ang_diff <= half_arc + 0.22 or dist <= e.radius + 32.0:
+		# 收紧扇形额外容差（±6°），与收窄后的刀光严格对齐
+		if ang_diff <= half_arc + 0.10 or dist <= e.radius + 22.0:
 			strike_targets.append({"enemy": e, "dist": dist})
 	# 由近到远排序：最近的目标满额，其后按 CLEAVE 表衰减，堆叠不再等于多份满额伤害。
 	strike_targets.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dist"]) < float(b["dist"]))
@@ -1975,13 +2083,19 @@ func perform_melee_slash(
 		hits_count += 1
 		var hit_dir: Vector2 = rel.normalized() if dist > 1.0 else norm_dir
 		var e_col: Color = e.body_color
-		# Crisp katana flesh/cyber-armor impact package right on the struck enemy!
-		vfx.spawn_cross_cut(e_pos, base_ang + 0.65 * swing_sign, col, 150.0 if (is_crit or is_heavy_slash) else 108.0, 0.16)
-		vfx.spawn_impact_star(e_pos, col, 1.30 if (is_crit or is_heavy_slash) else 0.94, 0.08)
-		vfx.spawn_vertical_ring(e_pos, hit_dir, 8.0, 54.0 if is_heavy_slash else 38.0, col, 0.18)
-		vfx.spawn_directional_sparks(e_pos, hit_dir, e_col.lerp(GameData.COLOR_ABYSS_CRIMSON, 0.45), 14 if is_heavy_slash else 8, 0.65, 190.0, 460.0 if is_heavy_slash else 320.0)
-		vfx.spawn_debris(e_pos, e_col, 2 if is_heavy_slash else 1, 0.58)
-		vfx.spawn_decal(e_pos + hit_dir * 12.0, e_col, 17.0 if is_heavy_slash else 11.5)
+		# 分层命中特效：重斩/暴击给足十字斩与碎块，普通 1~2 段轻斩干净利落不糊屏
+		if is_heavy_slash or is_crit:
+			vfx.spawn_cross_cut(e_pos, base_ang + 0.65 * swing_sign, col, 148.0, 0.16)
+			vfx.spawn_impact_star(e_pos, col, 1.28, 0.08)
+			vfx.spawn_vertical_ring(e_pos, hit_dir, 8.0, 52.0, col, 0.18)
+			vfx.spawn_directional_sparks(e_pos, hit_dir, e_col.lerp(GameData.COLOR_ABYSS_CRIMSON, 0.45), 12, 0.65, 190.0, 440.0)
+			vfx.spawn_debris(e_pos, e_col, 2, 0.58)
+			vfx.spawn_decal(e_pos + hit_dir * 12.0, e_col, 16.0)
+		else:
+			vfx.spawn_impact_star(e_pos, col, 0.72, 0.06)
+			vfx.spawn_vertical_ring(e_pos, hit_dir, 6.0, 28.0, col, 0.13)
+			vfx.spawn_directional_sparks(e_pos, hit_dir, e_col.lerp(col, 0.35), 5, 0.50, 150.0, 290.0)
+			vfx.spawn_decal(e_pos + hit_dir * 10.0, e_col, 10.0)
 		if launches_bomber and e.ai_type == "bomber":
 			_launch_bomber_into_pack(e, hit_dir)
 			continue

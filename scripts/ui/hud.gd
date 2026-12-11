@@ -38,6 +38,11 @@ var _logo_phase: float = 0.0
 var _hp_bar: ProgressBar = null
 var _hp_fill_grad: Gradient = null
 var _hp_label: Label = null
+var _hp_trail_rect: ColorRect = null
+var _hp_trail_ratio: float = 1.0
+var _hp_trail_delay: float = 0.0
+var _hp_last_ratio: float = 1.0
+var _hp_hurt_flash: float = 0.0
 var _san_bar: ProgressBar = null
 var _san_label: Label = null
 var _san_fill_grad: Gradient = null
@@ -184,6 +189,25 @@ func _process(delta: float) -> void:
 		_exec_pulse_t += delta * 14.0
 		var p: float = 0.88 + 0.24 * sin(_exec_pulse_t)
 		_exec_prompt_panel.modulate = Color(p, p, p, 1.0)
+	if _hp_trail_rect != null and _hp_bar != null:
+		if _hp_hurt_flash > 0.0:
+			_hp_hurt_flash = maxf(0.0, _hp_hurt_flash - delta * 3.8)
+			_hp_bar.modulate = Color(1.0 + _hp_hurt_flash * 0.9, 1.0 - _hp_hurt_flash * 0.35, 1.0 - _hp_hurt_flash * 0.35, 1.0)
+		else:
+			_hp_bar.modulate = Color.WHITE
+		if _hp_trail_ratio > _hp_last_ratio:
+			if _hp_trail_delay > 0.0:
+				_hp_trail_delay -= delta
+			else:
+				_hp_trail_ratio = maxf(_hp_last_ratio, _hp_trail_ratio - delta * 0.85)
+			var w: float = _hp_bar.size.x
+			var h: float = _hp_bar.size.y
+			_hp_trail_rect.visible = true
+			_hp_trail_rect.position = Vector2(w * _hp_last_ratio, 0.0)
+			_hp_trail_rect.size = Vector2(maxf(0.0, w * (_hp_trail_ratio - _hp_last_ratio)), h)
+			_hp_trail_rect.color = Color(1.0, 0.94, 0.94, 0.92) if _hp_hurt_flash > 0.25 else Color(1.0, 0.30, 0.36, 0.85)
+		else:
+			_hp_trail_rect.visible = false
 
 # --- High-Craft Textured StyleBox Factories ---
 
@@ -751,6 +775,11 @@ func _build_ui() -> void:
 	var hp_pack := _make_gradient_bar(Color(0.06, 0.65, 0.34), Color(0.24, 1.0, 0.62), 12.0, 306.0)
 	_hp_bar = hp_pack["bar"]
 	_hp_fill_grad = hp_pack["grad"]
+	_hp_trail_rect = ColorRect.new()
+	_hp_trail_rect.color = Color(1.0, 0.92, 0.92, 0.90)
+	_hp_trail_rect.visible = false
+	_hp_trail_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hp_bar.add_child(_hp_trail_rect)
 	hp_col.add_child(_hp_bar)
 
 	var san_col := VBoxContainer.new()
@@ -1706,6 +1735,13 @@ func update_hp(hp: float, max_hp: float) -> void:
 	_hp_bar.max_value = max_hp
 	_hp_bar.value = hp
 	var r: float = clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
+	if r < _hp_last_ratio - 0.002:
+		_hp_trail_ratio = maxf(_hp_trail_ratio, _hp_last_ratio)
+		_hp_trail_delay = 0.24
+		_hp_hurt_flash = 1.0
+	elif r > _hp_last_ratio:
+		_hp_trail_ratio = maxf(_hp_trail_ratio, r)
+	_hp_last_ratio = r
 	var col: Color = Color(0.24, 1.0, 0.62) if r > 0.60 else (Color(1.0, 0.80, 0.22) if r > 0.35 else GameData.COLOR_ABYSS_CRIMSON)
 	_hp_label.text = ("※ 生命垂危  %d / %d" if r <= 0.35 else "生命  %d / %d") % [int(ceil(hp)), int(round(max_hp))]
 	_hp_label.add_theme_color_override("font_color", col)

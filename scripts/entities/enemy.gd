@@ -33,10 +33,15 @@ const LUNGE_DMG_MULT_UNBLOCKABLE: float = 1.25
 const SHOOTER_TWIN_SHOT_MULT: float = 0.85
 ## 收割者环形弹幕靠密度施压，单发低于突进。
 const REAPER_RING_DMG_MULT: float = 0.70
-## 远程弹幕前摇可读性：枪口蓄能球 + 起手音频，贴身近战也不怕被刀光遮住。
+## 远程弹幕前摇可读性：枪口蓄能球，贴身近战也不怕被刀光遮住。
 const RANGED_TELEGRAPH_AI: Array[String] = ["shooter", "hazard_caster", "brood_caster"]
-const RANGED_WARN_RADIUS: float = 560.0
-const RANGED_WARN_VOL_DB: float = -7.0
+## 路线1：仅失衡或极低残血（<=15%）允许斩杀，不再平A两刀就全场可斩。
+const EXEC_LOW_HP_RATIO: float = 0.15
+## 金招最后 0.14 秒爆白闪，锚定按 [L] 弹反的精准拍点。
+const PARRY_FLASH_LEAD: float = 0.14
+## 未拿到攻击令牌的近战怪在外围环伺游走，不贴脸堆叠。
+const OUTER_ORBIT_MIN: float = 195.0
+const OUTER_ORBIT_MAX: float = 265.0
 const CHARGE_ORB_RADIUS: float = 0.075
 const CHARGE_ORB_FORWARD_SCALE: float = 1.6
 const CHARGE_ORB_MIN_SCALE: float = 0.45
@@ -84,11 +89,19 @@ var accent_color: Color = GameData.COLOR_ABYSS_GREEN
 
 # Attack Telegraph & Lunge State
 var telegraph_timer: float = 0.0
-var telegraph_duration: float = 0.42
+var telegraph_duration: float = 0.56
 var telegraph_kind: String = "" # "parryable" (Gold) or "unblockable" (Crimson)
 var telegraph_ranged: bool = false
+var _parry_flash_triggered: bool = false
+var _has_attack_token: bool = false
+var _orbit_sign: float = 1.0
 var _charge_orb: MeshInstance3D = null
 var _charge_orb_mat: StandardMaterial3D = null
+var _tele_ground_root: Node3D = null
+var _tele_ground_bg: MeshInstance3D = null
+var _tele_ground_bg_mat: StandardMaterial3D = null
+var _tele_ground_fill: MeshInstance3D = null
+var _tele_ground_fill_mat: StandardMaterial3D = null
 var lunge_timer: float = 0.0
 var lunge_dir: Vector2 = Vector2.ZERO
 var lunge_hit_done: bool = false
@@ -191,6 +204,9 @@ func setup(id: String, spawn_pos: Vector2, difficulty_scale: float = 1.0) -> voi
 	position = Arena3DStage.to_world(pos2d, 0.0)
 	var flank_seed: float = fposmod(float(get_instance_id()) * FLANK_SEED_STEP, 1.0)
 	_flank_angle = lerpf(-FLANK_MAX_ANGLE, FLANK_MAX_ANGLE, flank_seed)
+	_orbit_sign = 1.0 if (get_instance_id() % 2 == 0) else -1.0
+	_has_attack_token = false
+	_parry_flash_triggered = false
 	_build_3d_visuals(cfg)
 
 
@@ -383,6 +399,7 @@ func _build_3d_visuals(cfg: Dictionary) -> void:
 	_sprite.position = Vector3(0.0, _sprite_base_y, 0.0)
 	add_child(_sprite)
 	_build_charge_orb()
+	_build_telegraph_visuals()
 
 	# Executable [U] Cyber Lock-On Ring + Overhead Targeting Reticle
 	var exec_sh := load("res://shaders/exec_lock_reticle.gdshader") as Shader
@@ -540,6 +557,49 @@ func _build_charge_orb() -> void:
 	add_child(_charge_orb)
 
 
+func _build_telegraph_visuals() -> void:
+	# 地面攻击轨（近战突进预警：底条标出攻击方向与射程，内条随蓄力进度向前填充）
+	_tele_ground_root = Node3D.new()
+	_tele_ground_root.position = Vector3(0.0, 0.045, 0.0)
+	_tele_ground_root.visible = false
+	add_child(_tele_ground_root)
+
+	var strip_len: float = clampf(get_move_speed() * 3.35 * 0.24 * S, 1.45, 2.85)
+	var strip_w: float = maxf(radius * S * 1.9, 0.48)
+
+	var bg_plane := PlaneMesh.new()
+	bg_plane.size = Vector2(strip_len, strip_w)
+	_tele_ground_bg_mat = StandardMaterial3D.new()
+	_tele_ground_bg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_tele_ground_bg_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_tele_ground_bg_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_tele_ground_bg_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_tele_ground_bg_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_tele_ground_bg_mat.albedo_color = Color(1.0, 0.82, 0.24, 0.26)
+	_tele_ground_bg = MeshInstance3D.new()
+	_tele_ground_bg.mesh = bg_plane
+	_tele_ground_bg.position = Vector3(strip_len * 0.5, 0.0, 0.0)
+	_tele_ground_bg.material_override = _tele_ground_bg_mat
+	_tele_ground_bg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_tele_ground_root.add_child(_tele_ground_bg)
+
+	var fill_plane := PlaneMesh.new()
+	fill_plane.size = Vector2(strip_len, strip_w * 0.72)
+	_tele_ground_fill_mat = StandardMaterial3D.new()
+	_tele_ground_fill_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_tele_ground_fill_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_tele_ground_fill_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_tele_ground_fill_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_tele_ground_fill_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_tele_ground_fill_mat.albedo_color = Color(1.0, 0.88, 0.30, 0.72)
+	_tele_ground_fill = MeshInstance3D.new()
+	_tele_ground_fill.mesh = fill_plane
+	_tele_ground_fill.position = Vector3(0.0, 0.008, 0.0)
+	_tele_ground_fill.material_override = _tele_ground_fill_mat
+	_tele_ground_fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_tele_ground_root.add_child(_tele_ground_fill)
+
+
 func is_executable() -> bool:
 	if hp <= 0.0 or is_launched_bomb:
 		return false
@@ -547,9 +607,7 @@ func is_executable() -> bool:
 		return true
 	if is_boss:
 		return false
-	if ai_type == "elite_reaper":
-		return hp <= max_hp * 0.35
-	return hp <= max_hp * 0.36
+	return hp <= max_hp * EXEC_LOW_HP_RATIO
 
 
 func is_attacking_parryable() -> bool:
@@ -801,6 +859,8 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 			lunge_hit_done = true
 			var lunge_dmg: float = attack_damage * (LUNGE_DMG_MULT_UNBLOCKABLE if not lunge_parryable else LUNGE_DMG_MULT_PARRYABLE)
 			arena.call("resolve_enemy_melee_attack", self, lunge_dmg, lunge_dir, lunge_parryable)
+		if lunge_timer <= 0.0 and _has_attack_token and arena.has_method("release_attack_token"):
+			arena.call("release_attack_token", self)
 		_clamp_and_sync_visuals(delta, lunge_dir, arena)
 		return true
 
@@ -815,14 +875,21 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 	# Active attack telegraph wind-up
 	if telegraph_timer > 0.0:
 		telegraph_timer -= delta
+		# 金招最后 0.14s 爆纯白闪星，精确锚定按 [L] 弹反拍点
+		if not _parry_flash_triggered and telegraph_timer > 0.0 and telegraph_timer <= PARRY_FLASH_LEAD and (telegraph_kind == "parryable" or telegraph_kind == "boss_tentacle_sweep"):
+			_parry_flash_triggered = true
+			if arena.get("vfx") != null:
+				arena.get("vfx").spawn_impact_star(pos2d, Color(1.0, 0.98, 0.88, 1.0), 1.35 if is_boss else 0.95, 0.09, _bar_base_y + 0.34)
 		if telegraph_timer <= 0.0:
 			_execute_telegraphed_attack(player_pos, dir, arena)
+			if lunge_timer <= 0.0 and _has_attack_token and arena.has_method("release_attack_token"):
+				arena.call("release_attack_token", self)
 		_clamp_and_sync_visuals(delta, dir, arena)
 		return true
 
 	if is_phantom:
 		if dist <= 165.0 and _melee_cd <= 0.0:
-			_begin_telegraph(0.42, "parryable", dir, arena)
+			_begin_telegraph(0.54, "parryable", dir, arena)
 			_melee_cd = 2.0
 		else:
 			pos2d += nav_dir * get_move_speed() * delta
@@ -831,13 +898,13 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 
 	match ai_type:
 		"chaser":
-			if dist <= 145.0 and _melee_cd <= 0.0:
+			if dist <= 155.0 and _melee_cd <= 0.0 and _try_request_token(arena, false):
 				_attack_cycle += 1
 				var is_red_unblock: bool = (_attack_cycle % 3 == 0)
-				_begin_telegraph(0.50 if is_red_unblock else 0.42, "unblockable" if is_red_unblock else "parryable", dir, arena)
+				_begin_telegraph(0.68 if is_red_unblock else 0.56, "unblockable" if is_red_unblock else "parryable", dir, arena)
 				_melee_cd = 1.45
 			else:
-				pos2d += _flank_approach(nav_dir, dist) * get_move_speed() * aggro_mult * delta
+				_step_melee_positioning(nav_dir, dir, dist, aggro_mult, delta, arena)
 		"bomber":
 			pos2d += _flank_approach(nav_dir, dist) * get_move_speed() * aggro_mult * delta
 			if dist <= _explosion_radius * 0.56:
@@ -852,29 +919,29 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 				var strafe := Vector2(-dir.y, dir.x) * sin(_time * 1.7)
 				pos2d += strafe * get_move_speed() * 0.75 * delta
 			_shoot_timer -= cadence_delta(delta) * aggro_mult
-			if _shoot_timer <= 0.0:
+			if _shoot_timer <= 0.0 and _try_request_token(arena, true):
 				_shoot_timer = _shoot_cd
 				_attack_cycle += 1
-				_begin_telegraph(0.46, "parryable", dir, arena)
+				_begin_telegraph(0.52, "parryable", dir, arena)
 		"hazard_caster":
 			if dist > _preferred_dist:
 				pos2d += nav_dir * get_move_speed() * delta
 			_shoot_timer -= cadence_delta(delta) * aggro_mult
-			if _shoot_timer <= 0.0:
+			if _shoot_timer <= 0.0 and _try_request_token(arena, true):
 				_shoot_timer = _shoot_cd
-				_begin_telegraph(0.48, "unblockable", dir, arena)
+				_begin_telegraph(0.54, "unblockable", dir, arena)
 		"elite_reaper":
-			if dist <= 168.0 and _melee_cd <= 0.0:
+			if dist <= 172.0 and _melee_cd <= 0.0 and _try_request_token(arena, false):
 				_attack_cycle += 1
 				var red_cleave: bool = (_attack_cycle % 2 == 0)
-				_begin_telegraph(0.50 if red_cleave else 0.42, "unblockable" if red_cleave else "parryable", dir, arena)
+				_begin_telegraph(0.68 if red_cleave else 0.56, "unblockable" if red_cleave else "parryable", dir, arena)
 				_melee_cd = 1.55
 			else:
-				pos2d += _flank_approach(nav_dir, dist) * get_move_speed() * aggro_mult * delta
+				_step_melee_positioning(nav_dir, dir, dist, aggro_mult, delta, arena)
 				_shoot_timer -= cadence_delta(delta) * aggro_mult
-				if _shoot_timer <= 0.0:
+				if _shoot_timer <= 0.0 and _try_request_token(arena, true):
 					_shoot_timer = _shoot_cd
-					_begin_telegraph(0.52, "unblockable", dir, arena)
+					_begin_telegraph(0.58, "unblockable", dir, arena)
 					telegraph_ranged = true
 		"deep_one":
 			_deep_one_stealthed = dist > 190.0 and telegraph_timer <= 0.0 and lunge_timer <= 0.0
@@ -886,24 +953,24 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 			if _deep_one_combo_left > 0 and _melee_cd <= 0.0:
 				_deep_one_combo_left -= 1
 				_deep_one_stealthed = false
-				_begin_telegraph(0.32, "parryable", dir, arena)
-				_melee_cd = 0.42 if _deep_one_combo_left > 0 else 1.65
-			elif dist <= 165.0 and _melee_cd <= 0.0:
+				_begin_telegraph(0.38, "parryable", dir, arena)
+				_melee_cd = 0.44 if _deep_one_combo_left > 0 else 1.65
+			elif dist <= 165.0 and _melee_cd <= 0.0 and _try_request_token(arena, false):
 				_deep_one_stealthed = false
 				_deep_one_combo_left = 1
-				_begin_telegraph(0.36, "parryable", dir, arena)
-				_melee_cd = 0.42
+				_begin_telegraph(0.48, "parryable", dir, arena)
+				_melee_cd = 0.44
 			else:
-				pos2d += _flank_approach(nav_dir, dist) * get_move_speed() * aggro_mult * delta
+				_step_melee_positioning(nav_dir, dir, dist, aggro_mult, delta, arena)
 		"brood_caster":
 			if dist > _preferred_dist + 40.0:
 				pos2d += nav_dir * get_move_speed() * delta
 			elif dist < _preferred_dist - 60.0:
 				pos2d -= dir * get_move_speed() * 0.65 * delta
 			_shoot_timer -= cadence_delta(delta) * aggro_mult
-			if _shoot_timer <= 0.0:
+			if _shoot_timer <= 0.0 and _try_request_token(arena, true):
 				_shoot_timer = _shoot_cd
-				_begin_telegraph(0.48, "parryable", dir, arena)
+				_begin_telegraph(0.54, "parryable", dir, arena)
 		"boss":
 			_step_boss(delta, player_pos, dir, dist, arena)
 
@@ -915,19 +982,33 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 	return true
 
 
+func _try_request_token(arena: Node, is_ranged: bool) -> bool:
+	if arena == null or not arena.has_method("try_acquire_attack_token"):
+		return true
+	return bool(arena.call("try_acquire_attack_token", self, is_ranged))
+
+
+func _step_melee_positioning(nav_dir: Vector2, dir: Vector2, dist: float, aggro_mult: float, delta: float, arena: Node) -> void:
+	var can_press_in: bool = _has_attack_token or (_melee_cd <= 0.15 and arena != null and arena.has_method("has_attack_slot_available") and bool(arena.call("has_attack_slot_available", self, false)))
+	if can_press_in or dist > OUTER_ORBIT_MAX:
+		pos2d += _flank_approach(nav_dir, dist) * get_move_speed() * aggro_mult * delta
+		return
+	# 未拿到攻击令牌的近战怪在 195~265px 外围环伺游走，给正面 1~2 只交锋让出清晰空间
+	var tangent := Vector2(-dir.y, dir.x) * _orbit_sign
+	if dist < OUTER_ORBIT_MIN:
+		pos2d += (tangent * 0.65 - dir * 0.75).normalized() * get_move_speed() * 0.72 * delta
+	else:
+		pos2d += tangent * get_move_speed() * 0.68 * delta
+
+
 func _begin_telegraph(dur: float, kind: String, dir: Vector2, arena: Node = null) -> void:
 	telegraph_duration = dur
 	telegraph_timer = dur
 	telegraph_kind = kind
 	telegraph_ranged = ai_type in RANGED_TELEGRAPH_AI
+	_parry_flash_triggered = false
 	_pending_boss_pattern = -1
 	lunge_dir = dir.normalized()
-	if telegraph_ranged and arena != null:
-		var player_node: Node = arena.get("player")
-		if player_node != null and player_node.get("pos2d") != null:
-			var player_pos: Vector2 = player_node.get("pos2d")
-			if pos2d.distance_to(player_pos) <= RANGED_WARN_RADIUS:
-				AudioSfx.play("warn_parry" if kind == "parryable" else "warn_unblock", 0.02, RANGED_WARN_VOL_DB)
 	if arena != null and arena.get("coach") != null:
 		arena.coach.notice_telegraph(kind, pos2d)
 
@@ -1099,6 +1180,26 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 			var orb_alpha: float = lerpf(CHARGE_ORB_ALPHA_MIN, CHARGE_ORB_ALPHA_MAX, orb_prog)
 			_charge_orb_mat.albedo_color = Color(orb_col.r, orb_col.g, orb_col.b, orb_alpha)
 
+	# 地面突进预警轨（底条标方向与射程，内条随蓄力填充，金招最后 0.14s 闪白提示弹反拍点）
+	var tele_active: bool = telegraph_timer > 0.0
+	var is_gold_tele: bool = (telegraph_kind == "parryable" or telegraph_kind == "boss_tentacle_sweep")
+	var tele_prog: float = 1.0 - clampf(telegraph_timer / maxf(telegraph_duration, 0.05), 0.0, 1.0) if tele_active else 0.0
+	if _tele_ground_root != null:
+		var show_ground: bool = tele_active and (not telegraph_ranged) and (not is_boss)
+		_tele_ground_root.visible = show_ground
+		if show_ground:
+			var g_dir: Vector2 = lunge_dir if lunge_dir.length_squared() > 0.001 else dir
+			_tele_ground_root.rotation.y = -g_dir.angle()
+			var base_col: Color = GameData.COLOR_GOLD if is_gold_tele else GameData.COLOR_ABYSS_CRIMSON
+			var in_beat: bool = is_gold_tele and telegraph_timer <= PARRY_FLASH_LEAD
+			_tele_ground_bg_mat.albedo_color = Color(base_col.r, base_col.g, base_col.b, 0.30 if is_gold_tele else 0.38)
+			var fill_c: Color = Color(1.0, 0.98, 0.88, 0.92) if in_beat else Color(base_col.r * 1.35, base_col.g * 1.35, base_col.b * 1.35, 0.68 + tele_prog * 0.24)
+			_tele_ground_fill_mat.albedo_color = fill_c
+			var strip_len: float = (_tele_ground_bg.mesh as PlaneMesh).size.x
+			var fill_scale: float = maxf(0.06, tele_prog)
+			_tele_ground_fill.scale = Vector3(fill_scale, 1.0, 1.0)
+			_tele_ground_fill.position.x = strip_len * fill_scale * 0.5
+
 	if _placeholder_rig != null:
 		_placeholder_rig.update_visuals(
 			delta, _time, _hit_flash, _hit_flash_max,
@@ -1145,7 +1246,7 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 			_boss_ring.rotation.y = _time * (1.8 if _boss_phase == 2 else 0.9)
 
 
-func spawn_death_dissolve(parent_node: Node) -> void:
+func spawn_death_dissolve(parent_node: Node, kill_dir: Vector2 = Vector2.RIGHT) -> void:
 	if parent_node == null or _sprite == null or _sprite.texture == null or _sprite_mat == null:
 		return
 	var ghost := Sprite3D.new()
@@ -1158,21 +1259,31 @@ func spawn_death_dissolve(parent_node: Node) -> void:
 	ghost.double_sided = true
 	ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ghost.global_transform = _sprite.global_transform
-	ghost.modulate = Color(1.35, 1.35, 1.35, 1.0)
+	# 致命一击瞬间强烈过曝白闪，再沿打击方向击飞倾倒、亮色爆裂解体
+	ghost.modulate = Color(3.6, 3.6, 3.6, 1.0)
 
 	var mat := _sprite_mat.duplicate() as ShaderMaterial
 	mat.set_shader_parameter("flip_x", 1.0 if ghost.flip_h else 0.0)
 	mat.set_shader_parameter("telegraph_amount", 0.0)
 	mat.set_shader_parameter("dissolve_amount", 0.0)
-	mat.set_shader_parameter("dissolve_color", accent_color.lerp(body_color, 0.35))
+	mat.set_shader_parameter("dissolve_color", accent_color.lerp(Color(1.0, 0.92, 0.72, 1.0), 0.35))
 	ghost.material_override = mat
 	parent_node.add_child(ghost)
 
-	var dur: float = 0.48 if is_boss else 0.32
+	var dir_n: Vector2 = kill_dir.normalized() if kill_dir.length_squared() > 0.001 else Vector2.RIGHT
+	var fling_dist: float = 0.55 if is_boss else 1.45
+	var end_pos: Vector3 = ghost.position + Vector3(dir_n.x * fling_dist, 0.0, dir_n.y * fling_dist)
+	var flip_rot: float = (-1.35 if dir_n.x >= 0.0 else 1.35) if not is_boss else 0.25
+	var dur: float = 0.52 if is_boss else 0.36
+
 	var tw := ghost.create_tween()
 	tw.set_parallel(true)
-	tw.tween_method(func(v: float) -> void: mat.set_shader_parameter("dissolve_amount", v), 0.0, 1.0, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_property(ghost, "position:y", ghost.position.y + (0.35 if is_boss else 0.16), dur).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ghost, "modulate", Color(1.5, 1.25, 1.35, 1.0), 0.09)
+	tw.tween_property(ghost, "position:x", end_pos.x, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ghost, "position:z", end_pos.z, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ghost, "position:y", ghost.position.y + (0.42 if is_boss else 0.28), dur * 0.42).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ghost, "rotation:z", ghost.rotation.z + flip_rot, dur * 0.75).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_method(func(v: float) -> void: mat.set_shader_parameter("dissolve_amount", v), 0.0, 1.0, dur).set_delay(0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.chain().tween_callback(ghost.queue_free)
 
 

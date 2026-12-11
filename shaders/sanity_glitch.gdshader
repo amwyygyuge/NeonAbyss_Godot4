@@ -4,6 +4,7 @@ uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
 uniform float madness : hint_range(0.0, 1.0) = 0.0;
 uniform float injury : hint_range(0.0, 1.0) = 0.0;
 uniform float hit_flash : hint_range(0.0, 1.0) = 0.0;
+uniform vec2 hit_dir = vec2(0.0, 0.0);
 uniform float impact_flash : hint_range(0.0, 1.0) = 0.0;
 // 强冲击帧：由 ScreenImpactFeedback 按渲染帧保持 3 帧后硬切，中心为真实命中点。
 uniform float impact_frame : hint_range(0.0, 1.0) = 0.0;
@@ -122,10 +123,20 @@ void fragment() {
 		col = mix(col, blood_col, red_strength);
 	}
 
-	// Instantaneous damage crimson rim flash (tight outer border, no muddy full-screen wash)
-	vec2 hit_edge_v = abs(centered) * 2.0;
-	float hit_rim = max(smoothstep(0.58, 0.96, dist), smoothstep(0.82, 1.0, max(hit_edge_v.x, hit_edge_v.y)));
-	col = mix(col, vec3(0.94, 0.08, 0.16), hit_flash * (0.025 + hit_rim * 0.42));
+	// Instantaneous damage crimson rim flash + directional threat arc toward attacker
+	if (hit_flash > 0.001) {
+		vec2 hit_edge_v = abs(centered) * 2.0;
+		float hit_rim = max(smoothstep(0.52, 0.94, dist), smoothstep(0.78, 1.0, max(hit_edge_v.x, hit_edge_v.y)));
+		float dir_arc = 0.0;
+		float dir_len = length(hit_dir);
+		if (dir_len > 0.1 && dist > 0.001) {
+			vec2 pix_dir = centered / dist;
+			float align = max(0.0, dot(pix_dir, hit_dir / dir_len));
+			dir_arc = pow(align, 3.2) * smoothstep(0.26, 0.72, dist);
+		}
+		col = mix(col, vec3(0.96, 0.06, 0.16), clamp(hit_flash * (0.04 + hit_rim * 0.48 + dir_arc * 0.56), 0.0, 0.78));
+		col += vec3(1.0, 0.22, 0.26) * (dir_arc * hit_flash * 0.34);
+	}
 	if (cyber_pulse > 0.001) {
 		float radial_boost = (1.0 - smoothstep(0.0, 0.42, dist)) * cyber_pulse;
 		col = mix(col, col * vec3(0.82, 1.08, 1.12) + vec3(0.0, 0.04, 0.06) * cyber_pulse, 0.65);

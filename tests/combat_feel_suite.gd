@@ -148,7 +148,60 @@ func run_suite() -> void:
 	fresh()
 	player._parry_window_timer = 0.001
 	player.step_player(0.016, arena)
-	check(player._parry_cooldown_timer == 0.95 and player._parry_whiff_stun_timer == 0.22, "whiff penalties retained")
+	check(player._parry_cooldown_timer == 0.95 and is_equal_approx(player._parry_whiff_stun_timer, PlayerActor.PARRY_WHIFF_STUN_DUR), "whiff penalty applies 0.12s recovery and 0.95s parry CD")
+	check(player.try_phase_dash(Vector2.RIGHT, arena) and player._parry_whiff_stun_timer == 0.0, "dash cancels parry whiff recovery")
+
+	# 路线1：取消普通接触蹭血改为物理推挤；受击回传攻击源方向。
+	fresh()
+	arena.active = true
+	var hp_pre_touch: float = player.hp
+	var touch_mob: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(10.0, 0.0), 1.0)
+	touch_mob._melee_cd = 5.0
+	arena._process(0.016)
+	check(is_equal_approx(player.hp, hp_pre_touch), "normal enemy contact pushes apart instead of chip-damaging")
+	check(touch_mob.pos2d.distance_to(player.pos2d) > 10.0, "overlapping enemy and player are physically separated")
+
+	# 路线1：金招最后 0.14s 拍点闪白窗口内可提前弹反并打断起手。
+	fresh()
+	var tele_mob: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(85.0, 0.0), 1.0)
+	tele_mob.telegraph_timer = 0.12
+	tele_mob.telegraph_duration = 0.56
+	tele_mob.telegraph_kind = "parryable"
+	tele_mob.telegraph_ranged = false
+	player.aim_dir = Vector2.RIGHT
+	check(arena.sweep_active_parry(player.pos2d, Vector2.RIGHT, 46.0) == 1 and tele_mob.telegraph_timer == 0.0, "gold telegraph flash beat accepts active parry")
+
+	# 路线1：斩杀条件收紧至失衡或 <=15% 残血；未买三连斩模组默认进入单斩冷却不可连环。
+	fresh()
+	var exec_mob: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(120.0, 0.0), 1.0)
+	exec_mob.hp = exec_mob.max_hp * 0.30
+	check(not exec_mob.is_executable(), "30% HP non-staggered enemy is no longer executable")
+	exec_mob.hp = exec_mob.max_hp * 0.14
+	check(exec_mob.is_executable(), "14% HP enemy becomes executable")
+	var exec_mob2: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(140.0, 0.0), 1.0)
+	exec_mob2.force_stagger()
+	player._perform_flash_execute(exec_mob, arena)
+	var execs_after_first: int = arena.executions
+	player._perform_flash_execute(exec_mob2, arena)
+	check(arena.executions == execs_after_first, "default single execute enforces cooldown instead of free chaining")
+
+	# AI 攻击令牌池限制同时近战前摇数量并强制错峰。
+	fresh()
+	var tk_a: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(120.0, 0.0), 1.0)
+	var tk_b: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(-120.0, 0.0), 1.0)
+	var tk_c: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(0.0, 120.0), 1.0)
+	tk_a.telegraph_timer = 0.5
+	tk_b.telegraph_timer = 0.5
+	tk_c.telegraph_timer = 0.5
+	arena._fx_clock = 10.0
+	check(arena.try_acquire_attack_token(tk_a, false), "first melee attacker acquires token")
+	check(not arena.try_acquire_attack_token(tk_b, false), "second attacker staggered inside 0.35s window")
+	arena._fx_clock = 10.40
+	check(arena.try_acquire_attack_token(tk_b, false), "second melee attacker acquires token after stagger delay")
+	arena._fx_clock = 10.80
+	check(not arena.try_acquire_attack_token(tk_c, false), "third melee attacker blocked by cap of 2 tokens")
+	arena.release_attack_token(tk_a)
+	check(arena.try_acquire_attack_token(tk_c, false), "releasing a token frees slot for waiting attacker")
 
 	# P0: impact frame is a 3-render-frame hard cut, not a smooth fade.
 	var feedback := ScreenImpactFeedback.new()
