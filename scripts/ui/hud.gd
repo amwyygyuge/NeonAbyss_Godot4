@@ -64,6 +64,7 @@ var _coach_label: Label = null
 var _coach_timer: float = 0.0
 var _coach_fade: float = 0.0
 var _minimap: _TacticalMinimap = null
+var _telegraph_overlay: _TelegraphOverlay = null
 var _chain_box: VBoxContainer = null
 var _chain_label: Label = null
 var _chain_bar: ColorRect = null
@@ -844,6 +845,11 @@ func _build_ui() -> void:
 	_build_pause_screen()
 	# 5. Result Screen
 	_build_result_screen()
+	# 6. 远程弹幕前摇预警（屏幕空间，盖在刀光与角色之上）
+	_telegraph_overlay = _TelegraphOverlay.new()
+	_telegraph_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_telegraph_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_telegraph_overlay)
 
 func _build_title_screen() -> void:
 	_title_panel = Control.new()
@@ -2044,3 +2050,45 @@ class _TacticalMinimap extends Control:
 
 func set_pause_build_summary(summary: Dictionary) -> void:
 	_pause_build_label.text = BuildSummaryFormatter.format_summary(summary)
+
+
+func update_ranged_telegraphs(threats: Array) -> void:
+	if _telegraph_overlay != null:
+		_telegraph_overlay.set_threats(threats)
+
+
+class _TelegraphOverlay extends Control:
+	const MARKER_RADIUS: float = 18.0
+	const PROGRESS_SEGMENTS: int = 28
+	const INNER_DOT_RADIUS: float = 3.2
+	const EDGE_ARROW_SIZE: float = 7.0
+	const LOCK_RING_RATIO: float = 0.72
+
+	var _threats: Array = []
+
+	func set_threats(threats: Array) -> void:
+		_threats = threats
+		queue_redraw()
+
+	func _draw() -> void:
+		for threat in _threats:
+			var pos: Vector2 = threat.get("pos", Vector2.ZERO)
+			var kind: String = str(threat.get("kind", "parryable"))
+			var col: Color = GameData.COLOR_GOLD if kind == "parryable" else GameData.COLOR_ABYSS_CRIMSON
+			var progress: float = clampf(float(threat.get("progress", 0.0)), 0.0, 1.0)
+			var pulse: float = 0.82 + 0.18 * sin(progress * TAU * 3.0)
+			draw_arc(pos, MARKER_RADIUS + 2.5, 0.0, TAU, PROGRESS_SEGMENTS, Color(0.0, 0.0, 0.0, 0.55), 5.0)
+			draw_arc(pos, MARKER_RADIUS, 0.0, TAU, PROGRESS_SEGMENTS, Color(1.0, 1.0, 1.0, 0.42), 1.5)
+			if progress > 0.0:
+				draw_arc(pos, MARKER_RADIUS, -PI * 0.5, -PI * 0.5 + TAU * progress, PROGRESS_SEGMENTS, Color(col.r, col.g, col.b, pulse), 3.4)
+			draw_circle(pos, INNER_DOT_RADIUS + 1.2, Color(1.0, 1.0, 1.0, 0.88))
+			draw_circle(pos, INNER_DOT_RADIUS, Color(col.r, col.g, col.b, 0.98))
+			if progress >= LOCK_RING_RATIO:
+				var inner: float = MARKER_RADIUS * (0.45 + 0.20 * sin(progress * TAU * 4.0))
+				draw_arc(pos, inner, 0.0, TAU, 18, Color(1.0, 1.0, 1.0, 0.75), 1.4)
+			if bool(threat.get("off_screen", false)):
+				var edge_dir: Vector2 = threat.get("edge_dir", Vector2.DOWN)
+				var base: Vector2 = pos + edge_dir * (MARKER_RADIUS + 1.0)
+				var tip: Vector2 = pos + edge_dir * (MARKER_RADIUS + EDGE_ARROW_SIZE)
+				var side: Vector2 = Vector2(-edge_dir.y, edge_dir.x) * (EDGE_ARROW_SIZE * 0.7)
+				draw_colored_polygon(PackedVector2Array([tip, base + side, base - side]), Color(col.r, col.g, col.b, 0.95))

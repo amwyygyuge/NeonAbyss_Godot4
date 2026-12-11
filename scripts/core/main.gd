@@ -261,6 +261,7 @@ func _connect_signals() -> void:
 	arena.style_updated.connect(hud.update_style_rank)
 	arena.radar_updated.connect(hud.update_radar)
 	arena.radar_layout_updated.connect(hud.update_radar_layout)
+	arena.ranged_telegraph_updated.connect(hud.update_ranged_telegraphs)
 	arena.room_reward_triggered.connect(_on_room_reward_triggered)
 	arena.coach_hint_requested.connect(hud.show_coach_hint)
 	arena.interact_prompt_changed.connect(overlay.update_interact_prompt)

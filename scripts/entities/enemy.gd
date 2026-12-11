@@ -30,6 +30,16 @@ const LUNGE_DMG_MULT_UNBLOCKABLE: float = 1.25
 const SHOOTER_TWIN_SHOT_MULT: float = 0.85
 ## 收割者环形弹幕靠密度施压，单发低于突进。
 const REAPER_RING_DMG_MULT: float = 0.70
+## 远程弹幕前摇可读性：枪口蓄能球 + 屏幕空间预警环 + 起手音频，贴身近战也不怕被刀光遮住。
+const RANGED_TELEGRAPH_AI: Array[String] = ["shooter", "hazard_caster", "brood_caster"]
+const RANGED_WARN_RADIUS: float = 560.0
+const RANGED_WARN_VOL_DB: float = -7.0
+const CHARGE_ORB_RADIUS: float = 0.075
+const CHARGE_ORB_FORWARD_SCALE: float = 1.6
+const CHARGE_ORB_MIN_SCALE: float = 0.45
+const CHARGE_ORB_GROWTH: float = 1.05
+const CHARGE_ORB_ALPHA_MIN: float = 0.50
+const CHARGE_ORB_ALPHA_MAX: float = 0.95
 ## 理智幻影是贴身骚扰，不是处决级威胁。
 const PHANTOM_CONTACT_DAMAGE: float = 4.0
 const PHANTOM_ATTACK_DAMAGE: float = 14.0
@@ -73,6 +83,9 @@ var accent_color: Color = GameData.COLOR_ABYSS_GREEN
 var telegraph_timer: float = 0.0
 var telegraph_duration: float = 0.42
 var telegraph_kind: String = "" # "parryable" (Gold) or "unblockable" (Crimson)
+var telegraph_ranged: bool = false
+var _charge_orb: MeshInstance3D = null
+var _charge_orb_mat: StandardMaterial3D = null
 var lunge_timer: float = 0.0
 var lunge_dir: Vector2 = Vector2.ZERO
 var lunge_hit_done: bool = false
@@ -364,6 +377,7 @@ func _build_3d_visuals(cfg: Dictionary) -> void:
 	_bar_base_y = target_h_m * 0.90 + _hover_height + 0.14
 	_sprite.position = Vector3(0.0, _sprite_base_y, 0.0)
 	add_child(_sprite)
+	_build_charge_orb()
 
 	# Executable [U] Lock-on Ring + Overhead Spinning Diamond
 	_exec_ring = MeshInstance3D.new()
@@ -454,6 +468,35 @@ func _build_3d_visuals(cfg: Dictionary) -> void:
 
 func is_staggered() -> bool:
 	return staggered_timer > 0.0
+
+
+func _build_charge_orb() -> void:
+	if not (ai_type in RANGED_TELEGRAPH_AI):
+		return
+	var sphere := SphereMesh.new()
+	sphere.radius = CHARGE_ORB_RADIUS
+	sphere.height = CHARGE_ORB_RADIUS * 2.0
+	sphere.radial_segments = 12
+	sphere.rings = 6
+	_charge_orb = MeshInstance3D.new()
+	_charge_orb.mesh = sphere
+	_charge_orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_charge_orb_mat = StandardMaterial3D.new()
+	_charge_orb_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_charge_orb_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_charge_orb_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_charge_orb_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_charge_orb_mat.no_depth_test = true
+	_charge_orb_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_charge_orb_mat.albedo_color = Color(GameData.COLOR_GOLD.r, GameData.COLOR_GOLD.g, GameData.COLOR_GOLD.b, CHARGE_ORB_ALPHA_MIN)
+	_charge_orb.material_override = _charge_orb_mat
+	_charge_orb.visible = false
+	add_child(_charge_orb)
+
+
+## HUD 屏幕空间预警环的投影高度：浮在敌人头顶，避免与高亮身体/红色底光糊在一起。
+func get_telegraph_height() -> float:
+	return _sprite_base_y + 0.85
 
 
 func is_executable() -> bool:
@@ -781,14 +824,14 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 			if _shoot_timer <= 0.0:
 				_shoot_timer = _shoot_cd
 				_attack_cycle += 1
-				_begin_telegraph(0.36, "parryable", dir, arena)
+				_begin_telegraph(0.46, "parryable", dir, arena)
 		"hazard_caster":
 			if dist > _preferred_dist:
 				pos2d += nav_dir * get_move_speed() * delta
 			_shoot_timer -= cadence_delta(delta) * aggro_mult
 			if _shoot_timer <= 0.0:
 				_shoot_timer = _shoot_cd
-				_begin_telegraph(0.42, "unblockable", dir, arena)
+				_begin_telegraph(0.48, "unblockable", dir, arena)
 		"elite_reaper":
 			if dist <= 168.0 and _melee_cd <= 0.0:
 				_attack_cycle += 1
@@ -800,7 +843,8 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 				_shoot_timer -= cadence_delta(delta) * aggro_mult
 				if _shoot_timer <= 0.0:
 					_shoot_timer = _shoot_cd
-					_begin_telegraph(0.46, "unblockable", dir, arena)
+					_begin_telegraph(0.52, "unblockable", dir, arena)
+					telegraph_ranged = true
 		"deep_one":
 			_deep_one_stealthed = dist > 190.0 and telegraph_timer <= 0.0 and lunge_timer <= 0.0
 			if _deep_one_stealthed:
@@ -828,7 +872,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 			_shoot_timer -= cadence_delta(delta) * aggro_mult
 			if _shoot_timer <= 0.0:
 				_shoot_timer = _shoot_cd
-				_begin_telegraph(0.42, "parryable", dir, arena)
+				_begin_telegraph(0.48, "parryable", dir, arena)
 		"boss":
 			_step_boss(delta, player_pos, dir, dist, arena)
 
@@ -844,7 +888,14 @@ func _begin_telegraph(dur: float, kind: String, dir: Vector2, arena: Node = null
 	telegraph_duration = dur
 	telegraph_timer = dur
 	telegraph_kind = kind
+	telegraph_ranged = ai_type in RANGED_TELEGRAPH_AI
 	lunge_dir = dir.normalized()
+	if telegraph_ranged and arena != null:
+		var player_node: Node = arena.get("player")
+		if player_node != null and player_node.get("pos2d") != null:
+			var player_pos: Vector2 = player_node.get("pos2d")
+			if pos2d.distance_to(player_pos) <= RANGED_WARN_RADIUS:
+				AudioSfx.play("warn_parry" if kind == "parryable" else "warn_unblock", 0.02, RANGED_WARN_VOL_DB)
 	if arena != null and arena.get("coach") != null:
 		arena.coach.notice_telegraph(kind, pos2d)
 
@@ -999,6 +1050,18 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 		else:
 			_ground_glow_mat.albedo_color = Color(_ground_glow_base_col.r, _ground_glow_base_col.g, _ground_glow_base_col.b, _ground_glow_base_col.a * g_pulse)
 			_ground_glow.scale = Vector3(g_pulse, g_pulse, 1.0)
+
+	if _charge_orb != null:
+		var orb_on: bool = telegraph_timer > 0.0
+		_charge_orb.visible = orb_on
+		if orb_on:
+			var orb_prog: float = 1.0 - clampf(telegraph_timer / maxf(telegraph_duration, 0.05), 0.0, 1.0)
+			var orb_dir: Vector2 = lunge_dir if lunge_dir.length_squared() > 0.001 else dir
+			_charge_orb.position = Vector3(orb_dir.x, 0.0, orb_dir.y) * (radius * S * CHARGE_ORB_FORWARD_SCALE) + Vector3(0.0, _sprite_base_y, 0.0)
+			_charge_orb.scale = Vector3.ONE * (CHARGE_ORB_MIN_SCALE + orb_prog * CHARGE_ORB_GROWTH)
+			var orb_col: Color = GameData.COLOR_GOLD if telegraph_kind == "parryable" else GameData.COLOR_ABYSS_CRIMSON
+			var orb_alpha: float = lerpf(CHARGE_ORB_ALPHA_MIN, CHARGE_ORB_ALPHA_MAX, orb_prog)
+			_charge_orb_mat.albedo_color = Color(orb_col.r, orb_col.g, orb_col.b, orb_alpha)
 
 	if _placeholder_rig != null:
 		_placeholder_rig.update_visuals(
