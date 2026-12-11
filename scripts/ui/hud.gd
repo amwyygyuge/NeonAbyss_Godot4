@@ -2058,9 +2058,6 @@ func update_telegraph_threats(threats: Array) -> void:
 
 
 class _TelegraphOverlay extends Control:
-	const CHEVRON_HALF_WIDTH: float = 11.0
-	const CHEVRON_RISE: float = 7.0
-	const CHEVRON_DROP: float = 10.0
 	const OFFSCREEN_ARROW_HALF: float = 9.0
 	const OFFSCREEN_ARROW_LENGTH: float = 13.0
 	const PULSE_HZ: float = 4.0
@@ -2079,18 +2076,10 @@ class _TelegraphOverlay extends Control:
 			var kind: String = str(threat.get("kind", "parryable"))
 			var is_gold: bool = kind == "parryable" or kind == "boss_tentacle_sweep"
 			var col: Color = GameData.COLOR_GOLD if is_gold else GameData.COLOR_ABYSS_CRIMSON
-			var points: PackedVector2Array
-			if bool(threat.get("off_screen", false)):
-				var edge_dir: Vector2 = threat.get("edge_dir", Vector2.DOWN)
-				var side: Vector2 = Vector2(-edge_dir.y, edge_dir.x) * OFFSCREEN_ARROW_HALF
-				var tip: Vector2 = pos + edge_dir * OFFSCREEN_ARROW_LENGTH
-				var base: Vector2 = pos - edge_dir * (OFFSCREEN_ARROW_LENGTH * 0.35)
-				points = PackedVector2Array([base + side, tip, base - side])
-			else:
-				points = PackedVector2Array([
-					pos + Vector2(-CHEVRON_HALF_WIDTH, -CHEVRON_RISE),
-					pos + Vector2(0.0, CHEVRON_DROP),
-					pos + Vector2(CHEVRON_HALF_WIDTH, -CHEVRON_RISE),
-				])
+			var edge_dir: Vector2 = threat.get("edge_dir", Vector2.DOWN)
+			var side: Vector2 = Vector2(-edge_dir.y, edge_dir.x) * OFFSCREEN_ARROW_HALF
+			var tip: Vector2 = pos + edge_dir * OFFSCREEN_ARROW_LENGTH
+			var base: Vector2 = pos - edge_dir * (OFFSCREEN_ARROW_LENGTH * 0.35)
+			var points: PackedVector2Array = PackedVector2Array([base + side, tip, base - side])
 			draw_polyline(points, Color(0.0, 0.0, 0.0, 0.65), 5.0)
 			draw_polyline(points, Color(col.r, col.g, col.b, pulse), 3.0)

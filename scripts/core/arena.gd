@@ -799,11 +799,13 @@ func _build_telegraph_threats() -> Array:
 		var screen: Vector2 = cam.unproject_position(world)
 		var clamped: Vector2 = Vector2(clampf(screen.x, margin, max_x), clampf(screen.y, margin, max_y))
 		var is_off: bool = not screen.is_equal_approx(clamped)
+		# 屏幕内的敌人已有本体高亮/底光圈；HUD 只保留屏幕外方向提示。
+		if not is_off:
+			continue
 		threats.append({
 			"pos": clamped,
 			"kind": e.telegraph_kind,
-			"off_screen": is_off,
-			"edge_dir": (screen - clamped).normalized() if is_off else Vector2.ZERO,
+			"edge_dir": (screen - clamped).normalized(),
 		})
 	return threats
 
