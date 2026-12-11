@@ -274,7 +274,7 @@ const ENEMIES: Dictionary = {
 	"cyber_husk": {
 		"id": "cyber_husk",
 		"name": "异化义体兵",
-		"hp": 135.0,
+		"hp": 160.0,
 		"stagger_max": 68.0,
 		"speed": 158.0,
 		"radius": 17.0,
@@ -294,7 +294,7 @@ const ENEMIES: Dictionary = {
 	"neon_bomber": {
 		"id": "neon_bomber",
 		"name": "霓虹自爆虫",
-		"hp": 82.0,
+		"hp": 100.0,
 		"stagger_max": 46.0,
 		"speed": 234.0,
 		"radius": 15.0,
@@ -315,8 +315,8 @@ const ENEMIES: Dictionary = {
 	"eyeball_drone": {
 		"id": "eyeball_drone",
 		"name": "邪眼弹幕无人机",
-		"hp": 168.0,
-		"stagger_max": 80.0,
+		"hp": 205.0,
+		"stagger_max": 95.0,
 		"speed": 110.0,
 		"radius": 19.0,
 		"contact_damage": 4.0,
@@ -337,8 +337,8 @@ const ENEMIES: Dictionary = {
 	"tentacle_host": {
 		"id": "tentacle_host",
 		"name": "触手聚合体",
-		"hp": 310.0,
-		"stagger_max": 135.0,
+		"hp": 380.0,
+		"stagger_max": 160.0,
 		"speed": 88.0,
 		"radius": 25.0,
 		"contact_damage": 5.0,
@@ -359,8 +359,8 @@ const ENEMIES: Dictionary = {
 	"abyss_reaper": {
 		"id": "abyss_reaper",
 		"name": "深渊收割者 [精英]",
-		"hp": 780.0,
-		"stagger_max": 210.0,
+		"hp": 950.0,
+		"stagger_max": 240.0,
 		"speed": 148.0,
 		"radius": 29.0,
 		"contact_damage": 8.0,
@@ -380,8 +380,8 @@ const ENEMIES: Dictionary = {
 	"deep_one_raider": {
 		"id": "deep_one_raider",
 		"name": "深潜者突击兵",
-		"hp": 128.0,
-		"stagger_max": 64.0,
+		"hp": 155.0,
+		"stagger_max": 78.0,
 		"speed": 215.0,
 		"radius": 17.0,
 		"contact_damage": 5.0,
@@ -400,8 +400,8 @@ const ENEMIES: Dictionary = {
 	"star_spawn_brood": {
 		"id": "star_spawn_brood",
 		"name": "星之眷属卵囊体",
-		"hp": 232.0,
-		"stagger_max": 95.0,
+		"hp": 280.0,
+		"stagger_max": 110.0,
 		"speed": 92.0,
 		"radius": 23.0,
 		"contact_damage": 4.0,
@@ -422,8 +422,8 @@ const ENEMIES: Dictionary = {
 	"spawn_larva": {
 		"id": "spawn_larva",
 		"name": "深渊触手幼体",
-		"hp": 46.0,
-		"stagger_max": 28.0,
+		"hp": 54.0,
+		"stagger_max": 32.0,
 		"speed": 250.0,
 		"radius": 12.0,
 		"contact_damage": 3.0,

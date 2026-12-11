@@ -2052,7 +2052,7 @@ func set_pause_build_summary(summary: Dictionary) -> void:
 	_pause_build_label.text = BuildSummaryFormatter.format_summary(summary)
 
 
-func update_ranged_telegraphs(threats: Array) -> void:
+func update_telegraph_threats(threats: Array) -> void:
 	if _telegraph_overlay != null:
 		_telegraph_overlay.set_threats(threats)
 
@@ -2074,7 +2074,8 @@ class _TelegraphOverlay extends Control:
 		for threat in _threats:
 			var pos: Vector2 = threat.get("pos", Vector2.ZERO)
 			var kind: String = str(threat.get("kind", "parryable"))
-			var col: Color = GameData.COLOR_GOLD if kind == "parryable" else GameData.COLOR_ABYSS_CRIMSON
+			var is_gold: bool = kind == "parryable" or kind == "boss_tentacle_sweep"
+			var col: Color = GameData.COLOR_GOLD if is_gold else GameData.COLOR_ABYSS_CRIMSON
 			var progress: float = clampf(float(threat.get("progress", 0.0)), 0.0, 1.0)
 			var pulse: float = 0.82 + 0.18 * sin(progress * TAU * 3.0)
 			draw_arc(pos, MARKER_RADIUS + 2.5, 0.0, TAU, PROGRESS_SEGMENTS, Color(0.0, 0.0, 0.0, 0.55), 5.0)

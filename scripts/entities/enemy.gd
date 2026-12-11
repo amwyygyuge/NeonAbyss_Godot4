@@ -19,6 +19,9 @@ const BOSS_PHASE1_SPIRAL: float = 1.05
 const BOSS_PHASE2_SPIRAL: float = 1.70
 const BOSS_PHASE1_PATTERN_CD: float = 1.55
 const BOSS_PHASE2_PATTERN_CD: float = 1.05
+## 首领弹幕前摇：先蓄能再开火，贴身近战也能读到弹幕即将到来。
+const BOSS_PATTERN_TELEGRAPH: float = 0.55
+const BOSS_PATTERN_TELEGRAPH_PHASE2: float = 0.48
 
 ## 两套伤害通道分开缩放：接触只做走位税，预警招式才是真实威胁。
 const DIFFICULTY_CONTACT_SCALE: float = 0.18
@@ -124,6 +127,7 @@ var _boss_phase: int = 1
 ## 二阶段入场阈值：默认半血；第一章首领改成七成血以对齐三幕剧本。
 var boss_phase_two_ratio: float = 0.5
 var _boss_pattern_idx: int = 0
+var _pending_boss_pattern: int = -1
 var _boss_spiral_angle: float = 0.0
 
 var _sprite: Sprite3D = null
@@ -544,6 +548,7 @@ func force_stagger(duration: float = 3.5) -> void:
 	staggered_timer = maxf(staggered_timer, duration)
 	telegraph_timer = 0.0
 	telegraph_kind = ""
+	_pending_boss_pattern = -1
 	lunge_timer = 0.0
 	lunge_hit_done = true
 	_refresh_bars()
@@ -889,6 +894,7 @@ func _begin_telegraph(dur: float, kind: String, dir: Vector2, arena: Node = null
 	telegraph_timer = dur
 	telegraph_kind = kind
 	telegraph_ranged = ai_type in RANGED_TELEGRAPH_AI
+	_pending_boss_pattern = -1
 	lunge_dir = dir.normalized()
 	if telegraph_ranged and arena != null:
 		var player_node: Node = arena.get("player")
@@ -914,7 +920,11 @@ func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node)
 				var bdir: Vector2 = dir.rotated(float(bi) * 0.24)
 				arena.call("spawn_projectile", pos2d + bdir * 26.0, bdir, 215.0, attack_damage, GameData.COLOR_ABYSS_GREEN, false, 8.2, 0, 4.6, false, 0.0, 12.0, false, "eldritch_orb")
 		"boss":
-			if kind == "boss_tentacle_sweep":
+			if _pending_boss_pattern >= 0:
+				var pattern: int = _pending_boss_pattern
+				_pending_boss_pattern = -1
+				_fire_boss_pattern(pattern, player_pos, dir, arena)
+			elif kind == "boss_tentacle_sweep":
 				lunge_timer = 0.26
 				lunge_hit_done = false
 				lunge_parryable = true
@@ -1132,56 +1142,67 @@ func _step_boss(delta: float, player_pos: Vector2, dir: Vector2, dist: float, ar
 
 	_boss_spiral_angle += delta * boss_spiral_speed()
 	_shoot_timer -= cadence_delta(delta)
-	if _shoot_timer <= 0.0:
-		_boss_pattern_idx = (_boss_pattern_idx + 1) % 3
-		if _boss_phase == 1:
-			_shoot_timer = boss_pattern_cooldown()
-			match _boss_pattern_idx:
-				0:
-					AudioSfx.play("enemy_shoot", 0.08, 3.0)
-					if arena.get("vfx") != null:
-						arena.get("vfx").spawn_ring(pos2d, 18.0, 96.0, GameData.COLOR_ABYSS_PURPLE, 0.28, 3.5)
-					for i in range(12):
-						var ang: float = _boss_spiral_angle + float(i) * (TAU / 12.0)
-						var s_d := Vector2.from_angle(ang)
-						var c: Color = GameData.COLOR_ABYSS_CRIMSON if i % 2 == 0 else GameData.COLOR_ABYSS_GREEN
-						arena.call("spawn_projectile", pos2d + s_d * 42.0, s_d, 255.0, 16.0, c, false, 8.6, 0, 5.2, false, 0.0, 14.0, false, "eldritch_orb")
-				1:
-					AudioSfx.play("enemy_shoot", 0.08, 3.5)
-					if arena.get("vfx") != null:
-						arena.get("vfx").spawn_muzzle_flash(pos2d + dir * 44.0, dir, GameData.COLOR_ABYSS_CRIMSON, 1.55)
-					for i in range(-2, 3):
-						var s_d := dir.rotated(float(i) * 0.16)
-						arena.call("spawn_projectile", pos2d + s_d * 44.0, s_d, 355.0, 16.0, GameData.COLOR_ABYSS_CRIMSON, false, 8.2, 0, 4.5, false, 0.0, 14.0, false, "eyeball_bolt")
-				2:
-					for i in range(3):
-						var offset := Vector2.from_angle(randf() * TAU) * randf_range(0.0, 130.0)
-						arena.call("spawn_hazard_zone", player_pos + offset, 80.0, 22.0, 0.96, GameData.COLOR_ABYSS_PURPLE)
-		else:
-			_shoot_timer = boss_pattern_cooldown()
-			match _boss_pattern_idx:
-				0:
-					AudioSfx.play("enemy_shoot", 0.08, 3.5)
-					if arena.get("vfx") != null:
-						arena.get("vfx").spawn_ring(pos2d, 20.0, 118.0, GameData.COLOR_ABYSS_CRIMSON, 0.30, 4.0)
-					for i in range(18):
-						var ang: float = _boss_spiral_angle + float(i) * (TAU / 18.0)
-						var s_d := Vector2.from_angle(ang)
-						var spd: float = 295.0 if i % 2 == 0 else 220.0
-						var c: Color = GameData.COLOR_ABYSS_CRIMSON if i % 2 == 0 else GameData.COLOR_ABYSS_PURPLE
-						var st: String = "reaper_crescent" if i % 2 == 0 else "eldritch_orb"
-						arena.call("spawn_projectile", pos2d + s_d * 46.0, s_d, spd, 18.0, c, false, 8.6, 0, 5.5, false, 0.0, 16.0, false, st)
-				1:
-					AudioSfx.play("enemy_shoot", 0.08, 4.0)
-					if arena.get("vfx") != null:
-						arena.get("vfx").spawn_muzzle_flash(pos2d + dir * 46.0, dir, GameData.COLOR_ABYSS_GREEN, 1.7)
-					for i in range(-3, 4):
-						var s_d := dir.rotated(float(i) * 0.13)
-						arena.call("spawn_projectile", pos2d + s_d * 46.0, s_d, 385.0, 18.0, GameData.COLOR_ABYSS_GREEN, false, 8.2, 0, 4.5, false, 0.0, 15.0, false, "eyeball_bolt")
-				2:
-					for i in range(4):
-						var offset := Vector2.from_angle(float(i) * (TAU * 0.25) + _time) * 95.0
-						arena.call("spawn_hazard_zone", player_pos + offset, 84.0, 24.0, 0.84, GameData.COLOR_ABYSS_CRIMSON)
+	if _shoot_timer > 0.0:
+		return
+	_boss_pattern_idx = (_boss_pattern_idx + 1) % 3
+	var windup: float = BOSS_PATTERN_TELEGRAPH_PHASE2 if _boss_phase == 2 else BOSS_PATTERN_TELEGRAPH
+	_shoot_timer = maxf(0.2, boss_pattern_cooldown() - windup)
+	var kind: String = "unblockable" if _boss_pattern_idx == 2 else "parryable"
+	var cue_col: Color = GameData.COLOR_ABYSS_CRIMSON if kind == "unblockable" else GameData.COLOR_GOLD
+	_begin_telegraph(windup, kind, dir, arena)
+	_pending_boss_pattern = _boss_pattern_idx
+	AudioSfx.play("warn_parry" if kind == "parryable" else "warn_unblock", 0.04, 0.0)
+	if arena.get("vfx") != null:
+		arena.get("vfx").spawn_ring(pos2d, 18.0, 132.0, cue_col, 0.30, 4.0)
+
+
+func _fire_boss_pattern(pattern_idx: int, player_pos: Vector2, dir: Vector2, arena: Node) -> void:
+	if _boss_phase == 1:
+		match pattern_idx:
+			0:
+				AudioSfx.play("enemy_shoot", 0.08, 3.0)
+				if arena.get("vfx") != null:
+					arena.get("vfx").spawn_ring(pos2d, 18.0, 96.0, GameData.COLOR_ABYSS_PURPLE, 0.28, 3.5)
+				for i in range(12):
+					var ang: float = _boss_spiral_angle + float(i) * (TAU / 12.0)
+					var s_d := Vector2.from_angle(ang)
+					var c: Color = GameData.COLOR_ABYSS_CRIMSON if i % 2 == 0 else GameData.COLOR_ABYSS_GREEN
+					arena.call("spawn_projectile", pos2d + s_d * 42.0, s_d, 255.0, 16.0, c, false, 8.6, 0, 5.2, false, 0.0, 14.0, false, "eldritch_orb")
+			1:
+				AudioSfx.play("enemy_shoot", 0.08, 3.5)
+				if arena.get("vfx") != null:
+					arena.get("vfx").spawn_muzzle_flash(pos2d + dir * 44.0, dir, GameData.COLOR_ABYSS_CRIMSON, 1.55)
+				for i in range(-2, 3):
+					var s_d := dir.rotated(float(i) * 0.16)
+					arena.call("spawn_projectile", pos2d + s_d * 44.0, s_d, 355.0, 16.0, GameData.COLOR_ABYSS_CRIMSON, false, 8.2, 0, 4.5, false, 0.0, 14.0, false, "eyeball_bolt")
+			2:
+				for i in range(3):
+					var offset := Vector2.from_angle(randf() * TAU) * randf_range(0.0, 130.0)
+					arena.call("spawn_hazard_zone", player_pos + offset, 80.0, 22.0, 0.96, GameData.COLOR_ABYSS_PURPLE)
+	else:
+		match pattern_idx:
+			0:
+				AudioSfx.play("enemy_shoot", 0.08, 3.5)
+				if arena.get("vfx") != null:
+					arena.get("vfx").spawn_ring(pos2d, 20.0, 118.0, GameData.COLOR_ABYSS_CRIMSON, 0.30, 4.0)
+				for i in range(18):
+					var ang: float = _boss_spiral_angle + float(i) * (TAU / 18.0)
+					var s_d := Vector2.from_angle(ang)
+					var spd: float = 295.0 if i % 2 == 0 else 220.0
+					var c: Color = GameData.COLOR_ABYSS_CRIMSON if i % 2 == 0 else GameData.COLOR_ABYSS_PURPLE
+					var st: String = "reaper_crescent" if i % 2 == 0 else "eldritch_orb"
+					arena.call("spawn_projectile", pos2d + s_d * 46.0, s_d, spd, 18.0, c, false, 8.6, 0, 5.5, false, 0.0, 16.0, false, st)
+			1:
+				AudioSfx.play("enemy_shoot", 0.08, 4.0)
+				if arena.get("vfx") != null:
+					arena.get("vfx").spawn_muzzle_flash(pos2d + dir * 46.0, dir, GameData.COLOR_ABYSS_GREEN, 1.7)
+				for i in range(-3, 4):
+					var s_d := dir.rotated(float(i) * 0.13)
+					arena.call("spawn_projectile", pos2d + s_d * 46.0, s_d, 385.0, 18.0, GameData.COLOR_ABYSS_GREEN, false, 8.2, 0, 4.5, false, 0.0, 15.0, false, "eyeball_bolt")
+			2:
+				for i in range(4):
+					var offset := Vector2.from_angle(float(i) * (TAU * 0.25) + _time) * 95.0
+					arena.call("spawn_hazard_zone", player_pos + offset, 84.0, 24.0, 0.84, GameData.COLOR_ABYSS_CRIMSON)
 
 
 func get_move_speed() -> float:
