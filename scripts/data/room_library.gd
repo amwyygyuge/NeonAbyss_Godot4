@@ -105,20 +105,21 @@ const STAGE_BLUEPRINTS: Dictionary = {
 			{"pos": Vector2(-440.0, 300.0),  "size": Vector2(148.0, 148.0), "height": 3.35, "kind": "anchor_pillar"},
 			{"pos": Vector2(440.0, 300.0),   "size": Vector2(148.0, 148.0), "height": 3.35, "kind": "anchor_pillar"},
 		],
-		# Destructible 3D tactical cover props clustered in natural helipad service bays
+		# Destructible 3D tactical cover props clustered in asymmetric narrative zones:
+		# North = Flight-Control Terminals, West = Heavy Cargo Bay, East = Triage Med-Station, South = Staging Crates
 		"props": [
-			{"prop": "terminal", "pos": Vector2(-360.0, -820.0),  "rot": 12.0,  "h": 1.72, "r": 46.0, "hp": 115.0},
-			{"prop": "terminal", "pos": Vector2(360.0, -820.0),   "rot": -12.0, "h": 1.72, "r": 46.0, "hp": 115.0},
-			{"prop": "gurney",   "pos": Vector2(-1180.0, -680.0), "rot": 22.0,  "h": 1.15, "r": 56.0, "hp": 76.0},
-			{"prop": "gurney",   "pos": Vector2(1180.0, -680.0),  "rot": -26.0, "h": 1.15, "r": 56.0, "hp": 76.0},
-			{"prop": "crate",    "pos": Vector2(-1240.0, -60.0),  "rot": 18.0,  "h": 0.96, "r": 46.0, "hp": 94.0},
-			{"prop": "crate",    "pos": Vector2(1240.0, 60.0),    "rot": -28.0, "h": 0.96, "r": 46.0, "hp": 94.0},
-			{"prop": "crate",    "pos": Vector2(-1180.0, 720.0),  "rot": 36.0,  "h": 0.96, "r": 46.0, "hp": 94.0},
-			{"prop": "terminal", "pos": Vector2(1180.0, 720.0),   "rot": -68.0, "h": 1.68, "r": 46.0, "hp": 115.0},
-			{"prop": "crate",    "pos": Vector2(-460.0, 860.0),   "rot": 8.0,   "h": 0.94, "r": 46.0, "hp": 92.0},
-			{"prop": "crate",    "pos": Vector2(460.0, 860.0),    "rot": -14.0, "h": 0.94, "r": 46.0, "hp": 92.0},
-			{"prop": "gurney",   "pos": Vector2(-1060.0, 220.0),  "rot": 74.0,  "h": 1.15, "r": 56.0, "hp": 76.0},
-			{"prop": "crate",    "pos": Vector2(1060.0, -240.0),  "rot": -42.0, "h": 0.96, "r": 46.0, "hp": 94.0},
+			{"prop": "terminal", "pos": Vector2(-390.0, -830.0),  "rot": 18.0,  "h": 1.72, "r": 46.0, "hp": 115.0},
+			{"prop": "terminal", "pos": Vector2(320.0, -805.0),   "rot": -24.0, "h": 1.72, "r": 46.0, "hp": 115.0},
+			{"prop": "crate",    "pos": Vector2(-1210.0, -640.0), "rot": 14.0,  "h": 0.98, "r": 46.0, "hp": 94.0},
+			{"prop": "crate",    "pos": Vector2(-1080.0, -560.0), "rot": -28.0, "h": 0.92, "r": 46.0, "hp": 94.0},
+			{"prop": "crate",    "pos": Vector2(-1240.0, -40.0),  "rot": 22.0,  "h": 0.96, "r": 46.0, "hp": 94.0},
+			{"prop": "crate",    "pos": Vector2(-1150.0, 690.0),  "rot": 38.0,  "h": 0.96, "r": 46.0, "hp": 94.0},
+			{"prop": "gurney",   "pos": Vector2(1170.0, -670.0),  "rot": -32.0, "h": 1.15, "r": 56.0, "hp": 76.0},
+			{"prop": "gurney",   "pos": Vector2(1070.0, -220.0),  "rot": -78.0, "h": 1.15, "r": 56.0, "hp": 76.0},
+			{"prop": "terminal", "pos": Vector2(1220.0, 120.0),   "rot": -96.0, "h": 1.68, "r": 46.0, "hp": 115.0},
+			{"prop": "gurney",   "pos": Vector2(1130.0, 690.0),   "rot": 19.0,  "h": 1.15, "r": 56.0, "hp": 76.0},
+			{"prop": "crate",    "pos": Vector2(-510.0, 855.0),   "rot": 11.0,  "h": 0.94, "r": 46.0, "hp": 92.0},
+			{"prop": "terminal", "pos": Vector2(490.0, 845.0),    "rot": -162.0,"h": 1.66, "r": 46.0, "hp": 115.0},
 		],
 		"spawn_points": [
 			Vector2(0.0, 0.0),         # Index 0: Directly over the Central Abyssal Containment Pit! (Boss emerges here!)

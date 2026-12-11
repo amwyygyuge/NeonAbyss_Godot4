@@ -28,6 +28,7 @@ uniform float pit_radius = 2.45;
 uniform float wetness = 1.0; // 0 = 干燥场地（剧场章节），1 = 雨夜水洼
 uniform float edge_hazard = 1.0; // 0 = 无黄黑警示边（剧场台面），1 = 停机坪边带
 uniform float compat_boost = 0.0; // 1.0 on WebGL2 gl_compatibility
+uniform float fake_reflection_strength = 0.28; // Auto-raised when SSR is off (Desktop Low/Med & Web)
 
 // --- SAN & Wave Escalation Uniforms (Driven by Arena3DStage.set_san_visual_state / set_stage_intensity) ---
 uniform float time_sec = 0.0;
@@ -41,6 +42,38 @@ float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
 	p += dot(p, p + 45.32);
 	return fract(p.x * p.y);
+}
+
+vec2 hash22(vec2 p) {
+	float n = hash21(p);
+	return vec2(n, hash21(p + vec2(37.2, 17.9)));
+}
+
+float sd_segment(vec2 p, vec2 a, vec2 b) {
+	vec2 pa = p - a;
+	vec2 ba = b - a;
+	float h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
+	return length(pa - ba * h);
+}
+
+// Organic jittered raindrop ripples (eliminates uniform square-grid circle repetition)
+float rain_ripple_layer(vec2 wp, float cell_scale, float speed, float active_prob) {
+	vec2 scaled = wp * cell_scale;
+	vec2 cid = floor(scaled);
+	vec2 local = fract(scaled) - 0.5;
+	float h = hash21(cid);
+	if (h > active_prob) {
+		return 0.0;
+	}
+	vec2 jitter = (hash22(cid + vec2(5.7, 9.1)) - 0.5) * 0.46;
+	float cycle = floor(time_sec * speed + h * 19.3);
+	// Re-jitter position each raindrop cycle so drops never repeatedly hit the same spot
+	vec2 drop_center = jitter * 0.55 + (hash22(cid + vec2(cycle * 1.7, cycle * 3.1)) - 0.5) * 0.34;
+	float phase = fract(time_sec * speed + h * 19.3);
+	float max_r = mix(0.18, 0.32, hash21(cid + vec2(cycle, 2.3)));
+	float d = abs(length(local - drop_center) - phase * max_r);
+	float ring = (1.0 - smoothstep(0.010, 0.036, d)) * pow(1.0 - phase, 1.6);
+	return ring;
 }
 
 float value_noise(vec2 p) {
@@ -108,6 +141,18 @@ void fragment() {
 	float seam_mask = 1.0 - smoothstep(0.018, 0.045, min(panel_cell.x, panel_cell.y));
 	base_albedo *= mix(1.0, 0.48, seam_mask);
 
+	//    c) 4 Armored Energy Conduit Channels linking the 4 anchor pillars (±4.4, ±3.0) to the central pit!
+	vec2 ap = abs(wp);
+	vec2 pillar_pt = vec2(4.4, 3.0);
+	vec2 conduit_dir = normalize(pillar_pt);
+	vec2 pit_port_pt = conduit_dir * (pit_radius + 0.25);
+	float conduit_d = sd_segment(ap, pit_port_pt, pillar_pt);
+	float conduit_trench = (1.0 - smoothstep(0.11, 0.16, conduit_d)) * edge_hazard;
+	float conduit_core = (1.0 - smoothstep(0.016, 0.042, conduit_d)) * edge_hazard;
+	base_albedo = mix(base_albedo, base_albedo * 0.42, conduit_trench * 0.85);
+	base_metal = mix(base_metal, 0.85, conduit_trench * 0.7);
+	base_rough = mix(base_rough, 0.24, conduit_trench * 0.6);
+
 	// 4. Perimeter hazard stripe border near rooftop edge (central dashed helipad ring removed for cleaner combat readability)
 	vec2 edge_dist = arena_half_world - abs(wp);
 	float near_edge = 1.0 - smoothstep(0.48, 0.54, min(edge_dist.x, edge_dist.y));
@@ -117,30 +162,36 @@ void fragment() {
 	vec3 hazard_col = mix(vec3(0.06, 0.07, 0.09), vec3(0.88, 0.64, 0.10), diag_stripe);
 	base_albedo = mix(base_albedo, hazard_col, hazard_band * 0.82);
 
-	// 5. Procedural Rain Puddles & Fake Wet Neon Specular Glints (looks wet even in WebGL2!)
+	// 5. Procedural Rain Puddles & Organic Jittered Raindrop Ripples (SSR-free safe!)
 	float puddle_n = fbm(wp * 0.28 + vec2(3.1, -1.7));
-	float puddle_mask = smoothstep(0.54, 0.68, puddle_n) * (1.0 - in_corridor * 0.75) * wetness;
-	// Raindrop ripples in puddles
-	float ripple_phase = fract(time_sec * 1.45 + hash21(floor(wp * 1.8)) * 6.28);
-	vec2 r_cell = fract(wp * 1.8) - 0.5;
-	float ripple = (1.0 - smoothstep(0.02, 0.07, abs(length(r_cell) - ripple_phase * 0.45))) * (1.0 - ripple_phase);
+	float puddle_mask = smoothstep(0.48, 0.74, puddle_n) * (1.0 - in_corridor * 0.75) * (1.0 - conduit_trench * 0.8) * wetness;
+	float ripple = rain_ripple_layer(wp, 1.35, 1.15, 0.36);
+	if (compat_boost < 0.5) {
+		ripple = max(ripple, rain_ripple_layer(wp + vec2(11.3, 4.7), 2.15, 1.55, 0.28) * 0.72);
+	}
 
 	base_albedo *= mix(1.0, 0.68, puddle_mask);
-	base_rough = mix(base_rough, 0.09 + ripple * 0.14, puddle_mask);
+	base_rough = mix(base_rough, 0.08 + ripple * 0.18, puddle_mask);
 	base_metal = mix(base_metal, 0.55, puddle_mask * 0.5);
 
 	// Emissive channel accumulator
 	vec3 emissive_acc = vec3(0.0);
 
+	// Conduit energy flow: calm inward cyan pulse normally; reverses outward into crimson-violet on breach/madness
+	float flow_dir = mix(1.0, -1.0, clamp(abyss_breach * 1.15, 0.0, 1.0));
+	float flow_wave = 0.55 + 0.45 * sin(dist_center * 3.8 + time_sec * 4.2 * flow_dir);
+	vec3 conduit_col = mix(vec3(0.0, 0.78, 0.96), vec3(0.92, 0.18, 0.46), clamp(abyss_breach * 0.85 + san_madness * 0.45, 0.0, 1.0));
+	emissive_acc += conduit_col * conduit_core * (0.48 + flow_wave * 0.52 + san_cyber_overclock * 0.45);
+
 	// Subtle glowing pit lip + neon reflections in puddles
 	float pit_rim_glow = 1.0 - smoothstep(pit_radius - 0.05, pit_radius + 0.55, dist_center);
 	vec3 pit_glow_col = mix(vec3(0.56, 0.16, 0.96), vec3(1.0, 0.14, 0.36), abyss_breach * 0.75);
 	float pit_pulse = 0.78 + 0.22 * sin(time_sec * (3.2 + abyss_breach * 4.5));
-	emissive_acc += pit_glow_col * pit_rim_glow * (1.15 + abyss_breach * 1.1 + compat_boost * 0.65) * pit_pulse;
+	emissive_acc += pit_glow_col * pit_rim_glow * (1.05 + abyss_breach * 1.1 + compat_boost * 0.55) * pit_pulse;
 
-	// Puddle fake skylight neon reflection sheen (compensates for no SSR on WebGL2!)
-	vec3 neon_reflect = mix(vec3(0.0, 0.42, 0.62), vec3(0.68, 0.12, 0.42), smoothstep(-6.0, 6.0, wp.x));
-	emissive_acc += neon_reflect * puddle_mask * (0.10 + compat_boost * 0.26 + ripple * 0.22);
+	// Puddle fake skylight neon reflection sheen (active whenever SSR is disabled — Desktop Low/Med & Web!)
+	vec3 neon_reflect = mix(vec3(0.0, 0.42, 0.64), vec3(0.68, 0.12, 0.44), smoothstep(-6.0, 6.0, wp.x));
+	emissive_acc += neon_reflect * puddle_mask * (fake_reflection_strength + ripple * 0.09);
 
 	// =========================================================================
 	// 6. SAN-REACTIVE FLOOR MORPH HOOKS (High-SAN Cyber Grid <-> Low-SAN Abyss)

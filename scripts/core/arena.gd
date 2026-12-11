@@ -142,6 +142,7 @@ func preview_stage(stage_id: String) -> void:
 	var stage_data: RoomData = RoomLibrary.get_stage(stage_id)
 	stage.load_room(stage_data)
 	stage.reset_camera(Vector2.ZERO)
+	stage.set_vista_mode(true, true)
 	# 标题页已经建过同一个房间：首局直接复用，省掉一次整场 GLB/灯光/材质重建。
 	_stage_preview_ready = true
 
@@ -153,6 +154,7 @@ func prepare_preview_async(stage_id: String, on_progress: Callable = Callable())
 	var stage_data: RoomData = RoomLibrary.get_stage(stage_id)
 	await stage.prepare_room_async(stage_data, on_progress)
 	stage.reset_camera(Vector2.ZERO)
+	stage.set_vista_mode(true, true)
 	_stage_preview_ready = true
 
 
@@ -237,7 +239,11 @@ func start_new_run(stage_id: String = "", record_start: bool = true) -> void:
 	stage.set_stage_intensity(0)
 	var safe_spawn: Vector2 = stage.resolve_obstacle_push(st_data.player_spawn, player.radius)
 	player.set_room_spawn(safe_spawn)
-	stage.reset_camera(safe_spawn)
+	if reuse_preview_stage:
+		# 从标题高空巡航景别平滑俯冲推进到战斗机位
+		stage.set_vista_mode(false, false)
+	else:
+		stage.reset_camera(safe_spawn)
 	stage.nav.update_flow_to(safe_spawn, true)
 	_on_wave_started()
 
@@ -418,7 +424,9 @@ func return_to_title() -> void:
 	shop_mgr.reset_for_run()
 	player.reset_for_run()
 	stage.set_stage_intensity(0)
+	stage.restore_all_props()
 	stage.reset_camera(Vector2.ZERO)
+	stage.set_vista_mode(true, true)
 	stage.nav.update_flow_to(Vector2.ZERO, true)
 	director.state = RunDirector.StageState.ENTERING
 	room_transition_updated.emit(0.0)
