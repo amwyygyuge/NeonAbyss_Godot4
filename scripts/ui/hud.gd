@@ -64,7 +64,6 @@ var _coach_label: Label = null
 var _coach_timer: float = 0.0
 var _coach_fade: float = 0.0
 var _minimap: _TacticalMinimap = null
-var _telegraph_overlay: _TelegraphOverlay = null
 var _chain_box: VBoxContainer = null
 var _chain_label: Label = null
 var _chain_bar: ColorRect = null
@@ -845,11 +844,6 @@ func _build_ui() -> void:
 	_build_pause_screen()
 	# 5. Result Screen
 	_build_result_screen()
-	# 6. 远程弹幕前摇预警（屏幕空间，盖在刀光与角色之上）
-	_telegraph_overlay = _TelegraphOverlay.new()
-	_telegraph_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_telegraph_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_root.add_child(_telegraph_overlay)
 
 func _build_title_screen() -> void:
 	_title_panel = Control.new()
@@ -2050,36 +2044,3 @@ class _TacticalMinimap extends Control:
 
 func set_pause_build_summary(summary: Dictionary) -> void:
 	_pause_build_label.text = BuildSummaryFormatter.format_summary(summary)
-
-
-func update_telegraph_threats(threats: Array) -> void:
-	if _telegraph_overlay != null:
-		_telegraph_overlay.set_threats(threats)
-
-
-class _TelegraphOverlay extends Control:
-	const OFFSCREEN_ARROW_HALF: float = 9.0
-	const OFFSCREEN_ARROW_LENGTH: float = 13.0
-	const PULSE_HZ: float = 4.0
-
-	var _threats: Array = []
-
-	func set_threats(threats: Array) -> void:
-		_threats = threats
-		queue_redraw()
-
-	func _draw() -> void:
-		var now: float = float(Time.get_ticks_msec()) * 0.001
-		var pulse: float = 0.78 + 0.22 * sin(now * TAU * PULSE_HZ)
-		for threat in _threats:
-			var pos: Vector2 = threat.get("pos", Vector2.ZERO)
-			var kind: String = str(threat.get("kind", "parryable"))
-			var is_gold: bool = kind == "parryable" or kind == "boss_tentacle_sweep"
-			var col: Color = GameData.COLOR_GOLD if is_gold else GameData.COLOR_ABYSS_CRIMSON
-			var edge_dir: Vector2 = threat.get("edge_dir", Vector2.DOWN)
-			var side: Vector2 = Vector2(-edge_dir.y, edge_dir.x) * OFFSCREEN_ARROW_HALF
-			var tip: Vector2 = pos + edge_dir * OFFSCREEN_ARROW_LENGTH
-			var base: Vector2 = pos - edge_dir * (OFFSCREEN_ARROW_LENGTH * 0.35)
-			var points: PackedVector2Array = PackedVector2Array([base + side, tip, base - side])
-			draw_polyline(points, Color(0.0, 0.0, 0.0, 0.65), 5.0)
-			draw_polyline(points, Color(col.r, col.g, col.b, pulse), 3.0)

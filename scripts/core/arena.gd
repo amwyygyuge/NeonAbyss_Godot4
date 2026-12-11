@@ -18,8 +18,6 @@ signal chain_updated(chain_count: int, chain_ratio: float)
 signal style_updated(rank_id: String, rank_title: String, rank_color: Color, rank_ratio: float, parries: int, executions: int)
 signal radar_updated(player_pos: Vector2, player_angle: float, enemy_points: Array, hostiles_count: int)
 signal radar_layout_updated(half_size: Vector2, solid_walls: Array[Rect2], interactable_points: Array)
-## 远程弹幕前摇的屏幕空间预警环（位置/金红/进度），由 HUD 叠加在刀光与角色之上。
-signal telegraph_updated(threats: Array)
 signal room_reward_triggered(reward_type: String, pool_mode: String)
 signal shop_requested()
 signal credits_updated(credits: int)
@@ -36,8 +34,6 @@ const MELEE_IMPACT_FRAME_STRENGTH: Dictionary = {
 ## 敌人身体分离：追击速度最高 250 px/s，推离必须能在这股速度下把重叠真正推开。
 const ENEMY_SEPARATION_PUSH: float = 8.0
 const ENEMY_SEPARATION_GAP: float = 10.0
-## 远程预警环贴屏幕边缘时保留的安全边距（像素）。
-const TELEGRAPH_SCREEN_MARGIN: float = 46.0
 ## 斩杀冲击波只负责把周围敌人推进连锁处决线，伤害压到象征性。
 const EXEC_SHOCKWAVE_RADIUS: float = 155.0
 const EXEC_SHOCKWAVE_DAMAGE: float = 6.0
@@ -227,7 +223,6 @@ func start_new_run(stage_id: String = "", record_start: bool = true) -> void:
 		SaveManager.record_run_start()
 	AudioSfx.set_menu_duck(false)
 	chain_updated.emit(0, 0.0)
-	telegraph_updated.emit([])
 	_emit_style_rank()
 	room_transition_updated.emit(0.0)
 	interact_prompt_changed.emit(false, "", "", GameData.COLOR_CYBER_CYAN)
@@ -408,7 +403,6 @@ func _emit_radar_layout() -> void:
 
 func stop_run() -> void:
 	active = false
-	telegraph_updated.emit([])
 	interact_prompt_changed.emit(false, "", "", GameData.COLOR_CYBER_CYAN)
 	AudioSfx.stop_bgm(0.65)
 
@@ -428,7 +422,6 @@ func return_to_title() -> void:
 	stage.nav.update_flow_to(Vector2.ZERO, true)
 	director.state = RunDirector.StageState.ENTERING
 	room_transition_updated.emit(0.0)
-	telegraph_updated.emit([])
 	interact_prompt_changed.emit(false, "", "", GameData.COLOR_CYBER_CYAN)
 
 
@@ -776,38 +769,6 @@ func _process(delta: float) -> void:
 		if has_exec:
 			coach.notice_executable()
 		radar_updated.emit(p_pos, player.facing_angle, pts, _enemies.size())
-		telegraph_updated.emit(_build_telegraph_threats())
-
-
-func _build_telegraph_threats() -> Array:
-	var threats: Array = []
-	if stage == null or stage.camera == null:
-		return threats
-	var cam: Camera3D = stage.camera
-	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
-	if viewport_size.x <= 1.0 or viewport_size.y <= 1.0:
-		return threats
-	var margin: float = TELEGRAPH_SCREEN_MARGIN
-	var max_x: float = maxf(margin, viewport_size.x - margin)
-	var max_y: float = maxf(margin, viewport_size.y - margin)
-	for e in _enemies:
-		if not is_instance_valid(e) or e.telegraph_timer <= 0.0:
-			continue
-		var world: Vector3 = e.global_position + Vector3(0.0, e.get_telegraph_height(), 0.0)
-		if cam.is_position_behind(world):
-			continue
-		var screen: Vector2 = cam.unproject_position(world)
-		var clamped: Vector2 = Vector2(clampf(screen.x, margin, max_x), clampf(screen.y, margin, max_y))
-		var is_off: bool = not screen.is_equal_approx(clamped)
-		# 屏幕内的敌人已有本体高亮/底光圈；HUD 只保留屏幕外方向提示。
-		if not is_off:
-			continue
-		threats.append({
-			"pos": clamped,
-			"kind": e.telegraph_kind,
-			"edge_dir": (screen - clamped).normalized(),
-		})
-	return threats
 
 
 func _step_map_gimmick(delta: float) -> void:

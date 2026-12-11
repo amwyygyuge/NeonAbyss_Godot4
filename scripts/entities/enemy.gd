@@ -33,7 +33,7 @@ const LUNGE_DMG_MULT_UNBLOCKABLE: float = 1.25
 const SHOOTER_TWIN_SHOT_MULT: float = 0.85
 ## 收割者环形弹幕靠密度施压，单发低于突进。
 const REAPER_RING_DMG_MULT: float = 0.70
-## 远程弹幕前摇可读性：枪口蓄能球 + 屏幕空间预警环 + 起手音频，贴身近战也不怕被刀光遮住。
+## 远程弹幕前摇可读性：枪口蓄能球 + 起手音频，贴身近战也不怕被刀光遮住。
 const RANGED_TELEGRAPH_AI: Array[String] = ["shooter", "hazard_caster", "brood_caster"]
 const RANGED_WARN_RADIUS: float = 560.0
 const RANGED_WARN_VOL_DB: float = -7.0
@@ -496,11 +496,6 @@ func _build_charge_orb() -> void:
 	_charge_orb.material_override = _charge_orb_mat
 	_charge_orb.visible = false
 	add_child(_charge_orb)
-
-
-## HUD 屏幕空间预警箭头的高度：浮在敌人头顶，避免与高亮身体/红色底光糊在一起。
-func get_telegraph_height() -> float:
-	return _sprite_base_y + 0.85
 
 
 func is_executable() -> bool:
