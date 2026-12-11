@@ -44,8 +44,11 @@ const EXEC_SHOCKWAVE_STAGGER: float = 8.0
 const EXEC_CHAIN_SHOCKWAVE_RADIUS: float = 280.0
 const EXEC_CHAIN_SHOCKWAVE_DAMAGE: float = 12.0
 const EXEC_CHAIN_SHOCKWAVE_STAGGER: float = 18.0
-## Boss 斩杀不秒杀，只扣最大生命比例；随冲击波一起收一点。
+## Boss 处决扣最大生命比例；非 Boss 高于 20% 血量破防处决造成高额伤害 + 晕眩 + 重置架势条。
 const EXEC_BOSS_DAMAGE_RATIO: float = 0.05
+const EXEC_STAGGER_BREAK_DMG_RATIO: float = 0.28
+const EXEC_STAGGER_BREAK_STUN_SEC: float = 2.2
+const EXEC_BOSS_STUN_SEC: float = 1.5
 
 var stage: Arena3DStage = null
 var _stage_preview_ready: bool = false
@@ -1709,8 +1712,12 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 	add_zoom_punch(0.058)
 	request_impact_frame(ImpactFrameRequest.new(0.95, target_pos, GameData.COLOR_GOLD))
 
+	var is_lethal: bool = false
+	if target != null and is_instance_valid(target) and target is EnemyActor:
+		is_lethal = (target as EnemyActor).can_lethal_execute()
+
 	var slash_dir: Vector2 = (end_pos - start_pos).normalized() if start_pos.distance_squared_to(end_pos) > 4.0 else player.aim_dir
-	var exec_col: Color = GameData.COLOR_CYBER_MAGENTA if chain_idx >= 2 else GameData.COLOR_ABYSS_CRIMSON
+	var exec_col: Color = (GameData.COLOR_CYBER_MAGENTA if chain_idx >= 2 else GameData.COLOR_ABYSS_CRIMSON) if is_lethal else GameData.COLOR_GOLD
 	vfx.spawn_beam(start_pos, end_pos, exec_col, 24.0, 0.28)
 	vfx.spawn_cross_cut(target_pos, slash_dir.angle() + 0.55, GameData.COLOR_GOLD, 210.0, 0.20)
 	vfx.spawn_cross_cut(target_pos, slash_dir.angle() - 0.55, exec_col, 210.0, 0.20)
@@ -1718,20 +1725,32 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 	vfx.spawn_ring(target_pos, 14.0, 165.0, exec_col, 0.34, 5.0)
 	vfx.spawn_glitch_cubes(target_pos, GameData.COLOR_CYBER_CYAN, 14)
 
-	var label_txt: String = ("连锁斩杀 ×%d！！" % chain_idx) if chain_idx >= 2 else "斩杀！瞬闪连斩"
-	vfx.spawn_text(target_pos + Vector2(0, -42), label_txt, GameData.COLOR_GOLD if chain_idx >= 2 else exec_col, true)
+	var label_txt: String
+	if is_lethal:
+		label_txt = ("连锁斩杀 ×%d！！" % chain_idx) if chain_idx >= 2 else "斩杀！瞬闪连斩"
+	else:
+		label_txt = "破防重创！晕眩"
+	vfx.spawn_text(target_pos + Vector2(0, -42), label_txt, GameData.COLOR_GOLD if (not is_lethal or chain_idx >= 2) else exec_col, true)
 	add_style_points("execute_" + str(chain_idx), 32.0 + float(chain_idx) * 8.0)
 
-	# Execute target (instant kill for regular/elite, heavy chunk for Boss!)
+	# <=20% HP non-boss: lethal execution (instant kill).
+	# >20% HP staggered (or Boss): heavy damage + real stun + reset stagger bar!
 	if target != null and is_instance_valid(target) and target is EnemyActor:
 		var e := target as EnemyActor
-		if e.is_boss:
-			e.stagger = 0.0
-			e.staggered_timer = 0.0
-			var boss_exec_dmg: float = e.max_hp * EXEC_BOSS_DAMAGE_RATIO * (1.0 + player.staggered_dmg_bonus)
-			_apply_damage_to_enemy(e, boss_exec_dmg, slash_dir, true, GameData.COLOR_GOLD, 0.0)
-		else:
+		if e.can_lethal_execute():
 			_on_enemy_killed(e, slash_dir, true)
+		else:
+			release_attack_token(e)
+			e.reset_stagger()
+			var break_dmg: float
+			if e.is_boss:
+				break_dmg = e.max_hp * EXEC_BOSS_DAMAGE_RATIO * (1.0 + player.staggered_dmg_bonus)
+			else:
+				var raw_chunk: float = maxf(e.max_hp * EXEC_STAGGER_BREAK_DMG_RATIO, 55.0 * player.get_effective_damage_mult())
+				break_dmg = raw_chunk * (1.0 + player.staggered_dmg_bonus)
+			_apply_damage_to_enemy(e, break_dmg, slash_dir, true, GameData.COLOR_GOLD, 0.0, 220.0, 0.0, false, true)
+			if is_instance_valid(e) and e.hp > 0.0:
+				e.apply_stun(EXEC_BOSS_STUN_SEC if e.is_boss else EXEC_STAGGER_BREAK_STUN_SEC)
 
 	# Execution Shockwave: primes weakened enemies for Chain Execute without
 	# auto-staggering full-health packs into an infinite invuln loop!
@@ -1855,7 +1874,7 @@ func _apply_damage_to_enemy(
 		release_attack_token(e)
 		AudioSfx.play("stagger_break", 0.06, 0.0)
 		vfx.spawn_ring(e.pos2d, 8.0, e.radius * 3.0, GameData.COLOR_GOLD, 0.28, 4.0)
-		vfx.spawn_text(e.pos2d + Vector2(0, -34), "失衡！[U]斩杀", GameData.COLOR_GOLD, true)
+		vfx.spawn_text(e.pos2d + Vector2(0, -34), "破防！[U]重创/斩杀", GameData.COLOR_GOLD, true)
 		add_style_points("stagger_break", 18.0)
 		if is_heavy_melee and player.is_cyber_sync():
 			player.add_neural_mark(1)

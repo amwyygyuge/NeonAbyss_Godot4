@@ -128,6 +128,7 @@ func _run() -> void:
 	var attacker: EnemyActor = spawn_target(Vector2(60, 0))
 	arena.on_player_parry_melee(Vector2.ZERO, attacker, Vector2.RIGHT)
 	check(arena.shop_mgr.abyss_credits == 36, "parry grants +4 credits")
+	attacker.hp = attacker.max_hp * 0.15
 	arena.resolve_flash_execution(Vector2.ZERO, attacker.pos2d, attacker.pos2d + Vector2(30, 0), attacker, 1)
 	check(arena.shop_mgr.abyss_credits == 49, "flash execution grants +5 exec +8 kill = +13 credits")
 

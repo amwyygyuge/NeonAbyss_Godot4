@@ -171,19 +171,36 @@ func run_suite() -> void:
 	player.aim_dir = Vector2.RIGHT
 	check(arena.sweep_active_parry(player.pos2d, Vector2.RIGHT, 46.0) == 1 and tele_mob.telegraph_timer == 0.0, "gold telegraph flash beat accepts active parry")
 
-	# 路线1：斩杀条件收紧至失衡或 <=15% 残血；未买三连斩模组默认进入单斩冷却不可连环。
+	# 双段 [U] 机制：<=20% 血量可直接一击斩杀；>20% 血量打空架势触发破防重创 + 真实晕眩 + 重置架势条。
 	fresh()
 	var exec_mob: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(120.0, 0.0), 1.0)
 	exec_mob.hp = exec_mob.max_hp * 0.30
-	check(not exec_mob.is_executable(), "30% HP non-staggered enemy is no longer executable")
-	exec_mob.hp = exec_mob.max_hp * 0.14
-	check(exec_mob.is_executable(), "14% HP enemy becomes executable")
+	check(not exec_mob.is_executable(), "30% HP non-staggered enemy is not executable")
+	exec_mob.hp = exec_mob.max_hp * 0.20
+	check(exec_mob.is_executable() and exec_mob.can_lethal_execute(), "20% HP enemy is lethally executable")
 	var exec_mob2: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(140.0, 0.0), 1.0)
 	exec_mob2.force_stagger()
 	player._perform_flash_execute(exec_mob, arena)
+	check(not is_instance_valid(exec_mob) or exec_mob.is_queued_for_deletion(), "<=20% HP target is instantly killed by [U]")
 	var execs_after_first: int = arena.executions
 	player._perform_flash_execute(exec_mob2, arena)
 	check(arena.executions == execs_after_first, "default single execute enforces cooldown instead of free chaining")
+
+	# 架势条打空但血量 >20%：不秒杀，造成重创伤害 + 真实晕眩（无法移动）+ 重置架势条
+	fresh()
+	var tough_mob: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(120.0, 0.0), 1.0)
+	tough_mob.max_hp = 500.0
+	tough_mob.hp = 400.0 # 80% HP (> 20%)
+	tough_mob.force_stagger()
+	check(tough_mob.is_executable() and not tough_mob.can_lethal_execute(), "staggered >20% HP enemy is triggerable but non-lethal")
+	player._perform_flash_execute(tough_mob, arena)
+	check(is_instance_valid(tough_mob) and tough_mob.hp > 0.0 and tough_mob.hp < 400.0, "staggered >20% HP [U] deals heavy damage without instant kill")
+	check(is_equal_approx(tough_mob.stagger, 0.0) and not tough_mob.is_staggered(), "non-lethal stagger break resets stagger bar to 0")
+	check(tough_mob.is_stunned(), "non-lethal stagger break applies real stun")
+	var stunned_pos0: Vector2 = tough_mob.pos2d
+	tough_mob._knockback = Vector2.ZERO
+	tough_mob.step_enemy(0.25, player.pos2d, 0.0, arena)
+	check(tough_mob.pos2d.distance_to(stunned_pos0) < 0.5 and tough_mob.is_stunned(), "stunned enemy cannot move or attack during stun duration")
 
 	# AI 攻击令牌池限制同时近战前摇数量并强制错峰。
 	fresh()

@@ -35,8 +35,8 @@ const SHOOTER_TWIN_SHOT_MULT: float = 0.85
 const REAPER_RING_DMG_MULT: float = 0.70
 ## 远程弹幕前摇可读性：枪口蓄能球，贴身近战也不怕被刀光遮住。
 const RANGED_TELEGRAPH_AI: Array[String] = ["shooter", "hazard_caster", "brood_caster"]
-## 路线1：仅失衡或极低残血（<=15%）允许斩杀，不再平A两刀就全场可斩。
-const EXEC_LOW_HP_RATIO: float = 0.15
+## 血量 <=20% 才触发一击斩杀；高于 20% 但架势打空时触发破防重创 + 晕眩 + 重置架势条。
+const EXEC_LOW_HP_RATIO: float = 0.20
 ## 金招最后 0.14 秒爆白闪，锚定按 [L] 弹反的精准拍点。
 const PARRY_FLASH_LEAD: float = 0.14
 ## 未拿到攻击令牌的近战怪在外围环伺游走，不贴脸堆叠。
@@ -78,6 +78,7 @@ var hp: float = 88.0
 var max_stagger: float = 60.0
 var stagger: float = 0.0
 var staggered_timer: float = 0.0
+var stun_timer: float = 0.0
 var speed: float = 152.0
 var radius: float = 17.0
 var contact_damage: float = 5.0
@@ -184,6 +185,7 @@ func setup(id: String, spawn_pos: Vector2, difficulty_scale: float = 1.0) -> voi
 	max_stagger = float(cfg.get("stagger_max", 60.0)) * (1.0 if is_boss else (0.85 + 0.15 * difficulty_scale))
 	stagger = 0.0
 	staggered_timer = 0.0
+	stun_timer = 0.0
 	speed = float(cfg["speed"]) * (1.0 + (difficulty_scale - 1.0) * 0.16)
 	radius = float(cfg["radius"])
 	var diff_span: float = difficulty_scale - 1.0
@@ -601,14 +603,40 @@ func _build_telegraph_visuals() -> void:
 	_tele_ground_root.add_child(_tele_ground_fill)
 
 
+func can_lethal_execute() -> bool:
+	if hp <= 0.0 or is_launched_bomb or is_boss:
+		return false
+	return hp <= max_hp * EXEC_LOW_HP_RATIO
+
+
 func is_executable() -> bool:
 	if hp <= 0.0 or is_launched_bomb:
 		return false
 	if staggered_timer > 0.0:
 		return true
-	if is_boss:
-		return false
-	return hp <= max_hp * EXEC_LOW_HP_RATIO
+	return can_lethal_execute()
+
+
+func is_stunned() -> bool:
+	return stun_timer > 0.0
+
+
+func reset_stagger() -> void:
+	stagger = 0.0
+	staggered_timer = 0.0
+	_refresh_bars()
+
+
+func apply_stun(duration: float = 2.2) -> void:
+	if hp <= 0.0:
+		return
+	stun_timer = maxf(stun_timer, duration)
+	telegraph_timer = 0.0
+	telegraph_kind = ""
+	_pending_boss_pattern = -1
+	lunge_timer = 0.0
+	lunge_hit_done = true
+	_refresh_bars()
 
 
 func is_attacking_parryable() -> bool:
@@ -830,15 +858,26 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 			_sprite.rotation.z += delta * 18.0
 		return true
 
-	# 失衡窗口：只标记可斩杀，不再定身；敌人继续移动与出招。
+	# 失衡窗口：标记可触发 [U]（>20%血破防重创+晕眩；<=20%血直接斩杀）。
 	if staggered_timer > 0.0:
 		staggered_timer -= delta
 		if staggered_timer <= 0.0:
 			stagger = 0.0
 			_refresh_bars()
-	elif stagger > 0.0:
+	elif stagger > 0.0 and stun_timer <= 0.0:
 		stagger = maxf(0.0, stagger - delta * (14.0 if is_boss else 5.5))
 		_refresh_bars()
+
+	# Real Stun (from non-lethal stagger break [U]): completely halts movement & attacks!
+	if stun_timer > 0.0:
+		stun_timer = maxf(0.0, stun_timer - delta)
+		if _has_attack_token and arena != null and arena.has_method("release_attack_token"):
+			arena.call("release_attack_token", self)
+		if _knockback.length() > 1.0:
+			pos2d += _knockback * delta
+			_knockback = _knockback.lerp(Vector2.ZERO, minf(delta * 7.2, 1.0))
+		_clamp_and_sync_visuals(delta, (player_pos - pos2d).normalized(), arena)
+		return true
 
 	# Action Hitstun: reels backward, freezes animation & pauses aggression!
 	if _hitstun_timer > 0.0:
@@ -1113,10 +1152,10 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 	position = Arena3DStage.to_world(pos2d, 0.0)
 
 	if _sprite != null:
-		if not is_boss and _hitstun_timer <= 0.0:
+		if not is_boss and _hitstun_timer <= 0.0 and stun_timer <= 0.0:
 			_sprite.flip_h = dir.x < 0.0
 		if _has_sheet:
-			var freeze_anim: bool = staggered_timer > 0.0 or _hitstun_timer > 0.0
+			var freeze_anim: bool = staggered_timer > 0.0 or _hitstun_timer > 0.0 or stun_timer > 0.0
 			var fps: float = 0.0 if freeze_anim else ((68.0 if _boss_phase == 2 else _anim_fps) if is_boss else _anim_fps)
 			var total_f: float = float(_sheet_total_frames)
 			_anim_frame_f = fmod(_anim_frame_f + delta * fps, total_f)
@@ -1128,6 +1167,8 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 			var shake_amp: float = clampf(_hit_shake_timer / 0.16, 0.25, 1.0) * (0.06 if is_boss else 0.11)
 			jitter_x = sin(_time * 95.0) * shake_amp
 			jitter_z = cos(_time * 112.0) * shake_amp * 0.55
+		elif stun_timer > 0.0:
+			jitter_x = sin(_time * 32.0) * 0.055
 		elif staggered_timer > 0.0:
 			jitter_x = sin(_time * 48.0) * 0.04
 		_sprite.position = Vector3(jitter_x, _sprite_base_y + bob, jitter_z)
@@ -1140,6 +1181,9 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 				_sprite.modulate = Color(4.2, 4.2, 4.2, 1.0)
 			else:
 				_sprite.modulate = Color(3.2, 0.42, 0.85, 1.0)
+		elif stun_timer > 0.0:
+			var s_blink: float = 1.25 + 0.35 * sin(_time * 14.0)
+			_sprite.modulate = Color(s_blink * 1.15, s_blink * 1.05, s_blink * 0.45, 1.0)
 		elif staggered_timer > 0.0:
 			var p_blink: float = 1.45 + 0.45 * sin(_time * 18.0)
 			_sprite.modulate = Color(p_blink * 1.15, p_blink * 0.85, p_blink * 0.35, 1.0)
@@ -1223,11 +1267,12 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 		)
 
 	var can_exec: bool = is_executable()
+	var lethal_now: bool = can_lethal_execute()
 	if _exec_ring != null:
 		_exec_ring.visible = can_exec
 		if can_exec:
 			var s_pulse: float = 1.03 + 0.08 * sin(_time * 14.0)
-			var c_exec: Color = GameData.COLOR_GOLD if staggered_timer > 0.0 else Color(1.0, 0.14, 0.28, 1.0)
+			var c_exec: Color = Color(1.0, 0.14, 0.28, 1.0) if lethal_now else GameData.COLOR_GOLD
 			if _exec_ring_mat is ShaderMaterial:
 				_exec_ring.scale = Vector3(s_pulse, 1.0, s_pulse)
 				var rsm := _exec_ring_mat as ShaderMaterial
@@ -1240,7 +1285,7 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 	if _exec_diamond != null:
 		_exec_diamond.visible = can_exec
 		if can_exec:
-			var c_d: Color = GameData.COLOR_GOLD if staggered_timer > 0.0 else Color(1.0, 0.16, 0.30, 1.0)
+			var c_d: Color = Color(1.0, 0.16, 0.30, 1.0) if lethal_now else GameData.COLOR_GOLD
 			_exec_diamond.position.y = _bar_base_y + 0.32 + sin(_time * 9.0) * 0.06
 			if _exec_diamond_mat is ShaderMaterial:
 				var dsm := _exec_diamond_mat as ShaderMaterial
