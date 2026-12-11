@@ -98,17 +98,17 @@ func _run() -> void:
 	clean()
 	e = target(Vector2(60, 0))
 	check(player.active_melee_id == "cyber_katana" and player.get_melee_combo_max() == 3, "fixed original katana three-hit combo")
-	check(player.weapon_mount.trigger_katana_combo(1, false, false, false, Vector2.RIGHT, player, arena), "original katana starts swing")
+	check(player.weapon_mount.trigger_katana_combo(1, false, false, Vector2.RIGHT, player, arena), "original katana starts swing")
 	check(e.hp == e.max_hp, "current delayed melee hit preserved")
 	player.weapon_mount.step_pending_melee(0.1)
 	check(is_equal_approx(e.max_hp - e.hp, 22.0), "katana original22 damage with no Mk multiplier")
 	check(is_equal_approx(player.weapon_mount.melee_cooldown, 0.28), "katana original cadence")
 	player.weapon_mount.melee_cooldown = 0
 	var pr: Projectile = arena.spawn_projectile(Vector2(55, 0), Vector2.LEFT, 1, 1, Color.RED, false, 4, 0, 3, false, 0)
-	player.weapon_mount.trigger_katana_combo(3, false, false, false, Vector2.RIGHT, player, arena)
+	player.weapon_mount.trigger_katana_combo(3, false, false, Vector2.RIGHT, player, arena)
 	player.weapon_mount.step_pending_melee(0.1)
 	check(pr not in arena._projectiles, "katana third hit still cuts bullets")
-	check(not player.weapon_mount.trigger_katana_combo(1, true, false, false, Vector2.RIGHT, player, arena), "charge slash remains disabled")
+	check(not player.weapon_mount.trigger_katana_combo(1, true, false, Vector2.RIGHT, player, arena), "charge slash remains disabled")
 
 	# Relics
 	clean()
@@ -117,7 +117,7 @@ func _run() -> void:
 	player.on_parry_success()
 	check(e.hp == e.max_hp, "cthulhu relic no longer triggers on parry")
 	player.weapon_mount.melee_cooldown = 0
-	player.weapon_mount.trigger_katana_combo(3, false, false, false, Vector2.RIGHT, player, arena)
+	player.weapon_mount.trigger_katana_combo(3, false, false, Vector2.RIGHT, player, arena)
 	player.weapon_mount.step_pending_melee(0.1)
 	check(e.stagger > 22.0 and e.hp < e.max_hp, "cthulhu relic water ring rides the heavy finisher")
 
@@ -186,7 +186,6 @@ func _run() -> void:
 	m.reset()
 	m.trigger_dream_tide(arena)
 	player.pos2d = Vector2(100, 0)
-	check(arena.check_perfect_dodge_threat(player.pos2d), "tide perfect-dodge threat")
 	var san0: float = player.san
 	m.step(0.01, arena)
 	check(player.hp == PlayerActor.BASE_MAX_HP - 16 and is_equal_approx(player.san, san0 - 8), "tide damage16/SAN8")

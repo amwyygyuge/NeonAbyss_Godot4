@@ -955,7 +955,7 @@ func _build_title_screen() -> void:
 	info_card.add_child(info_vb)
 
 	var desc := Label.new()
-	desc.text = "• 太刀 [J] 充能副手弹药，重斩劈弹攒剑气，霰弹轰飞自爆虫。\n• 金光 [L] 弹反，红光 [K] 闪避入子弹时间，破防 [U] 瞬闪斩杀回血。"
+	desc.text = "• 太刀 [J] 充能副手弹药，重斩劈弹攒剑气，霰弹轰飞自爆虫。\n• 金光 [L] 弹反，红光 [K] 闪避，破防 [U] 瞬闪斩杀回血。"
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style_label(desc, 13, Color(0.92, 0.96, 1.0), 2)
 	info_vb.add_child(desc)

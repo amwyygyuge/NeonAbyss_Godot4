@@ -73,11 +73,6 @@ func on_boss_act_changed(act: int, def: Dictionary, boss: EnemyActor, arena: Com
 	pass
 
 
-## Feeds the perfect-dodge / bullet-time check with chapter-owned threats.
-func check_dodge_threat(p_pos: Vector2) -> bool:
-	return false
-
-
 ## True while a chapter object (egg sac, tumor...) still owes resolution: the
 ## wave cannot be cleared before it is dealt with.
 func is_wave_clear_blocked() -> bool:

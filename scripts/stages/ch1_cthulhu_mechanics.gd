@@ -2,7 +2,7 @@ class_name Ch1CthulhuMechanics
 extends StageMechanics
 
 ## Chapter 1 (CTHULHU-OS) Dedicated Battlefield Mechanics (Package 04):
-## 1. Abyssal Dream Tide (Wave 3+, every 16s from central pit, blocked by pillars, dashable for bullet-time)
+## 1. Abyssal Dream Tide (Wave 3+, every 16s from central pit, blocked by pillars)
 ## 2. Kickable Abyssal Canisters (2 per wave, launched at 760px/s by heavy/shotgun/rail, 155px 85 dmg + 75 stagger)
 ## 3. Star-Spawn Egg Sacs (30 HP, 4.2s hatch timer -> 2 spawn_larva unless destroyed for +15 ammo/+15 XP)
 ## 4. Boss Phase 2 R'lyeh Gaze / Slumbering Eye (420 HP weakpoint, -7 SAN/s when facing Boss, shatter -> -10% HP & 4.5s stagger)
@@ -365,14 +365,6 @@ func trigger_dream_tide(arena: CombatArena) -> Dictionary:
 		arena.vfx.spawn_ring(Vector2.ZERO, 60.0, 180.0, Color(0.32, 0.98, 0.66, 1.0), 0.35, 4.0)
 	AudioSfx.play("boss_alarm", 0.05, -4.0)
 	return r_entry
-
-
-func check_dodge_threat(p_pos: Vector2) -> bool:
-	var p_dist: float = p_pos.length()
-	for r in tide_rings:
-		if absf(p_dist - float(r.radius)) <= 56.0:
-			return true
-	return false
 
 
 func step(delta: float, arena: CombatArena) -> void:

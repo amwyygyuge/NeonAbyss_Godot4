@@ -23,9 +23,9 @@ const RULES: Dictionary = {
 	},
 	"dodge": {
 		"trigger": "crimson_telegraph",
-		"text": "红光不可格挡 · 按 [K] 闪避入子弹时间",
+		"text": "红光不可格挡 · 按 [K] 冲刺闪避",
 		"retry": "红光挡不住！按 [K] 冲出去",
-		"success": ["perfect_dodge"],
+		"success": ["dodge"],
 	},
 	"execute": {
 		"trigger": "enemy_executable",

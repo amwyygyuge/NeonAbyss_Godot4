@@ -47,7 +47,7 @@ func _run() -> void:
 	# 2. 红光闪避：成功解除二次提示
 	coach.notice_telegraph(CoachDirector.KIND_CRIMSON, Vector2.ZERO)
 	var count: int = hints.size()
-	coach.notice_success("perfect_dodge")
+	coach.notice_success("dodge")
 	coach.step(CoachDirector.RETRY_DELAY + 0.1)
 	check(hints.size() == count, "success clears the pending retry")
 

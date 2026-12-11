@@ -325,7 +325,7 @@ func _run() -> void:
 	arena._clear_entities()
 	player.on_parry_success()
 	var bullets_before: int = arena._projectiles.size()
-	player.weapon_mount.trigger_katana_combo(1, false, false, false, Vector2.RIGHT, player, arena)
+	player.weapon_mount.trigger_katana_combo(1, false, false, Vector2.RIGHT, player, arena)
 	player.weapon_mount.step_pending_melee(0.1)
 	check(arena._projectiles.size() == bullets_before + 1, "riposte wave spawns golden crescent projectile")
 	var wave: Projectile = arena._projectiles.back()

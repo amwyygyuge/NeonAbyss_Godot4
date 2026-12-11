@@ -297,7 +297,6 @@ func get_muzzle_pos2d(fallback_pos: Vector2) -> Vector2:
 func trigger_katana_combo(
 	combo_step: int,
 	is_iai: bool,
-	is_dash_counter: bool,
 	is_overdrive: bool,
 	dir: Vector2,
 	player: PlayerActor,
@@ -329,7 +328,7 @@ func trigger_katana_combo(
 	_melee_combo_sign = -swing_sign
 	_recoil_dist = -8.0 if is_iai else -4.5
 
-	var col: Color = GameData.COLOR_GOLD if (is_iai or is_dash_counter) else (GameData.COLOR_ABYSS_PURPLE if is_overdrive else GameData.COLOR_CYBER_CYAN)
+	var col: Color = GameData.COLOR_GOLD if is_iai else (GameData.COLOR_ABYSS_PURPLE if is_overdrive else GameData.COLOR_CYBER_CYAN)
 	var accent: Color = GameData.COLOR_CYBER_MAGENTA if is_overdrive else GameData.COLOR_CYBER_MAGENTA
 
 	var dmg_mult_step: float = 1.0
@@ -344,13 +343,6 @@ func trigger_katana_combo(
 		stagger_mult = 2.65
 		radius_mult = 1.28
 		arc_bonus = 28.0
-		launches_bomber = true
-		can_cut_bullets = true
-	elif is_dash_counter:
-		dmg_mult_step = 1.55
-		stagger_mult = 1.85
-		radius_mult = 1.15
-		arc_bonus = 20.0
 		launches_bomber = true
 		can_cut_bullets = true
 	elif is_finisher:
@@ -380,9 +372,9 @@ func trigger_katana_combo(
 
 	var force_crit: bool = parry_riposte
 	var roll: Dictionary = player.roll_damage(base_dmg, force_crit)
-	var is_crit_final: bool = bool(roll["crit"]) or is_dash_counter or force_crit or (is_iai and randf() < 0.35)
+	var is_crit_final: bool = bool(roll["crit"]) or force_crit or (is_iai and randf() < 0.35)
 	var final_dmg: float = float(roll["damage"]) if bool(roll["crit"]) else (base_dmg * player.crit_mult if is_crit_final else base_dmg)
-	var hit_col: Color = GameData.COLOR_GOLD if (parry_riposte or is_dash_counter) else col
+	var hit_col: Color = GameData.COLOR_GOLD if parry_riposte else col
 	var attack_dir: Vector2 = _aim_dir
 	_swing_dir = attack_dir
 	_melee_hit_timer = clampf((0.025 if parry_riposte else (0.065 if is_finisher else 0.040)) / sqrt(rate_scale), 0.018, 0.075)
@@ -416,7 +408,7 @@ func trigger_katana_combo(
 				can_cut_bullets,
 				stagger_val,
 				launches_bomber,
-				"riposte" if parry_riposte else ("dash_counter" if is_dash_counter else ("heavy" if is_finisher else "slash"))
+				"riposte" if parry_riposte else ("heavy" if is_finisher else "slash")
 			)
 
 		if parry_riposte and player.has_run_action("act_riposte_wave"):

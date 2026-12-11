@@ -4,7 +4,7 @@ extends Node3D
 ## 2.5D Pure-Keyboard Hardcore Action Roguelite Protagonist (Gun-Blade Integrated):
 ## - WASD: 8-way high-mobility movement + Directional Smart Soft-Lock
 ## - J: Cyber Katana Point-Press Combo (no hold repeat) / 3rd-hit & Iai Bullet-Slice Wave
-## - K (or Space): Phase Dash Cancel + Perfect Dodge Bullet-Time + Dash-Counter
+## - K (or Space): Phase Dash Cancel + invulnerability frames
 ## - L: Directional Holographic Hex Aegis Guard + Tight 0.18s Sekiro-style Perfect Parry
 ## - U: Flash Chain Execution (Balanced Heal CD + Ammo/Guard/Overdrive Fountain)
 ## - I: Instant Sidearm Quick-Fire (1-3 / Q-E switch Pulse / Shotgun / Railgun)
@@ -94,7 +94,6 @@ var _quickdraw_timer: float = 0.0
 var iai_speed_mult: float = 1.0
 var iai_extra_waves: int = 0
 var stagger_bonus_mult: float = 1.0
-var slowmo_bonus: float = 0.0
 var ammo_cost_mult: float = 1.0
 var melee_ammo_bonus: float = 0.0
 var staggered_dmg_bonus: float = 0.0
@@ -145,9 +144,8 @@ var _attack_buffer_timer: float = 0.0
 var _queued_presses: Dictionary = {}
 var _j_hold_time: float = 0.0
 var _iai_charging: bool = false
-var _dash_counter_timer: float = 0.0
 
-# Dash / Perfect Dodge
+# Dash
 var dash_cooldown: float = 0.95
 var _dash_cd_timer: float = 0.0
 var _dash_timer: float = 0.0
@@ -601,7 +599,6 @@ func reset_for_run() -> void:
 	iai_speed_mult = 1.0
 	iai_extra_waves = 0
 	stagger_bonus_mult = 1.0
-	slowmo_bonus = 0.0
 	ammo_cost_mult = 1.0
 	melee_ammo_bonus = 0.0
 	staggered_dmg_bonus = 0.0
@@ -620,7 +617,6 @@ func reset_for_run() -> void:
 	_queued_presses.clear()
 	_j_hold_time = 0.0
 	_iai_charging = false
-	_dash_counter_timer = 0.0
 	_parry_window_timer = 0.0
 	_parry_cooldown_timer = 0.0
 	_parry_whiff_stun_timer = 0.0
@@ -1283,8 +1279,6 @@ func apply_upgrade(upg: Dictionary) -> void:
 		iai_extra_waves += int(eff["iai_extra_waves"])
 	if eff.has("stagger_mult"):
 		stagger_bonus_mult += float(eff["stagger_mult"])
-	if eff.has("slowmo_add"):
-		slowmo_bonus += float(eff["slowmo_add"])
 	if eff.has("ammo_cost_reduction"):
 		ammo_cost_mult = maxf(0.42, ammo_cost_mult * (1.0 - float(eff["ammo_cost_reduction"])))
 	if eff.has("melee_ammo_bonus"):
@@ -1405,7 +1399,6 @@ func step_player(delta: float, arena: Node) -> void:
 		_combo_reset_timer -= delta
 		if _combo_reset_timer <= 0.0:
 			_combo_step = 0
-	if _dash_counter_timer > 0.0: _dash_counter_timer -= delta
 	_parry_success_flash = maxf(0.0, _parry_success_flash - delta)
 	if weapon_mount != null:
 		weapon_mount.step_pending_melee(delta)
@@ -1507,7 +1500,7 @@ func step_player(delta: float, arena: Node) -> void:
 	if (Input.is_action_just_pressed("execute") or _consume_action_press(PRESS_EXECUTE)) and _exec_available_now and _exec_anim_timer <= 0.0:
 		_perform_flash_execute(exec_target, arena)
 
-	# 5. [K / Space] PHASE DASH + Perfect Dodge Bullet-Time (blocked during parry whiff recovery!)
+	# 5. [K / Space] PHASE DASH + invulnerability (blocked during parry whiff recovery!)
 	if Input.is_action_just_pressed("dash") or _consume_action_press(PRESS_DASH):
 		try_phase_dash(move_vec if has_move_input else aim_dir, arena)
 
@@ -1554,14 +1547,11 @@ func step_player(delta: float, arena: Node) -> void:
 			_attack_buffer_timer = 0.0
 			_combo_step = (_combo_step % get_melee_combo_max()) + 1
 			_combo_reset_timer = 0.62
-			var use_counter: bool = _dash_counter_timer > 0.0
-			if use_counter:
-				_dash_counter_timer = 0.0
 			if has_run_action("act_dash_thrust") and _dash_thrust_timer > 0.0:
 				_dash_thrust_timer = 0.0
 				weapon_mount.trigger_dash_thrust(aim_dir, self, arena)
 			else:
-				weapon_mount.trigger_katana_combo(_combo_step, false, use_counter, is_overdrive(), aim_dir, self, arena)
+				weapon_mount.trigger_katana_combo(_combo_step, false, is_overdrive(), aim_dir, self, arena)
 
 	# 8. [I] SIDEARM QUICK-FIRE
 	var sidearm_intent: bool = Input.is_action_pressed("sidearm")
@@ -1587,7 +1577,7 @@ func step_player(delta: float, arena: Node) -> void:
 		_afterimage_timer -= delta
 		if _afterimage_timer <= 0.0:
 			_afterimage_timer = 0.028
-			_emit_afterimage(arena, GameData.COLOR_GOLD if _dash_counter_timer > 0.0 else GameData.COLOR_CYBER_CYAN)
+			_emit_afterimage(arena, GameData.COLOR_CYBER_CYAN)
 	elif slash_active:
 		pos2d += (_slash_lunge_vel + move_vec * get_effective_speed() * 0.48) * delta
 	else:
@@ -1680,9 +1670,9 @@ func step_player(delta: float, arena: Node) -> void:
 				_guard_arc_mat.albedo_color = Color(arc_col.r * (3.2 if is_p else 2.0), arc_col.g * (3.2 if is_p else 2.0), arc_col.b * (3.2 if is_p else 2.0), _guard_deploy_t * 0.85)
 
 	if _overdrive_ring != null:
-		_overdrive_ring.visible = is_overdrive() or _dash_counter_timer > 0.0 or wave_charges >= 3 or neural_mark_charges > 0
+		_overdrive_ring.visible = is_overdrive() or wave_charges >= 3 or neural_mark_charges > 0
 		if _overdrive_ring.visible:
-			var c_od: Color = GameData.COLOR_CYBER_CYAN if is_hyperclock() else (GameData.COLOR_ABYSS_PURPLE if is_abyss_overdrive() else (GameData.COLOR_GOLD if (_dash_counter_timer > 0.0) else GameData.COLOR_CYBER_CYAN))
+			var c_od: Color = GameData.COLOR_CYBER_CYAN if is_hyperclock() else (GameData.COLOR_ABYSS_PURPLE if is_abyss_overdrive() else GameData.COLOR_CYBER_CYAN)
 			_overdrive_ring_mat.albedo_color = c_od * 2.8
 			_overdrive_ring.rotation.y = -_time * (6.2 if is_overdrive() else 4.5)
 			var s_od: float = 1.05 + 0.10 * sin(_time * 14.0)
@@ -1867,8 +1857,6 @@ func _step_animation(delta: float) -> void:
 		_sprite.modulate = Color(2.2, 1.7, 0.55, 1.0)
 	elif is_overdrive():
 		_sprite.modulate = Color(1.45, 0.82, 1.65, 1.0)
-	elif _dash_counter_timer > 0.0:
-		_sprite.modulate = Color(1.42, 1.25, 0.72, 1.0)
 	elif invuln_timer > 0.0 and int(floor(_time * 24.0)) % 2 == 0:
 		_sprite.modulate = Color(0.55, 1.45, 1.75, 0.72)
 	elif san < 30.0:
@@ -2034,20 +2022,8 @@ func try_phase_dash(direction: Vector2, arena: Node) -> bool:
 	_apply_anim_state(AnimState.DASH, true)
 	AudioSfx.play("dash", 0.08)
 
-	var perfect_dodge: bool = false
-	if arena.has_method("check_perfect_dodge_threat"):
-		perfect_dodge = bool(arena.call("check_perfect_dodge_threat", pos2d))
-	if perfect_dodge:
-		_dash_cd_timer = 0.14
-		_dash_counter_timer = 1.65
-		add_sidearm_ammo(6.0)
-		add_overdrive(16.0)
-		modify_san(2.0)
-		if arena.has_method("on_player_perfect_dodge"):
-			arena.call("on_player_perfect_dodge", pos2d, _dash_dir)
-	else:
-		if arena.has_method("on_player_dash_start"):
-			arena.call("on_player_dash_start", pos2d, _dash_dir)
+	if arena.has_method("on_player_dash_start"):
+		arena.call("on_player_dash_start", pos2d, _dash_dir)
 	if dash_nova_level > 0 and arena.has_method("fire_dash_nova"):
 		arena.call("fire_dash_nova", pos2d, dash_nova_level)
 

@@ -6,7 +6,7 @@ extends CanvasLayer
 const ROWS: Array[Dictionary] = [
 	{"keys": "WASD / 左摇杆", "action": "移动"},
 	{"keys": "J / X", "action": "太刀三段斩（点按，长按不连发）"},
-	{"keys": "K / A", "action": "闪避；命中红光/预警圈时触发极限闪避子弹时间"},
+	{"keys": "K / A", "action": "闪避；穿越红光/预警圈规避伤害"},
 	{"keys": "L（按住）/ LB", "action": "弧盾格挡；前摇金光时按下为精准弹反"},
 	{"keys": "U / Y", "action": "瞬闪斩杀（仅失衡/残血目标）"},
 	{"keys": "I / RB", "action": "副手开火（消耗太刀命中的弹药）"},

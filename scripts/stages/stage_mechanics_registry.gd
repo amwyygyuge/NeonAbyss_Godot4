@@ -95,13 +95,6 @@ func on_boss_act_changed(act: int, def: Dictionary, boss: EnemyActor, arena: Com
 		plugin.on_boss_act_changed(act, def, boss, arena)
 
 
-func check_dodge_threat(p_pos: Vector2) -> bool:
-	for plugin in _active:
-		if plugin.check_dodge_threat(p_pos):
-			return true
-	return false
-
-
 func is_wave_clear_blocked() -> bool:
 	for plugin in _active:
 		if plugin.is_wave_clear_blocked():

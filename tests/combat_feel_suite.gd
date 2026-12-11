@@ -43,7 +43,7 @@ func run_suite() -> void:
 	fresh()
 	var enemy: EnemyActor = target()
 	var hp_before: float = enemy.hp
-	check(player.weapon_mount.trigger_katana_combo(1, false, false, false, Vector2.RIGHT, player, arena), "tap starts swing")
+	check(player.weapon_mount.trigger_katana_combo(1, false, false, Vector2.RIGHT, player, arena), "tap starts swing")
 	check(enemy.hp == hp_before, "no instant damage before blade travel")
 	player.weapon_mount.step_pending_melee(0.02)
 	check(enemy.hp == hp_before, "startup has not hit early")
@@ -52,12 +52,12 @@ func run_suite() -> void:
 	var after_hit: float = enemy.hp
 	player.weapon_mount.step_pending_melee(0.2)
 	check(enemy.hp == after_hit, "one swing damages only once")
-	check(not player.weapon_mount.trigger_katana_combo(1, true, false, false, Vector2.RIGHT, player, arena), "charge slash cannot be activated")
+	check(not player.weapon_mount.trigger_katana_combo(1, true, false, Vector2.RIGHT, player, arena), "charge slash cannot be activated")
 
 	fresh()
 	enemy = target()
 	hp_before = enemy.hp
-	player.weapon_mount.trigger_katana_combo(1, false, false, false, Vector2.RIGHT, player, arena)
+	player.weapon_mount.trigger_katana_combo(1, false, false, Vector2.RIGHT, player, arena)
 	player._attack_buffer_timer = 0.18
 	check(player.try_phase_dash(Vector2.UP, arena), "dash cancels startup")
 	check(player._attack_buffer_timer == 0.0, "dash clears stale next-swing buffer")
@@ -113,7 +113,7 @@ func run_suite() -> void:
 
 	fresh()
 	player.on_parry_success()
-	player.weapon_mount.trigger_katana_combo(1, false, false, false, Vector2.RIGHT, player, arena)
+	player.weapon_mount.trigger_katana_combo(1, false, false, Vector2.RIGHT, player, arena)
 	check(player.parry_counter_timer == 0.0, "J consumes gold at swing start even on whiff")
 	fresh()
 	player.on_parry_success()

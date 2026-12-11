@@ -556,12 +556,6 @@ func is_attacking_parryable() -> bool:
 	return (lunge_timer > 0.0 and not lunge_hit_done and lunge_parryable) or (telegraph_timer > 0.0 and telegraph_kind == "parryable" and telegraph_timer <= 0.15)
 
 
-## Continuous lethal beams (boss signature attacks) override this so a dash through them
-## still earns the perfect-dodge bullet time.
-func is_lethal_beam_threat(_p_pos: Vector2) -> bool:
-	return false
-
-
 ## Posture-only reward: a perfect parry never deals lethal damage, but it must visibly
 ## disrupt the attacker's own pattern. Subclasses extend this for signature moves.
 func on_player_parried() -> void:

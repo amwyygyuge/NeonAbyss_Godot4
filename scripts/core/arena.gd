@@ -1275,44 +1275,7 @@ func find_executable_target(from_pos: Vector2, move_dir: Vector2, max_range: flo
 	return best
 
 
-# --- Sekiro-Style Parry, Perfect Dodge, Flash Execution & Bomber Bowling ---
-
-func check_perfect_dodge_threat(p_pos: Vector2) -> bool:
-	if mechanics.check_dodge_threat(p_pos):
-		return true
-	# 1. Enemy bullet within tight evasion radius
-	for pr in _projectiles:
-		if is_instance_valid(pr) and not pr.is_player:
-			if pr.pos2d.distance_to(p_pos) <= 92.0 + pr.radius:
-				return true
-	# 2. Lunging or close telegraphing enemy
-	for e in _enemies:
-		if is_instance_valid(e):
-			var in_beam: bool = e.is_lethal_beam_threat(p_pos)
-			var in_melee: bool = (e.lunge_timer > 0.0 or e.telegraph_timer > 0.0) and e.pos2d.distance_to(p_pos) <= 135.0 + e.radius
-			if in_beam or in_melee:
-				return true
-	# 3. Imminent hazard zone about to detonate under player
-	for hz in _hazards:
-		if is_instance_valid(hz) and hz.is_about_to_detonate():
-			if hz.pos2d.distance_to(p_pos) <= hz.radius + 32.0:
-				return true
-	return false
-
-
-func on_player_perfect_dodge(pos: Vector2, dir: Vector2) -> void:
-	coach.notice_success("perfect_dodge")
-	_slowmo_timer = maxf(_slowmo_timer, 0.40 + player.slowmo_bonus)
-	add_shake(4.5)
-	add_zoom_punch(0.036)
-	impact_flash_requested.emit(0.55)
-	AudioSfx.play("slowmo", 0.05, 1.0)
-	vfx.spawn_ring(pos, 10.0, 96.0, GameData.COLOR_GOLD, 0.28, 4.0)
-	vfx.spawn_directional_sparks(pos, -dir, GameData.COLOR_GOLD, 16, 0.65, 180.0, 440.0)
-	vfx.spawn_text(pos + Vector2(0, -34), "相位闪避！闪避反击", GameData.COLOR_GOLD, true)
-	add_style_points("perfect_dodge", 24.0)
-	score += 60
-
+# --- Sekiro-Style Parry, Flash Execution & Bomber Bowling ---
 
 func _on_player_san_route_changed(route_name: String, route_color: Color, is_cyber: bool) -> void:
 	if not active or player == null:
@@ -1921,6 +1884,7 @@ func on_player_shot(muzzle_pos: Vector2, dir: Vector2, col: Color, scale_mult: f
 
 
 func on_player_dash_start(pos: Vector2, dir: Vector2) -> void:
+	coach.notice_success("dodge")
 	vfx.spawn_ring(pos, 8.0, 66.0, GameData.COLOR_CYBER_CYAN, 0.24, 3.5)
 	vfx.spawn_directional_sparks(pos, -dir, GameData.COLOR_CYBER_CYAN, 12, 0.55, 140.0, 360.0)
 	vfx.spawn_glow(pos, GameData.COLOR_CYBER_CYAN, 110.0, 0.24, 0.72)
@@ -1978,9 +1942,9 @@ func perform_melee_slash(
 	add_shake(0.6) # Empty swings stay light; impact feedback belongs to confirmed hits.
 	add_cam_kick(norm_dir * 1.0)
 
-	var is_heavy_slash: bool = slash_kind in ["heavy", "iai", "dash_counter", "riposte"]
-	var melee_kb: float = 540.0 if slash_kind in ["iai", "dash_counter", "riposte"] else (445.0 if slash_kind == "heavy" else 265.0)
-	var melee_hitstun: float = 0.36 if slash_kind in ["iai", "dash_counter", "riposte"] else (0.28 if slash_kind == "heavy" else 0.17)
+	var is_heavy_slash: bool = slash_kind in ["heavy", "iai", "riposte"]
+	var melee_kb: float = 540.0 if slash_kind in ["iai", "riposte"] else (445.0 if slash_kind == "heavy" else 265.0)
+	var melee_hitstun: float = 0.36 if slash_kind in ["iai", "riposte"] else (0.28 if slash_kind == "heavy" else 0.17)
 
 	var hits_count: int = mechanics.handle_melee_hit(from_pos, dir, slash_radius, arc_rad, dmg, launches_bomber, self)
 	var impact_pos: Vector2 = from_pos + norm_dir * (slash_radius * 0.55)
@@ -2055,8 +2019,6 @@ func perform_melee_slash(
 			impact_flash_requested.emit(impact_strength)
 		if slash_kind == "iai":
 			vfx.spawn_text(from_pos + norm_dir * 45.0, "居合破防！", GameData.COLOR_GOLD, true)
-		elif slash_kind == "dash_counter":
-			vfx.spawn_text(from_pos + norm_dir * 45.0, "反击斩！", GameData.COLOR_GOLD, true)
 
 	if deflect_bullets:
 		var sliced: int = 0

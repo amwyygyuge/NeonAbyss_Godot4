@@ -67,10 +67,6 @@ func reset_laser_state() -> void:
 	_laser_armed = false
 
 
-func is_lethal_beam_threat(p_pos: Vector2) -> bool:
-	return is_laser_lethal() and _is_inside_beam(p_pos, _laser_reach)
-
-
 ## Perfect parry never kills, but it must visibly disrupt the pattern it interrupted.
 func on_player_parried() -> void:
 	super.on_player_parried()
