@@ -86,6 +86,62 @@ func _run() -> void:
 	check(not m.eye_active, "legacy phase hook cannot revive a retired eye")
 	check(m.tide_cooldown <= 4.2, "act 3 pulls the next tide inside 4.2s")
 
+	# 5. Boss 重做回归：缩小体型 + 近身零360°圆形弹幕 + 扇形绕背安全 + 三幕连斩与弹反打断
+	check(boss.radius <= 44.0, "boss collision footprint scaled down")
+	arena._projectiles.clear()
+	boss.pos2d = Vector2.ZERO
+	boss.acts.set_act(1)
+	boss.reset_laser_state()
+	boss.staggered_timer = 0.0
+	boss._recovery_timer = 0.0
+	boss._action_cd = 0.0
+	boss.tentacle_cooldown = 0.0
+	player.pos2d = Vector2(150.0, 0.0)
+	player.hp = player.max_hp
+	player.invuln_timer = 0.0
+	for _i in range(45):
+		boss.step_enemy(0.05, player.pos2d, 0.0, arena)
+	check(arena._projectiles.is_empty(), "close-range boss duel never emits 360-degree circular bullet rings")
+
+	# 虚空重砸背后完全安全 + 砸后给硬直收招窗
+	boss.pos2d = Vector2.ZERO
+	boss.telegraph_timer = 0.01
+	boss.telegraph_duration = boss.SLAM_TELEGRAPH
+	boss.telegraph_kind = "boss_void_slam"
+	boss.lunge_dir = Vector2.RIGHT
+	player.pos2d = Vector2(-140.0, 0.0)
+	var hp_behind: float = player.hp
+	boss.step_enemy(0.05, player.pos2d, 0.0, arena)
+	check(is_equal_approx(player.hp, hp_behind), "standing behind boss avoids forward crimson void slam")
+	check(boss._recovery_timer >= 0.85, "void slam leaves clear melee recovery window")
+
+	# 三幕金->金->红三连斩队列 + 完美弹反打断后续连段
+	boss.acts.set_act(3)
+	boss._recovery_timer = 0.0
+	boss._action_cd = 0.0
+	boss.tentacle_cooldown = 0.0
+	boss._last_move_id = ""
+	boss.step_enemy(0.02, Vector2(160.0, 0.0), 0.0, arena)
+	check(boss.telegraph_kind == "boss_tentacle_sweep" and boss._combo_queue.size() == 2, "act 3 queues gold->gold->red 3-hit combo")
+	boss.on_player_parried()
+	check(boss._combo_queue.is_empty() and boss._recovery_timer >= 1.0, "perfect parry cancels remaining boss combo and opens punish window")
+
+	# 中远距离发射可弹反金色定向回响弹（非 360° 弹幕）
+	arena._projectiles.clear()
+	boss.acts.set_act(1)
+	boss.telegraph_timer = 0.0
+	boss._recovery_timer = 0.0
+	boss._action_cd = 0.0
+	boss._last_move_id = ""
+	player.pos2d = Vector2(360.0, 0.0)
+	boss.step_enemy(0.02, player.pos2d, 0.0, arena)
+	check(boss.telegraph_kind == "boss_echo_volleys", "mid/long range chooses aimed gold echo volleys")
+	for _j in range(30):
+		boss.step_enemy(0.05, player.pos2d, 0.0, arena)
+	check(arena._projectiles.size() >= 3 and arena._projectiles.size() <= 4, "echo volleys fire 3-4 aimed parryable orbs instead of 12/18-bullet circle")
+	if not arena._projectiles.is_empty():
+		check(arena._projectiles[0].parryable, "echo orb is parryable")
+
 	game.queue_free()
 	await get_tree().process_frame
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))

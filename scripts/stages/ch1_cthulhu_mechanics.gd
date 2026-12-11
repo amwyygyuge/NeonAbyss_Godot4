@@ -12,9 +12,9 @@ const CANISTER_GLB_PATH: String = "res://assets/models/prop_ballast_canister.glb
 const EYE_GLB_PATH: String = "res://assets/models/boss_sleeping_eye.glb"
 ## 罐体 GLB 高 1.1u，缩到约 1.0u 贴合原碰撞半径 22px。
 const CANISTER_GLB_SCALE: float = 0.9
-## 眼球 GLB 直径 2.4u，缩到约 1.2u 可见。
-const EYE_GLB_SCALE: float = 0.5
-const EYE_HEIGHT: float = 3.2
+## 眼球 GLB 直径 2.4u，缩到约 1.05u 贴合缩小后的 Boss 身高。
+const EYE_GLB_SCALE: float = 0.44
+const EYE_HEIGHT: float = 2.35
 const EGG_SAC_GLB_PATH: String = "res://assets/models/prop_egg_sac.glb"
 const EGG_SAC_GLB_SCALE: float = 1.0
 

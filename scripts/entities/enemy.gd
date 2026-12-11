@@ -214,8 +214,8 @@ func _build_3d_visuals(cfg: Dictionary) -> void:
 	var target_h_m: float = clampf(radius * S * 4.5, 1.05, 1.85)
 	_hover_height = 0.0
 	if is_boss:
-		target_h_m = 4.35
-		_hover_height = 0.30
+		target_h_m = 2.95
+		_hover_height = 0.20
 	elif enemy_id == "eyeball_drone":
 		target_h_m = 1.25
 		_hover_height = 0.42
@@ -489,10 +489,10 @@ func _build_3d_visuals(cfg: Dictionary) -> void:
 		add_child(_bar_mesh)
 	else:
 		_boss_light = OmniLight3D.new()
-		_boss_light.position = Vector3(0.0, 1.4, 0.0)
+		_boss_light.position = Vector3(0.0, 1.15, 0.0)
 		_boss_light.light_color = GameData.COLOR_ABYSS_PURPLE
-		_boss_light.light_energy = 3.8
-		_boss_light.omni_range = 7.5
+		_boss_light.light_energy = 3.2
+		_boss_light.omni_range = 5.8
 		_boss_light.omni_attenuation = 1.4
 		_boss_light.light_volumetric_fog_energy = 2.8
 		add_child(_boss_light)
@@ -1147,7 +1147,8 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 		if _sprite_mat != null:
 			_sprite_mat.set_shader_parameter("flip_x", 1.0 if _sprite.flip_h else 0.0)
 			if telegraph_timer > 0.0:
-				var t_col: Color = GameData.COLOR_GOLD if (telegraph_kind == "parryable" or telegraph_kind == "boss_tentacle_sweep") else GameData.COLOR_ABYSS_CRIMSON
+				var is_gold_col: bool = telegraph_kind in ["parryable", "boss_tentacle_sweep", "boss_echo_volleys"]
+				var t_col: Color = GameData.COLOR_GOLD if is_gold_col else GameData.COLOR_ABYSS_CRIMSON
 				var t_prog: float = 1.0 - clampf(telegraph_timer / maxf(telegraph_duration, 0.05), 0.0, 1.0)
 				var t_amt: float = clampf(0.42 + t_prog * 0.58 + 0.14 * sin(_time * 28.0), 0.0, 1.0)
 				_sprite_mat.set_shader_parameter("telegraph_color", t_col)

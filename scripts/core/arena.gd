@@ -1480,7 +1480,8 @@ func sweep_active_parry(p_pos: Vector2, aim_dir: Vector2, parry_radius: float) -
 		if not player.is_in_front_guard_arc(rel_e):
 			continue
 		var in_close_parry: bool = d <= 46.0 + e.radius
-		var in_flash_beat: bool = (not e.telegraph_ranged) and e.telegraph_timer > 0.0 and e.telegraph_timer <= EnemyActor.PARRY_FLASH_LEAD and (e.telegraph_kind == "parryable" or e.telegraph_kind == "boss_tentacle_sweep") and d <= 105.0 + e.radius
+		var flash_reach: float = 235.0 if e.telegraph_kind == "boss_tentacle_sweep" else (105.0 + e.radius)
+		var in_flash_beat: bool = (not e.telegraph_ranged) and e.telegraph_timer > 0.0 and e.telegraph_timer <= EnemyActor.PARRY_FLASH_LEAD and (e.telegraph_kind == "parryable" or e.telegraph_kind == "boss_tentacle_sweep") and d <= flash_reach
 		if in_close_parry and e.ai_type == "bomber":
 			var launch_d: Vector2 = rel_e.normalized() if d > 2.0 else aim_dir
 			_launch_bomber_into_pack(e, launch_d)

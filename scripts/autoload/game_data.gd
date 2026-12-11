@@ -446,8 +446,8 @@ const ENEMIES: Dictionary = {
 		# 翻倍后无条件 ≈70~80 秒，三幕各约 22/22/30 秒；幕开关节奏（laser_cd 10.5/8.0）才有意义。
 		"hp": 12400.0,
 		"stagger_max": 400.0,
-		"speed": 88.0,
-		"radius": 58.0,
+		"speed": 96.0,
+		"radius": 42.0,
 		"contact_damage": 10.0,
 		"attack_damage": 26.0,
 		"xp": 400,
