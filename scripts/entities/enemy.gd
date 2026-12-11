@@ -142,9 +142,10 @@ var _bar_mat: ShaderMaterial = null
 var _hp_trail_ratio: float = 1.0
 var _hp_trail_delay: float = 0.0
 var _exec_ring: MeshInstance3D = null
-var _exec_ring_mat: StandardMaterial3D = null
+var _exec_ring_mat: Material = null
 var _exec_diamond: MeshInstance3D = null
-var _exec_diamond_mat: StandardMaterial3D = null
+var _exec_diamond_mat: Material = null
+var _boss_ring_mat: Material = null
 var _boss_light: OmniLight3D = null
 var _boss_ring: MeshInstance3D = null
 
@@ -383,38 +384,66 @@ func _build_3d_visuals(cfg: Dictionary) -> void:
 	add_child(_sprite)
 	_build_charge_orb()
 
-	# Executable [U] Lock-on Ring + Overhead Spinning Diamond
+	# Executable [U] Cyber Lock-On Ring + Overhead Targeting Reticle
+	var exec_sh := load("res://shaders/exec_lock_reticle.gdshader") as Shader
 	_exec_ring = MeshInstance3D.new()
-	var erm := TorusMesh.new()
-	erm.inner_radius = radius * S * 1.25
-	erm.outer_radius = radius * S * 1.52
-	erm.rings = 28
-	erm.ring_segments = 6
-	_exec_ring.mesh = erm
-	_exec_ring.scale = Vector3(1.0, 0.16, 1.0)
-	_exec_ring.position = Vector3(0.0, 0.07, 0.0)
-	_exec_ring_mat = StandardMaterial3D.new()
-	_exec_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_exec_ring_mat.albedo_color = Color(1.0, 0.16, 0.30, 0.95) * 2.6
-	_exec_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_exec_ring_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	if exec_sh != null:
+		var er_plane := PlaneMesh.new()
+		var er_d: float = radius * S * 3.15
+		er_plane.size = Vector2(er_d, er_d)
+		_exec_ring.mesh = er_plane
+		var er_sm := ShaderMaterial.new()
+		er_sm.shader = exec_sh
+		er_sm.set_shader_parameter("mode", 1)
+		er_sm.set_shader_parameter("ring_color", Color(1.0, 0.16, 0.30, 1.0))
+		er_sm.set_shader_parameter("urgency", 0.9)
+		_exec_ring_mat = er_sm
+	else:
+		var erm := TorusMesh.new()
+		erm.inner_radius = radius * S * 1.25
+		erm.outer_radius = radius * S * 1.52
+		erm.rings = 28
+		erm.ring_segments = 6
+		_exec_ring.mesh = erm
+		_exec_ring.scale = Vector3(1.0, 0.16, 1.0)
+		var er_std := StandardMaterial3D.new()
+		er_std.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		er_std.albedo_color = Color(1.0, 0.16, 0.30, 0.95) * 2.6
+		er_std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		er_std.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_exec_ring_mat = er_std
+	_exec_ring.position = Vector3(0.0, 0.06, 0.0)
 	_exec_ring.material_override = _exec_ring_mat
 	_exec_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_exec_ring.visible = false
 	add_child(_exec_ring)
 
 	_exec_diamond = MeshInstance3D.new()
-	var dm := BoxMesh.new()
-	var d_sz: float = 0.24 if is_boss else 0.16
-	dm.size = Vector3(d_sz, d_sz, d_sz)
-	_exec_diamond.mesh = dm
-	_exec_diamond_mat = StandardMaterial3D.new()
-	_exec_diamond_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_exec_diamond_mat.albedo_color = Color(1.0, 0.22, 0.34, 1.0) * 3.0
-	_exec_diamond_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_exec_diamond_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	if exec_sh != null:
+		var dq := QuadMesh.new()
+		var q_sz: float = 0.68 if is_boss else 0.44
+		dq.size = Vector2(q_sz, q_sz)
+		_exec_diamond.mesh = dq
+		_exec_diamond.rotation_degrees.x = -32.0
+		var d_sm := ShaderMaterial.new()
+		d_sm.shader = exec_sh
+		d_sm.set_shader_parameter("mode", 0)
+		d_sm.set_shader_parameter("ring_color", Color(1.0, 0.22, 0.34, 1.0))
+		d_sm.set_shader_parameter("urgency", 1.0)
+		_exec_diamond_mat = d_sm
+	else:
+		var dm := BoxMesh.new()
+		var d_sz: float = 0.24 if is_boss else 0.16
+		dm.size = Vector3(d_sz, d_sz, d_sz)
+		_exec_diamond.mesh = dm
+		var d_std := StandardMaterial3D.new()
+		d_std.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		d_std.albedo_color = Color(1.0, 0.22, 0.34, 1.0) * 3.0
+		d_std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		d_std.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_exec_diamond_mat = d_std
 	_exec_diamond.material_override = _exec_diamond_mat
-	_exec_diamond.position = Vector3(0.0, _bar_base_y + 0.26, 0.0)
+	_exec_diamond.position = Vector3(0.0, _bar_base_y + 0.32, 0.0)
 	_exec_diamond.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_exec_diamond.visible = false
 	add_child(_exec_diamond)
@@ -452,20 +481,33 @@ func _build_3d_visuals(cfg: Dictionary) -> void:
 		add_child(_boss_light)
 
 		_boss_ring = MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = radius * S * 1.35
-		tm.outer_radius = radius * S * 1.44
-		tm.rings = 40
-		tm.ring_segments = 6
-		_boss_ring.mesh = tm
-		_boss_ring.scale = Vector3(1.0, 0.14, 1.0)
+		if exec_sh != null:
+			var bp := PlaneMesh.new()
+			var bd: float = radius * S * 3.05
+			bp.size = Vector2(bd, bd)
+			_boss_ring.mesh = bp
+			var bsm := ShaderMaterial.new()
+			bsm.shader = exec_sh
+			bsm.set_shader_parameter("mode", 1)
+			bsm.set_shader_parameter("ring_color", GameData.COLOR_ABYSS_PURPLE)
+			bsm.set_shader_parameter("urgency", 0.35)
+			_boss_ring_mat = bsm
+		else:
+			var tm := TorusMesh.new()
+			tm.inner_radius = radius * S * 1.35
+			tm.outer_radius = radius * S * 1.44
+			tm.rings = 40
+			tm.ring_segments = 6
+			_boss_ring.mesh = tm
+			_boss_ring.scale = Vector3(1.0, 0.14, 1.0)
+			var rm := StandardMaterial3D.new()
+			rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			rm.albedo_color = GameData.COLOR_ABYSS_PURPLE * 2.2
+			rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			rm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			_boss_ring_mat = rm
 		_boss_ring.position = Vector3(0.0, 0.04, 0.0)
-		var rm := StandardMaterial3D.new()
-		rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		rm.albedo_color = GameData.COLOR_ABYSS_PURPLE * 2.2
-		rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		rm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		_boss_ring.material_override = rm
+		_boss_ring.material_override = _boss_ring_mat
 		_boss_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_boss_ring)
 
@@ -1075,21 +1117,38 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 	if _exec_ring != null:
 		_exec_ring.visible = can_exec
 		if can_exec:
-			var s_pulse: float = 1.04 + 0.14 * sin(_time * 16.0)
-			_exec_ring.scale = Vector3(s_pulse, 0.16, s_pulse)
-			_exec_ring.rotation.y = _time * 3.5
+			var s_pulse: float = 1.03 + 0.08 * sin(_time * 14.0)
 			var c_exec: Color = GameData.COLOR_GOLD if staggered_timer > 0.0 else Color(1.0, 0.14, 0.28, 1.0)
-			_exec_ring_mat.albedo_color = c_exec * 3.0
+			if _exec_ring_mat is ShaderMaterial:
+				_exec_ring.scale = Vector3(s_pulse, 1.0, s_pulse)
+				var rsm := _exec_ring_mat as ShaderMaterial
+				rsm.set_shader_parameter("time_sec", _time)
+				rsm.set_shader_parameter("ring_color", c_exec)
+			elif _exec_ring_mat is StandardMaterial3D:
+				_exec_ring.scale = Vector3(s_pulse, 0.16, s_pulse)
+				_exec_ring.rotation.y = _time * 3.5
+				(_exec_ring_mat as StandardMaterial3D).albedo_color = c_exec * 3.0
 	if _exec_diamond != null:
 		_exec_diamond.visible = can_exec
 		if can_exec:
-			_exec_diamond.position.y = _bar_base_y + 0.28 + sin(_time * 10.0) * 0.08
-			_exec_diamond.rotation = Vector3(deg_to_rad(45.0), _time * 4.2, deg_to_rad(45.0))
 			var c_d: Color = GameData.COLOR_GOLD if staggered_timer > 0.0 else Color(1.0, 0.16, 0.30, 1.0)
-			_exec_diamond_mat.albedo_color = c_d * 3.4
+			_exec_diamond.position.y = _bar_base_y + 0.32 + sin(_time * 9.0) * 0.06
+			if _exec_diamond_mat is ShaderMaterial:
+				var dsm := _exec_diamond_mat as ShaderMaterial
+				dsm.set_shader_parameter("time_sec", _time)
+				dsm.set_shader_parameter("ring_color", c_d)
+			elif _exec_diamond_mat is StandardMaterial3D:
+				_exec_diamond.rotation = Vector3(deg_to_rad(45.0), _time * 4.2, deg_to_rad(45.0))
+				(_exec_diamond_mat as StandardMaterial3D).albedo_color = c_d * 3.4
 
 	if _boss_ring != null:
-		_boss_ring.rotation.y = _time * (1.8 if _boss_phase == 2 else 0.9)
+		if _boss_ring_mat is ShaderMaterial:
+			var bsm := _boss_ring_mat as ShaderMaterial
+			bsm.set_shader_parameter("time_sec", _time * (1.8 if _boss_phase == 2 else 1.0))
+			bsm.set_shader_parameter("ring_color", GameData.COLOR_ABYSS_CRIMSON if _boss_phase == 2 else GameData.COLOR_ABYSS_PURPLE)
+			bsm.set_shader_parameter("urgency", 0.85 if _boss_phase == 2 else 0.35)
+		else:
+			_boss_ring.rotation.y = _time * (1.8 if _boss_phase == 2 else 0.9)
 
 
 func spawn_death_dissolve(parent_node: Node) -> void:

@@ -10,6 +10,7 @@ extends Node3D
 
 const KEEP_ALIVE_PATHS: Array[String] = [
 	"res://assets/models/prop_reward_pedestal.glb",
+	"res://assets/models/prop_black_market.glb",
 	"res://assets/models/prop_exit_gate.glb",
 	"res://assets/models/prop_ballast_canister.glb",
 	"res://assets/models/prop_egg_sac.glb",

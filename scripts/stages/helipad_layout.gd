@@ -16,6 +16,7 @@ func build(stage: Arena3DStage, room: RoomData, theme: Dictionary) -> void:
 	_build_3d_anchor_pillars(stage, room, theme)
 	_build_corner_beacon_towers_and_searchlights(stage, room, theme)
 	_build_rainy_cyberpunk_skyline_and_billboards(stage, room, theme)
+	_build_ambient_living_atmosphere(stage, theme)
 
 
 # =============================================================================
@@ -44,6 +45,10 @@ func _build_helipad_floor_and_pit(stage: Arena3DStage, room: RoomData, theme: Di
 			sm.set_shader_parameter("smoothness_tex", smooth_t)
 		if metal_t != null:
 			sm.set_shader_parameter("metallic_tex", metal_t)
+		var flesh_t := stage.load_tex("res://assets/textures/helipad/abyss_flesh_albedo.png")
+		if flesh_t != null:
+			sm.set_shader_parameter("abyss_flesh_albedo", flesh_t)
+			sm.set_shader_parameter("has_abyss_flesh_tex", true)
 		sm.set_shader_parameter("deck_tint", theme.get("floor_tint", Color(0.56, 0.66, 0.78, 1.0)))
 		sm.set_shader_parameter("arena_half_world", half)
 		sm.set_shader_parameter("pit_radius", Arena3DStage.PIT_RADIUS_WORLD)
@@ -588,3 +593,147 @@ func _build_rainy_cyberpunk_skyline_and_billboards(stage: Arena3DStage, _room: R
 	stage.make_box(Vector3(0.14, 4.6, 0.14), east_mast_pos + Vector3(-1.95, 1.1, 0.08), mast_mag, false, skyline)
 	stage.make_box(Vector3(0.10, 3.8, 0.10), east_mast_pos + Vector3(-1.55, 1.1, 0.08), mast_cyan, false, skyline)
 	stage.make_box(Vector3(0.10, 2.8, 0.10), east_mast_pos + Vector3(-1.15, 1.1, 0.08), mast_cyan, false, skyline)
+
+
+# =============================================================================
+# LAYER 4: LIVING HIGH-ALTITUDE CYBERPUNK ATMOSPHERE
+#   1) Dual drifting sub-deck cloud/mist layers (softens city drop-off + lightning glow)
+#   2) High-altitude flying spinner traffic light trails (1 MultiMeshInstance3D)
+#   3) Rooftop perimeter steam vents (1 MultiMeshInstance3D)
+# =============================================================================
+func _build_ambient_living_atmosphere(stage: Arena3DStage, theme: Dictionary) -> void:
+	var half: Vector2 = stage.current_half_size * Arena3DStage.WORLD_SCALE
+	var atmo_root := Node3D.new()
+	atmo_root.name = "LivingAtmosphereLayer"
+	stage.room_root.add_child(atmo_root)
+
+	# 1. Dual drifting low cloud & neon mist layers beneath the helipad
+	var cloud_sh := load("res://shaders/skyline_cloud_layer.gdshader") as Shader
+	if cloud_sh != null:
+		var layer_specs: Array = [
+			[-5.4, 96.0, 76.0, 0.015, 0.28, Color(0.05, 0.14, 0.28, 1.0), Color(0.24, 0.07, 0.30, 1.0)],
+			[-9.6, 118.0, 92.0, -0.009, 0.42, Color(0.03, 0.09, 0.20, 1.0), Color(0.16, 0.05, 0.26, 1.0)],
+		]
+		for spec in layer_specs:
+			var c_mi := MeshInstance3D.new()
+			var cp := PlaneMesh.new()
+			cp.size = Vector2(float(spec[1]), float(spec[2]))
+			c_mi.mesh = cp
+			c_mi.position = Vector3(0.0, float(spec[0]), -5.0)
+			c_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var c_mat := ShaderMaterial.new()
+			c_mat.shader = cloud_sh
+			c_mat.set_shader_parameter("drift_speed", float(spec[3]))
+			c_mat.set_shader_parameter("cloud_opacity", float(spec[4]))
+			c_mat.set_shader_parameter("tint_a", spec[5])
+			c_mat.set_shader_parameter("tint_b", spec[6])
+			c_mi.material_override = c_mat
+			atmo_root.add_child(c_mi)
+			stage.register_cloud_material(c_mat)
+
+	# 2. High-altitude flying cyberpunk traffic trails weaving past the skyline towers
+	var car_count: int = 16 if stage.use_compat_lighting() else 28
+	var car_mm := MultiMesh.new()
+	car_mm.transform_format = MultiMesh.TRANSFORM_3D
+	car_mm.use_colors = true
+	var car_box := BoxMesh.new()
+	car_box.size = Vector3(1.0, 0.08, 0.10)
+	car_mm.mesh = car_box
+	car_mm.instance_count = car_count
+
+	var car_mat := StandardMaterial3D.new()
+	car_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	car_mat.vertex_color_use_as_albedo = true
+	car_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	car_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	car_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+
+	var car_mmi := MultiMeshInstance3D.new()
+	car_mmi.name = "FlyingTrafficTrails"
+	car_mmi.multimesh = car_mm
+	car_mmi.material_override = car_mat
+	car_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	atmo_root.add_child(car_mmi)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 207788
+	var car_lanes: Array[Dictionary] = []
+	var col_red := Color(1.0, 0.16, 0.24, 0.92) * 2.4
+	var col_cyan := (theme.get("neon_primary", GameData.COLOR_CYBER_CYAN) as Color) * 2.2
+	var col_amber := Color(1.0, 0.72, 0.22, 0.90) * 2.1
+	for ci in range(car_count):
+		var along_x: bool = (ci < int(car_count * 0.65))
+		var dir_sign: float = 1.0 if (ci % 2 == 0) else -1.0
+		var speed: float = rng.randf_range(5.5, 11.5) * dir_sign
+		var trail_len: float = rng.randf_range(1.4, 3.2)
+		var pos := Vector3.ZERO
+		var span: float = 34.0
+		if along_x:
+			var z_lane: float = -half.y - rng.randf_range(3.2, 14.5)
+			var y_lane: float = rng.randf_range(-5.8, 2.2)
+			pos = Vector3(rng.randf_range(-span, span), y_lane, z_lane)
+		else:
+			var side_sign: float = -1.0 if (ci % 4 < 2) else 1.0
+			var x_lane: float = side_sign * (half.x + rng.randf_range(3.2, 9.5))
+			var y_lane: float = rng.randf_range(-6.2, 0.8)
+			span = 22.0
+			pos = Vector3(x_lane, y_lane, rng.randf_range(-span, span))
+		var car_col: Color = col_red if dir_sign < 0.0 else (col_cyan if (ci % 3 != 0) else col_amber)
+		car_mm.set_instance_color(ci, car_col)
+		car_lanes.append({
+			"pos": pos,
+			"along_x": along_x,
+			"speed": speed,
+			"span": span,
+			"len": trail_len,
+		})
+	stage.register_skyline_traffic(car_mmi, car_lanes)
+
+	# 3. 4 Perimeter industrial pressure-relief steam vents along the wet deck apron
+	var steam_tex := AssetLibrary.texture_or_null("res://assets/textures/vfx/smoke_puff.png")
+	if steam_tex == null:
+		steam_tex = AssetLibrary.texture_or_null("res://assets/textures/vfx/ground_glow.png")
+	var vent_origins: Array[Vector3] = [
+		Vector3(-half.x + 1.1, 0.10, -half.y + 1.1),
+		Vector3(half.x - 1.1, 0.10, -half.y + 1.1),
+		Vector3(-half.x + 1.1, 0.10, half.y * 0.42),
+		Vector3(half.x - 1.1, 0.10, half.y * 0.42),
+	]
+	var puffs_per_vent: int = 4 if stage.use_compat_lighting() else 6
+	var total_puffs: int = vent_origins.size() * puffs_per_vent
+	var steam_mm := MultiMesh.new()
+	steam_mm.transform_format = MultiMesh.TRANSFORM_3D
+	steam_mm.use_colors = true
+	var sq := QuadMesh.new()
+	sq.size = Vector2(1.0, 1.0)
+	steam_mm.mesh = sq
+	steam_mm.instance_count = total_puffs
+
+	var steam_mat := StandardMaterial3D.new()
+	steam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	steam_mat.vertex_color_use_as_albedo = true
+	steam_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	steam_mat.billboard_keep_scale = true
+	if steam_tex != null:
+		steam_mat.albedo_texture = steam_tex
+	steam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	steam_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+
+	var steam_mmi := MultiMeshInstance3D.new()
+	steam_mmi.name = "DeckSteamVents"
+	steam_mmi.multimesh = steam_mm
+	steam_mmi.material_override = steam_mat
+	steam_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	atmo_root.add_child(steam_mmi)
+
+	var puffs: Array[Dictionary] = []
+	for vi in range(vent_origins.size()):
+		for pi in range(puffs_per_vent):
+			puffs.append({
+				"origin": vent_origins[vi],
+				"phase": float(pi) / float(puffs_per_vent) + float(vi) * 0.23,
+				"drift_x": rng.randf_range(-0.32, 0.32),
+				"drift_z": rng.randf_range(-0.22, 0.28),
+				"speed": rng.randf_range(0.24, 0.34),
+			})
+	stage.register_steam_vents(steam_mmi, puffs)

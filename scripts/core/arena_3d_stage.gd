@@ -70,6 +70,14 @@ var _occluder_pillars: Array[Dictionary] = []
 var _prop_debris: Array[Dictionary] = []
 var _debris_mesh: BoxMesh = null
 var _debris_mat: StandardMaterial3D = null
+var _cloud_mats: Array[ShaderMaterial] = []
+var _traffic_mesh: MultiMeshInstance3D = null
+var _traffic_lanes: Array[Dictionary] = []
+var _steam_mesh: MultiMeshInstance3D = null
+var _steam_puffs: Array[Dictionary] = []
+var _lightning_cooldown: float = 14.0
+var _lightning_timer: float = 0.0
+var _lightning_flash: float = 0.0
 
 var _rain_mesh: MultiMeshInstance3D = null
 var _rain_drops: Array[Vector3] = []
@@ -322,6 +330,14 @@ func load_room(room: RoomData) -> void:
 	_billboard_mats.clear()
 	_occluder_pillars.clear()
 	_prop_debris.clear()
+	_cloud_mats.clear()
+	_traffic_mesh = null
+	_traffic_lanes.clear()
+	_steam_mesh = null
+	_steam_puffs.clear()
+	_lightning_cooldown = randf_range(12.0, 22.0)
+	_lightning_timer = 0.0
+	_lightning_flash = 0.0
 	_floor_shader_mat = null
 	_pit_vortex_mesh = null
 	_pit_grate_mesh = null
@@ -378,6 +394,20 @@ func register_beacon_visual(bulb_mat: StandardMaterial3D, halo_mat: StandardMate
 
 func register_searchlight(pivot: Node3D) -> void:
 	_searchlights.append(pivot)
+
+
+func register_cloud_material(mat: ShaderMaterial) -> void:
+	_cloud_mats.append(mat)
+
+
+func register_skyline_traffic(mmi: MultiMeshInstance3D, lanes: Array[Dictionary]) -> void:
+	_traffic_mesh = mmi
+	_traffic_lanes = lanes
+
+
+func register_steam_vents(mmi: MultiMeshInstance3D, puffs: Array[Dictionary]) -> void:
+	_steam_mesh = mmi
+	_steam_puffs = puffs
 
 
 func register_occluder_pillar(root: Node3D, world_pos: Vector3, half_span: float) -> void:
@@ -1149,9 +1179,16 @@ func step_stage(delta: float, target_2d: Vector2, kick_2d: Vector2, shake_2d: Ve
 		if _stage_intensity == 2:
 			target_amb = target_amb.lerp(Color(0.24, 0.08, 0.22), 0.32)
 		env.ambient_light_color = target_amb
+	# Controlled distant rooftop storm lightning (respects SaveManager.reduce_flash)
+	_step_distant_lightning(delta)
+
 	if _sun_light != null:
-		_sun_light.light_color = current_theme.get("key_color", Color(0.72, 0.85, 1.0, 1.0)).lerp(SAN_KEY_ABYSS, _san_madness_smooth * 0.35)
-		_sun_light.light_energy = float(current_theme.get("key_energy", 1.12)) * (COMPAT_KEY_MULT if use_compat_lighting() else 1.0) * lerpf(1.0, 0.86, _san_madness_smooth)
+		var base_sun_col: Color = current_theme.get("key_color", Color(0.72, 0.85, 1.0, 1.0)).lerp(SAN_KEY_ABYSS, _san_madness_smooth * 0.35)
+		_sun_light.light_color = base_sun_col.lerp(Color(0.76, 0.90, 1.0, 1.0), _lightning_flash * 0.55)
+		var base_sun_e: float = float(current_theme.get("key_energy", 1.12)) * (COMPAT_KEY_MULT if use_compat_lighting() else 1.0) * lerpf(1.0, 0.86, _san_madness_smooth)
+		_sun_light.light_energy = base_sun_e + _lightning_flash * 0.85
+
+	_step_living_atmosphere(delta)
 
 	if _rain_mesh != null and _rain_mesh.visible:
 		var rain_mat := _rain_mesh.material_override as StandardMaterial3D
@@ -1173,6 +1210,74 @@ func step_stage(delta: float, target_2d: Vector2, kick_2d: Vector2, shake_2d: Ve
 			mm.set_instance_transform(i, Transform3D(slant_basis, d))
 
 	_step_embers(delta, _san_madness_smooth, _abyss_breach_smooth)
+
+
+func _step_distant_lightning(delta: float) -> void:
+	if SaveManager != null and SaveManager.reduce_flash:
+		_lightning_flash = 0.0
+		return
+	if _lightning_timer > 0.0:
+		_lightning_timer = maxf(0.0, _lightning_timer - delta)
+		# Crisp restrained double-peak storm flash over 0.28s
+		var u: float = 1.0 - (_lightning_timer / 0.28)
+		var peak1: float = exp(-pow((u - 0.16) / 0.09, 2.0)) * 0.95
+		var peak2: float = exp(-pow((u - 0.56) / 0.14, 2.0)) * 0.58
+		_lightning_flash = clampf(peak1 + peak2, 0.0, 1.0)
+	else:
+		_lightning_flash = 0.0
+		_lightning_cooldown -= delta
+		if _lightning_cooldown <= 0.0:
+			_lightning_timer = 0.28
+			_lightning_cooldown = randf_range(16.0, 26.0)
+
+
+func _step_living_atmosphere(delta: float) -> void:
+	for cm in _cloud_mats:
+		if is_instance_valid(cm):
+			cm.set_shader_parameter("time_sec", _time)
+			cm.set_shader_parameter("lightning_flash", _lightning_flash)
+
+	if _traffic_mesh != null and is_instance_valid(_traffic_mesh) and not _traffic_lanes.is_empty():
+		var mm := _traffic_mesh.multimesh
+		for i in range(_traffic_lanes.size()):
+			var lane: Dictionary = _traffic_lanes[i]
+			var p: Vector3 = lane["pos"]
+			var spd: float = float(lane["speed"])
+			var span: float = float(lane["span"])
+			var t_len: float = float(lane["len"])
+			if bool(lane["along_x"]):
+				p.x += spd * delta
+				if p.x > span:
+					p.x = -span
+				elif p.x < -span:
+					p.x = span
+				lane["pos"] = p
+				mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(t_len, 1.0, 1.0)), p))
+			else:
+				p.z += spd * delta
+				if p.z > span:
+					p.z = -span
+				elif p.z < -span:
+					p.z = span
+				lane["pos"] = p
+				mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(0.10, 1.0, t_len)), p))
+
+	if _steam_mesh != null and is_instance_valid(_steam_mesh) and not _steam_puffs.is_empty():
+		var smm := _steam_mesh.multimesh
+		var base_steam := Color(0.58, 0.78, 0.92, 1.0).lerp(Color(0.68, 0.36, 0.88, 1.0), _san_madness_smooth * 0.65)
+		for i in range(_steam_puffs.size()):
+			var pf: Dictionary = _steam_puffs[i]
+			var ph: float = fmod(float(pf["phase"]) + _time * float(pf["speed"]), 1.0)
+			var orig: Vector3 = pf["origin"]
+			var pos := Vector3(
+				orig.x + float(pf["drift_x"]) * ph * 1.4,
+				orig.y + ph * 1.85,
+				orig.z + float(pf["drift_z"]) * ph * 1.4
+			)
+			var sz: float = lerpf(0.32, 1.38, ph)
+			var alpha: float = sin(ph * PI) * lerpf(0.16, 0.08, ph)
+			smm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(sz, sz, sz)), pos))
+			smm.set_instance_color(i, Color(base_steam.r, base_steam.g, base_steam.b, alpha))
 
 
 func screen_to_arena_2d(screen_pos: Vector2) -> Vector2:

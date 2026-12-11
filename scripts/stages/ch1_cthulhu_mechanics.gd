@@ -322,20 +322,33 @@ func trigger_dream_tide(arena: CombatArena) -> Dictionary:
 	if arena.coach != null:
 		arena.coach.notice_pit_surge()
 	var ring_mesh := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	tm.inner_radius = 0.94
-	tm.outer_radius = 1.0
-	tm.rings = 48
-	tm.ring_segments = 6
-	ring_mesh.mesh = tm
-	ring_mesh.position = Vector3(0.0, 0.12, 0.0)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.12, 0.75, 0.42, 0.70)
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	ring_mesh.material_override = mat
+	var wave_shader := load("res://shaders/dream_tide_wave.gdshader") as Shader
+	var shader_mat: ShaderMaterial = null
+	if wave_shader != null:
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(2.0, 2.0)
+		ring_mesh.mesh = pm
+		ring_mesh.position = Vector3(0.0, 0.14, 0.0)
+		shader_mat = ShaderMaterial.new()
+		shader_mat.shader = wave_shader
+		shader_mat.set_shader_parameter("time_sec", _time)
+		shader_mat.set_shader_parameter("fade_alpha", 1.0)
+		ring_mesh.material_override = shader_mat
+	else:
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.94
+		tm.outer_radius = 1.0
+		tm.rings = 48
+		tm.ring_segments = 6
+		ring_mesh.mesh = tm
+		ring_mesh.position = Vector3(0.0, 0.12, 0.0)
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = Color(0.12, 0.75, 0.42, 0.70)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		ring_mesh.material_override = mat
 	ring_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ring_mesh)
 	var r_entry: Dictionary = {
@@ -345,6 +358,7 @@ func trigger_dream_tide(arena: CombatArena) -> Dictionary:
 		"thickness": 24.0,
 		"hit_player": false,
 		"mesh": ring_mesh,
+		"shader_mat": shader_mat,
 	}
 	tide_rings.append(r_entry)
 	if arena != null and arena.vfx != null:
@@ -384,10 +398,19 @@ func step(delta: float, arena: CombatArena) -> void:
 		var r: Dictionary = tide_rings[i]
 		r.radius = float(r.radius) + float(r.speed) * delta
 		if is_instance_valid(r.get("mesh")):
-			var ring_shape: TorusMesh = r["mesh"].mesh as TorusMesh
-			ring_shape.inner_radius = maxf(0.01, (float(r.radius) - 12.0) * S)
-			ring_shape.outer_radius = (float(r.radius) + 12.0) * S
-			r["mesh"].scale = Vector3(1.0, 0.16, 1.0)
+			var sm: ShaderMaterial = r.get("shader_mat", null) as ShaderMaterial
+			if sm != null:
+				var r_world: float = (float(r.radius) + 12.0) * S / 0.955
+				r["mesh"].scale = Vector3(r_world, 1.0, r_world)
+				var life_ratio: float = clampf(float(r.radius) / maxf(float(r.max_radius), 1.0), 0.0, 1.0)
+				var fade: float = 1.0 - smoothstep(0.78, 1.0, life_ratio)
+				sm.set_shader_parameter("time_sec", _time)
+				sm.set_shader_parameter("fade_alpha", fade)
+			else:
+				var ring_shape: TorusMesh = r["mesh"].mesh as TorusMesh
+				ring_shape.inner_radius = maxf(0.01, (float(r.radius) - 12.0) * S)
+				ring_shape.outer_radius = (float(r.radius) + 12.0) * S
+				r["mesh"].scale = Vector3(1.0, 0.16, 1.0)
 		if not bool(r.hit_player) and arena.player != null and not arena.player.is_dead():
 			var p_pos: Vector2 = arena.player.pos2d
 			var p_dist: float = p_pos.length()

@@ -13,7 +13,9 @@ var _prompt_panel: PanelContainer = null
 var _prompt_title: Label = null
 var _prompt_sub: Label = null
 var _prompt_sb: StyleBoxFlat = null
+var _prompt_tex_sb: StyleBoxTexture = null
 var _prompt_pulse: float = 0.0
+var _panel_tex: Texture2D = null
 
 var _build_panel: PanelContainer = null
 var _build_stats_lbl: Label = null
@@ -32,10 +34,38 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_font = FontLibrary.ui_font(FontLibrary.Weight.BOLD)
 	_display_font = FontLibrary.display_font()
+	if ResourceLoader.exists("res://assets/ui/ui_panel_frame.png"):
+		_panel_tex = load("res://assets/ui/ui_panel_frame.png") as Texture2D
 	_build_transition_curtain()
 	_build_interact_prompt()
 	_build_inspector_panel()
 	_build_dev_panel()
+
+
+func _make_9slice_panel(pad_h: float, pad_v: float, tint: Color = Color(0.90, 0.96, 1.0, 0.94)) -> StyleBox:
+	if _panel_tex != null:
+		var st := StyleBoxTexture.new()
+		st.texture = _panel_tex
+		st.texture_margin_left = 36.0
+		st.texture_margin_right = 36.0
+		st.texture_margin_top = 22.0
+		st.texture_margin_bottom = 22.0
+		st.content_margin_left = pad_h
+		st.content_margin_right = pad_h
+		st.content_margin_top = pad_v
+		st.content_margin_bottom = pad_v
+		st.modulate_color = tint
+		return st
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.02, 0.035, 0.07, 0.92)
+	sb.border_color = GameData.COLOR_CYBER_CYAN
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(6)
+	sb.content_margin_left = pad_h
+	sb.content_margin_right = pad_h
+	sb.content_margin_top = pad_v
+	sb.content_margin_bottom = pad_v
+	return sb
 
 
 func _process(delta: float) -> void:
@@ -105,21 +135,17 @@ func _build_interact_prompt() -> void:
 	_prompt_panel.anchor_bottom = 1.0
 	_prompt_panel.offset_left = -280
 	_prompt_panel.offset_right = 280
-	_prompt_panel.offset_top = -172
-	_prompt_panel.offset_bottom = -112
+	_prompt_panel.offset_top = -204
+	_prompt_panel.offset_bottom = -140
 	_prompt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_prompt_panel.visible = false
 
-	_prompt_sb = StyleBoxFlat.new()
-	_prompt_sb.bg_color = Color(0.02, 0.035, 0.07, 0.92)
-	_prompt_sb.border_color = GameData.COLOR_CYBER_CYAN
-	_prompt_sb.set_border_width_all(2)
-	_prompt_sb.set_corner_radius_all(6)
-	_prompt_sb.content_margin_left = 14
-	_prompt_sb.content_margin_right = 14
-	_prompt_sb.content_margin_top = 8
-	_prompt_sb.content_margin_bottom = 8
-	_prompt_panel.add_theme_stylebox_override("panel", _prompt_sb)
+	var p_style := _make_9slice_panel(22.0, 14.0, Color(0.90, 0.98, 1.0, 0.94))
+	if p_style is StyleBoxTexture:
+		_prompt_tex_sb = p_style as StyleBoxTexture
+	elif p_style is StyleBoxFlat:
+		_prompt_sb = p_style as StyleBoxFlat
+	_prompt_panel.add_theme_stylebox_override("panel", p_style)
 	add_child(_prompt_panel)
 
 	var vb := VBoxContainer.new()
@@ -145,22 +171,13 @@ func _build_inspector_panel() -> void:
 	_build_panel.anchor_right = 0.5
 	_build_panel.anchor_top = 0.5
 	_build_panel.anchor_bottom = 0.5
-	_build_panel.offset_left = -310
-	_build_panel.offset_right = 310
-	_build_panel.offset_top = -230
-	_build_panel.offset_bottom = 230
+	_build_panel.offset_left = -330
+	_build_panel.offset_right = 330
+	_build_panel.offset_top = -245
+	_build_panel.offset_bottom = 245
 	_build_panel.visible = false
 
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.022, 0.032, 0.064, 0.95)
-	sb.border_color = GameData.COLOR_CYBER_CYAN
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(8)
-	sb.content_margin_left = 18
-	sb.content_margin_right = 18
-	sb.content_margin_top = 14
-	sb.content_margin_bottom = 14
-	_build_panel.add_theme_stylebox_override("panel", sb)
+	_build_panel.add_theme_stylebox_override("panel", _make_9slice_panel(30.0, 24.0, Color(0.92, 0.97, 1.0, 0.96)))
 	add_child(_build_panel)
 
 	var vb := VBoxContainer.new()
@@ -298,6 +315,8 @@ func update_interact_prompt(is_visible: bool, title: String, subtitle: String, c
 	_prompt_title.text = title
 	_prompt_sub.text = subtitle
 	_style_lbl(_prompt_title, 16, color)
+	if _prompt_tex_sb != null:
+		_prompt_tex_sb.modulate_color = Color.WHITE.lerp(color, 0.34)
 	if _prompt_sb != null:
 		_prompt_sb.border_color = color
 

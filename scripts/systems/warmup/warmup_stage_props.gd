@@ -17,6 +17,7 @@ func prepare(arena: CombatArena) -> void:
 	# 连同章节机关一起在加载阶段建一次，靠 AssetLibrary 的强引用缓存留住场景。
 	var root := _root_under(arena.warmup_root(), "WarmupInteractables")
 	AssetLibrary.add_model(root, RoomInteractable.PEDESTAL_MODEL_PATH, Vector3(-0.6, 0.0, 0.0))
+	AssetLibrary.add_model(root, RoomInteractable.BLACK_MARKET_MODEL_PATH, Vector3(0.0, 0.68, 0.0), 0.78)
 	AssetLibrary.add_model(root, RoomInteractable.GATE_MODEL_PATH, Vector3(0.6, 0.0, 0.0))
 	arena.mechanics.warmup_assets(arena)
 

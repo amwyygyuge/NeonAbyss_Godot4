@@ -7,6 +7,7 @@ extends Node3D
 
 const HAND_TEX_PATH := "res://assets/weapons/cyber_grip_hand.png"
 const KATANA_TEX_PATH := "res://assets/weapons/weapon_cyber_katana.png"
+const WEAPON_SHADER_PATH := "res://shaders/weapon_emissive_2d.gdshader"
 
 var weapon_id: String = "cyber_katana"
 var active_melee_id: String = "cyber_katana"
@@ -15,6 +16,7 @@ var config: Dictionary = {}
 
 var _pivot: Node3D = null
 var _weapon_sprite: Sprite3D = null
+var _weapon_shader_mat: ShaderMaterial = null
 var _hand_sprite: Sprite3D = null
 var _muzzle_marker: Marker3D = null
 var _charge_ring: MeshInstance3D = null
@@ -52,8 +54,9 @@ var riposte_ratio: float = 0.0
 var _guard_impact: float = 0.0
 var _melee_hit_timer: float = 0.0
 var _pending_melee: Callable
-## 切枪时不再现场 load：开局把所有武器贴图读进缓存，切换只做赋值。
+## 切枪时不再现场 load：开局把所有武器贴图与自发光贴图读进缓存，切换只做赋值。
 var _weapon_tex_cache: Dictionary = {}
+var _weapon_em_cache: Dictionary = {}
 
 func cancel_pending_melee() -> void:
 	_pending_melee = Callable()
@@ -92,6 +95,13 @@ func _ready() -> void:
 	_weapon_sprite.double_sided = true
 	_weapon_sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_weapon_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var w_shader := load(WEAPON_SHADER_PATH) as Shader
+	if w_shader != null:
+		_weapon_shader_mat = ShaderMaterial.new()
+		_weapon_shader_mat.shader = w_shader
+		var is_compat: bool = OS.has_feature("web") or (RenderingServer.get_current_rendering_method() == "gl_compatibility")
+		_weapon_shader_mat.set_shader_parameter("compat_mode", 1.0 if is_compat else 0.0)
+		_weapon_sprite.material_override = _weapon_shader_mat
 	_pivot.add_child(_weapon_sprite)
 
 	_hand_sprite = Sprite3D.new()
@@ -152,8 +162,14 @@ func _preload_weapon_textures() -> void:
 		var tex_path: String = str(cfg.get("texture_path", ""))
 		if tex_path != "" and ResourceLoader.exists(tex_path):
 			_weapon_tex_cache[wid] = load(tex_path) as Texture2D
+		var em_path: String = tex_path.replace(".png", "_emission.png")
+		if em_path != "" and ResourceLoader.exists(em_path):
+			_weapon_em_cache[wid] = load(em_path) as Texture2D
 	if ResourceLoader.exists(KATANA_TEX_PATH):
 		_weapon_tex_cache["cyber_katana"] = load(KATANA_TEX_PATH) as Texture2D
+	var katana_em: String = KATANA_TEX_PATH.replace(".png", "_emission.png")
+	if ResourceLoader.exists(katana_em):
+		_weapon_em_cache["cyber_katana"] = load(katana_em) as Texture2D
 
 
 func set_active_melee(_new_melee_id: String) -> void:
@@ -183,6 +199,15 @@ func _apply_visual_weapon(vis_id: String) -> void:
 	var cached: Texture2D = _weapon_tex_cache.get(vis_id, null)
 	if cached != null:
 		_weapon_sprite.texture = cached
+	if _weapon_shader_mat != null:
+		if cached != null:
+			_weapon_shader_mat.set_shader_parameter("sprite_tex", cached)
+		var em_tex: Texture2D = _weapon_em_cache.get(vis_id, null)
+		if em_tex != null:
+			_weapon_shader_mat.set_shader_parameter("emission_tex", em_tex)
+			_weapon_shader_mat.set_shader_parameter("has_emission_tex", true)
+		else:
+			_weapon_shader_mat.set_shader_parameter("has_emission_tex", false)
 
 	var px_size: float = 0.0026
 	if is_melee_vis:
@@ -724,6 +749,9 @@ func step_mount(
 
 	_weapon_sprite.modulate = tint
 	_hand_sprite.modulate = tint
+	if _weapon_shader_mat != null:
+		_weapon_shader_mat.set_shader_parameter("riposte_gold", clampf(riposte_ratio, 0.0, 1.0))
+		_weapon_shader_mat.set_shader_parameter("charge_boost", maxf(_iai_charge_ratio, 0.55 if is_guarding else 0.0))
 
 	if _iai_charge_ratio > 0.05:
 		var c: Color = GameData.COLOR_GOLD if _iai_charge_ratio >= 0.85 else GameData.COLOR_CYBER_CYAN

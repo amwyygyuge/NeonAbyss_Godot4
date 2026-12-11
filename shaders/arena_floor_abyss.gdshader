@@ -219,14 +219,20 @@ void fragment() {
 		float heartbeat = 0.72 + 0.28 * sin(time_sec * 2.6 - dist_center * 0.65);
 
 		vec3 flesh_base = has_abyss_flesh_tex
-			? texture(abyss_flesh_albedo, wp * 0.35).rgb
+			? texture(abyss_flesh_albedo, wp * 0.28).rgb
 			: vec3(0.11, 0.05, 0.14);
-		base_albedo = mix(base_albedo, flesh_base, corrupt_mask * 0.52);
-		base_rough = mix(base_rough, 0.28, corrupt_mask * 0.45);
+		float flesh_mix = has_abyss_flesh_tex ? 0.78 : 0.52;
+		base_albedo = mix(base_albedo, flesh_base * 1.18, corrupt_mask * flesh_mix);
+		base_rough = mix(base_rough, 0.24, corrupt_mask * 0.52);
 
 		vec3 vein_col = mix(vec3(0.46, 0.12, 0.78), vec3(0.68, 0.10, 0.36), san_madness * 0.65);
-		emissive_acc += vein_col * veins * corrupt_mask * heartbeat * 0.82;
-		emissive_acc += vec3(0.32, 0.08, 0.52) * seam_mask * corrupt_mask * 0.48;
+		float vein_boost = has_abyss_flesh_tex ? 0.44 : 0.82;
+		emissive_acc += vein_col * veins * corrupt_mask * heartbeat * vein_boost;
+		if (has_abyss_flesh_tex) {
+			float flesh_capillary = smoothstep(0.16, 0.34, flesh_base.r - flesh_base.g * 0.45);
+			emissive_acc += vec3(0.56, 0.10, 0.38) * flesh_capillary * corrupt_mask * heartbeat * 0.58;
+		}
+		emissive_acc += vec3(0.32, 0.08, 0.52) * seam_mask * corrupt_mask * 0.38;
 	}
 
 	// Edge vignette darkening toward parapet border

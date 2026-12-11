@@ -715,22 +715,17 @@ func _build_ui() -> void:
 	_style_label(_exec_prompt_label, 14, GameData.COLOR_GOLD, 3)
 	_exec_prompt_panel.add_child(_exec_prompt_label)
 
-	# Golden-Sightline Bottom-Center Hero Vitals Dashboard (HP + SAN + AMMO / GUARD / OVERDRIVE)
+	# Golden-Sightline Bottom-Center Hero Vitals Dashboard (9-Slice Armored Cyber Metal Frame)
 	var vitals_panel := PanelContainer.new()
 	vitals_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var v_sb := StyleBoxFlat.new()
-	v_sb.bg_color = Color(0.022, 0.04, 0.072, 0.78)
-	v_sb.border_color = Color(0.0, 0.86, 0.96, 0.56)
-	v_sb.border_width_top = 2
-	v_sb.border_width_bottom = 1
-	v_sb.border_width_left = 1
-	v_sb.border_width_right = 1
-	v_sb.set_corner_radius_all(6)
-	v_sb.content_margin_left = 14
-	v_sb.content_margin_right = 14
-	v_sb.content_margin_top = 7
-	v_sb.content_margin_bottom = 7
-	vitals_panel.add_theme_stylebox_override("panel", v_sb)
+	var v_style: StyleBox = _make_metal_panel_style(24.0, 14.0, Color(0.88, 0.96, 1.0, 0.88))
+	if v_style is StyleBoxTexture:
+		var vt := v_style as StyleBoxTexture
+		vt.texture_margin_left = 34.0
+		vt.texture_margin_right = 34.0
+		vt.texture_margin_top = 20.0
+		vt.texture_margin_bottom = 20.0
+	vitals_panel.add_theme_stylebox_override("panel", v_style)
 	vitals_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dock_wrap.add_child(vitals_panel)
 
@@ -850,24 +845,11 @@ func _build_title_screen() -> void:
 	_title_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_title_panel)
 
-	var bg_fallback := ColorRect.new()
-	bg_fallback.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg_fallback.color = Color(0.025, 0.03, 0.06, 1.0)
-	_title_panel.add_child(bg_fallback)
-
-	var cover_tex := _safe_load_tex("res://assets/ui/title_cover.png")
-	if cover_tex != null:
-		var cover_rect := TextureRect.new()
-		cover_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-		cover_rect.texture = cover_tex
-		cover_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		cover_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		_title_panel.add_child(cover_rect)
-
-	# Smooth dark cinematic scrim on left so bespoke Logo + Metal Terminal pop cleanly while preserving right-side art
+	# Live 3D Rainy Helipad Vista shines directly through the right side!
+	# Smooth dark cinematic scrim on left so Logo + Tactical Panel pop with razor contrast
 	var grad := Gradient.new()
-	grad.colors = PackedColorArray([Color(0.015, 0.02, 0.045, 0.92), Color(0.015, 0.02, 0.045, 0.62), Color(0.015, 0.02, 0.045, 0.05)])
-	grad.offsets = PackedFloat32Array([0.0, 0.42, 0.76])
+	grad.colors = PackedColorArray([Color(0.008, 0.014, 0.032, 0.88), Color(0.010, 0.016, 0.036, 0.56), Color(0.010, 0.016, 0.036, 0.0)])
+	grad.offsets = PackedFloat32Array([0.0, 0.44, 0.72])
 	var grad_tex := GradientTexture2D.new()
 	grad_tex.gradient = grad
 	grad_tex.fill_from = Vector2(0.0, 0.5)
@@ -881,6 +863,53 @@ func _build_title_screen() -> void:
 	scrim.stretch_mode = TextureRect.STRETCH_SCALE
 	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_title_panel.add_child(scrim)
+
+	# Subtle top/bottom letterbox atmospheric gradient framing the live 3D helipad vista
+	var v_grad := Gradient.new()
+	v_grad.colors = PackedColorArray([Color(0.006, 0.010, 0.024, 0.46), Color(0.006, 0.010, 0.024, 0.0), Color(0.006, 0.010, 0.024, 0.0), Color(0.006, 0.010, 0.024, 0.52)])
+	v_grad.offsets = PackedFloat32Array([0.0, 0.16, 0.84, 1.0])
+	var v_tex := GradientTexture2D.new()
+	v_tex.gradient = v_grad
+	v_tex.fill_from = Vector2(0.5, 0.0)
+	v_tex.fill_to = Vector2(0.5, 1.0)
+	v_tex.width = 16
+	v_tex.height = 256
+	var v_scrim := TextureRect.new()
+	v_scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	v_scrim.texture = v_tex
+	v_scrim.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	v_scrim.stretch_mode = TextureRect.STRETCH_SCALE
+	v_scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title_panel.add_child(v_scrim)
+
+	# Top-right live surveillance feed badge anchoring the 3D rainy rooftop scene
+	var feed_badge := PanelContainer.new()
+	feed_badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	feed_badge.offset_left = -318
+	feed_badge.offset_right = -24
+	feed_badge.offset_top = 20
+	feed_badge.offset_bottom = 54
+	var fb_sb := StyleBoxFlat.new()
+	fb_sb.bg_color = Color(0.015, 0.030, 0.056, 0.62)
+	fb_sb.border_color = Color(0.0, 0.88, 1.0, 0.55)
+	fb_sb.border_width_left = 3
+	fb_sb.border_width_top = 1
+	fb_sb.border_width_right = 1
+	fb_sb.border_width_bottom = 1
+	fb_sb.set_corner_radius_all(3)
+	fb_sb.content_margin_left = 12
+	fb_sb.content_margin_right = 12
+	fb_sb.content_margin_top = 4
+	fb_sb.content_margin_bottom = 4
+	feed_badge.add_theme_stylebox_override("panel", fb_sb)
+	feed_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title_panel.add_child(feed_badge)
+
+	var feed_lbl := Label.new()
+	feed_lbl.text = "● 实时监控 · SECTOR-09 零九收容井 · 暴雨警戒"
+	feed_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_style_label(feed_lbl, 11, Color(0.55, 0.94, 1.0, 0.92), 2)
+	feed_badge.add_child(feed_lbl)
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
