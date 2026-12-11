@@ -45,11 +45,24 @@ const PRESS_EXECUTE: String = "execute"
 const PRESS_OVERDRIVE: String = "overdrive"
 const BUFFERED_PRESS_ACTIONS: Array[String] = [PRESS_DASH, PRESS_GUARD, PRESS_EXECUTE, PRESS_OVERDRIVE]
 
+## 滞回 SAN 区间：高 SAN 慢节奏（精密义体） vs 中 SAN 过渡区 vs 低 SAN 高节奏（深渊狂化）。
+const SAN_CYBER_ENTER: float = 70.0
+const SAN_CYBER_EXIT: float = 62.0
+const SAN_ABYSS_ENTER: float = 35.0
+const SAN_ABYSS_EXIT: float = 42.0
+const CYBER_FIREWALL_CD: float = 8.0
+## 方案 B 全局节奏流速：高 SAN 常驻轻度战术时缓，战术超频强子弹时间，低 SAN 战场微提速。
+const WORLD_SCALE_CYBER: float = 0.88
+const WORLD_SCALE_HYPERCLOCK: float = 0.45
+const WORLD_SCALE_ABYSS: float = 1.06
+
 var pos2d: Vector2 = Vector2.ZERO
 var max_hp: float = BASE_MAX_HP
 var hp: float = BASE_MAX_HP
 var max_san: float = 100.0
 var san: float = 60.0
+var _san_route: int = SanRoute.LIMINAL
+var _cyber_firewall_cd: float = 0.0
 var xp: int = 0
 var xp_next: int = 75
 var level: int = 1
@@ -66,7 +79,11 @@ var overdrive_timer: float = 0.0
 var overdrive_mode: OverdriveMode = OverdriveMode.NONE
 var wave_charges: int = 0
 var neural_mark_charges: int = 0
+var neural_mark_max: int = 2
+var parry_mark_bonus: int = 0
+var parry_slowmo_bonus: float = 0.0
 var _frenzy_lifesteal_cd: float = 0.0
+var frenzy_lifesteal_cd_reduction: float = 0.0
 var _meter_emit_timer: float = 0.0
 
 # Core Stats & Action Archetype Upgrades
@@ -90,9 +107,11 @@ var parry_lightning_level: int = 0
 var parry_split_count: int = 0
 var sidearm_dmg_mult: float = 1.0
 var quickdraw_crit_bonus: float = 0.0
+var quickdraw_crit_mult_bonus: float = 0.0
 var _quickdraw_timer: float = 0.0
 var iai_speed_mult: float = 1.0
 var iai_extra_waves: int = 0
+var finisher_dmg_bonus: float = 0.0
 var stagger_bonus_mult: float = 1.0
 var ammo_cost_mult: float = 1.0
 var melee_ammo_bonus: float = 0.0
@@ -102,6 +121,12 @@ var exec_heal_cd_reduction: float = 0.0
 var _exec_heal_cd_timer: float = 0.0
 var overdrive_gain_mult: float = 1.0
 var overdrive_ext_bonus: float = 0.0
+var dash_haste_bonus: float = 0.0
+var _dash_haste_timer: float = 0.0
+var frenzy_combo_dmg_per_stack: float = 0.0
+var chip_dmg_taken_add: float = 0.0
+var _frenzy_combo_stacks: int = 0
+var _frenzy_combo_timer: float = 0.0
 
 var weapon_levels: Dictionary = {
 	"pulse_rifle": 1,
@@ -564,6 +589,8 @@ func reset_for_run() -> void:
 	hp = BASE_MAX_HP
 	max_san = 100.0
 	san = 60.0
+	_san_route = SanRoute.LIMINAL
+	_cyber_firewall_cd = 0.0
 	xp = 0
 	xp_next = 75
 	level = 1
@@ -577,7 +604,11 @@ func reset_for_run() -> void:
 	overdrive_mode = OverdriveMode.NONE
 	wave_charges = 0
 	neural_mark_charges = 0
+	neural_mark_max = 2
+	parry_mark_bonus = 0
+	parry_slowmo_bonus = 0.0
 	_frenzy_lifesteal_cd = 0.0
+	frenzy_lifesteal_cd_reduction = 0.0
 
 	move_speed = 318.0
 	magnet_radius = 152.0
@@ -600,9 +631,11 @@ func reset_for_run() -> void:
 	parry_split_count = 0
 	sidearm_dmg_mult = 1.0
 	quickdraw_crit_bonus = 0.0
+	quickdraw_crit_mult_bonus = 0.0
 	_quickdraw_timer = 0.0
 	iai_speed_mult = 1.0
 	iai_extra_waves = 0
+	finisher_dmg_bonus = 0.0
 	stagger_bonus_mult = 1.0
 	ammo_cost_mult = 1.0
 	melee_ammo_bonus = 0.0
@@ -612,6 +645,12 @@ func reset_for_run() -> void:
 	_exec_heal_cd_timer = 0.0
 	overdrive_gain_mult = 1.0
 	overdrive_ext_bonus = 0.0
+	dash_haste_bonus = 0.0
+	_dash_haste_timer = 0.0
+	frenzy_combo_dmg_per_stack = 0.0
+	chip_dmg_taken_add = 0.0
+	_frenzy_combo_stacks = 0
+	_frenzy_combo_timer = 0.0
 
 	dash_cooldown = 0.95
 	_dash_cd_timer = 0.0
@@ -735,11 +774,17 @@ func get_build_summary() -> Dictionary:
 		"damage_mult": get_effective_damage_mult(),
 		"attack_speed": get_effective_attack_speed(),
 		"move_speed": get_effective_speed(),
-		"crit_chance": clampf(crit_chance + style_crit_bonus + (0.14 if is_cyber_sync() else 0.0), 0.0, 1.0),
-		"crit_mult": crit_mult,
-		"stagger_mult": stagger_bonus_mult + style_stagger_bonus,
+		"crit_chance": get_effective_crit_chance(),
+		"crit_mult": get_effective_crit_mult(),
+		"stagger_mult": get_effective_stagger_mult(),
 		"parry_window": get_parry_window(),
-		"dash_cd": dash_cooldown,
+		"dash_cd": get_effective_dash_cooldown(),
+		"max_sidearm_ammo": max_sidearm_ammo,
+		"max_guard_energy": max_guard_energy,
+		"cyber_chip_eff": get_faction_chip_efficiency("cyber"),
+		"eldritch_chip_eff": get_faction_chip_efficiency("eldritch"),
+		"cyber_chip_status": get_faction_chip_status_text("cyber"),
+		"eldritch_chip_status": get_faction_chip_status_text("eldritch"),
 		"upgrade_stacks": upgrade_stacks.duplicate(),
 		"weapon_levels": weapon_levels.duplicate(),
 		"equipped_melee": active_melee_id,
@@ -822,20 +867,96 @@ func is_abyss_overdrive() -> bool:
 	return overdrive_timer > 0.0 and overdrive_mode == OverdriveMode.ABYSS
 
 
-func get_san_route() -> int:
-	if san >= 75.0:
+func _resolve_san_route(cur_route: int, cur_san: float) -> int:
+	if cur_san >= SAN_CYBER_ENTER:
 		return SanRoute.CYBER_SYNC
-	elif san <= 30.0:
+	if cur_san <= SAN_ABYSS_ENTER:
+		return SanRoute.ABYSS_FRENZY
+	if cur_route == SanRoute.CYBER_SYNC and cur_san >= SAN_CYBER_EXIT:
+		return SanRoute.CYBER_SYNC
+	if cur_route == SanRoute.ABYSS_FRENZY and cur_san <= SAN_ABYSS_EXIT:
 		return SanRoute.ABYSS_FRENZY
 	return SanRoute.LIMINAL
 
 
+func get_san_route() -> int:
+	_san_route = _resolve_san_route(_san_route, san)
+	return _san_route
+
+
 func is_cyber_sync() -> bool:
-	return san >= 75.0 or is_hyperclock()
+	return get_san_route() == SanRoute.CYBER_SYNC or is_hyperclock()
 
 
 func is_abyss_frenzy() -> bool:
-	return san <= 30.0 or is_abyss_overdrive()
+	return get_san_route() == SanRoute.ABYSS_FRENZY or is_abyss_overdrive()
+
+
+func get_san_world_scale() -> float:
+	if is_hyperclock():
+		return WORLD_SCALE_HYPERCLOCK
+	if is_cyber_sync():
+		return WORLD_SCALE_CYBER
+	if is_abyss_frenzy():
+		return WORLD_SCALE_ABYSS
+	return 1.0
+
+
+func get_faction_chip_efficiency(faction: String) -> float:
+	var route: int = get_san_route()
+	if faction == "cyber":
+		if route == SanRoute.CYBER_SYNC:
+			return 1.0
+		elif route == SanRoute.LIMINAL:
+			return 0.5
+		return 0.0
+	else:
+		if route == SanRoute.ABYSS_FRENZY:
+			return 1.0
+		elif route == SanRoute.LIMINAL:
+			return 0.5
+		return 0.0
+
+
+func get_faction_chip_status_text(faction: String) -> String:
+	var eff: float = get_faction_chip_efficiency(faction)
+	if eff >= 0.99:
+		return "激活"
+	elif eff > 0.0:
+		return "半激活50%"
+	return "休眠"
+
+
+func get_faction_bias() -> int:
+	var cyber_stacks: int = 0
+	var eldritch_stacks: int = 0
+	for u in GameData.UPGRADES:
+		var cnt: int = int(upgrade_stacks.get(str(u["id"]), 0))
+		if cnt <= 0:
+			continue
+		if str(u.get("faction", "cyber")) == "cyber":
+			cyber_stacks += cnt
+		else:
+			eldritch_stacks += cnt
+	return cyber_stacks - eldritch_stacks
+
+
+func get_preferred_overdrive_is_hyperclock() -> bool:
+	var route: int = get_san_route()
+	if route == SanRoute.CYBER_SYNC:
+		return true
+	if route == SanRoute.ABYSS_FRENZY:
+		return false
+	var bias: int = get_faction_bias()
+	if bias != 0:
+		return bias > 0
+	return san >= 50.0
+
+
+func add_neural_mark(cnt: int = 1) -> void:
+	if cnt <= 0:
+		return
+	neural_mark_charges = mini(neural_mark_max, neural_mark_charges + cnt)
 
 
 func consume_neural_mark() -> bool:
@@ -845,12 +966,18 @@ func consume_neural_mark() -> bool:
 	return false
 
 
+func on_attack_hit_enemy() -> void:
+	if frenzy_combo_dmg_per_stack > 0.0:
+		_frenzy_combo_stacks = mini(6, _frenzy_combo_stacks + 1)
+		_frenzy_combo_timer = 2.8
+
+
 func try_frenzy_lifesteal(arena: Node) -> void:
 	if not is_abyss_frenzy() or _frenzy_lifesteal_cd > 0.0 or hp >= max_hp:
 		return
-	var cd_val: float = 1.90 if is_abyss_overdrive() else 3.40
-	_frenzy_lifesteal_cd = cd_val
-	var amt: float = 3.5 if is_abyss_overdrive() else 2.5
+	var base_cd: float = 1.50 if is_abyss_overdrive() else 2.60
+	_frenzy_lifesteal_cd = maxf(0.85, base_cd - frenzy_lifesteal_cd_reduction)
+	var amt: float = 3.5 if is_abyss_overdrive() else 3.0
 	heal(amt)
 	if arena != null and arena.get("vfx") != null:
 		arena.get("vfx").spawn_text(pos2d + Vector2(0, -16), "+%d 嗜血" % int(round(amt)), Color(1.0, 0.28, 0.56, 1.0), false)
@@ -875,8 +1002,11 @@ func is_dead() -> bool:
 func get_madness_ratio() -> float:
 	if is_hyperclock():
 		return 0.0
-	var base_m: float = clampf((65.0 - san) / 65.0, 0.0, 1.0)
-	return maxf(base_m, 0.84 if is_abyss_overdrive() else 0.0)
+	if is_abyss_overdrive():
+		return 1.0
+	if get_san_route() == SanRoute.ABYSS_FRENZY or san <= SAN_ABYSS_EXIT:
+		return clampf((SAN_ABYSS_EXIT - san) / SAN_ABYSS_EXIT, 0.0, 1.0)
+	return 0.0
 
 
 func get_san_state_label() -> String:
@@ -884,62 +1014,68 @@ func get_san_state_label() -> String:
 		return "战术超频 %.1f 秒" % overdrive_timer
 	if is_abyss_overdrive():
 		return "深渊降临 %.1f 秒" % overdrive_timer
-	if san >= 75.0:
+	var route: int = get_san_route()
+	if route == SanRoute.CYBER_SYNC:
 		return "精密义体"
-	elif san <= 30.0:
+	elif route == SanRoute.ABYSS_FRENZY:
 		return "深渊狂化"
 	else:
 		return "边缘共振"
 
 
 func get_effective_damage_mult() -> float:
-	var bonus: float = style_dmg_bonus
-	if san <= 30.0:
-		bonus += 0.24 + madness_power
-	elif san < 55.0:
-		bonus += 0.08 + madness_power * 0.35
-	elif san >= 75.0:
-		bonus += 0.08
-	if is_abyss_overdrive():
-		bonus += 0.28
-	elif is_hyperclock():
-		bonus += 0.16
+	var bonus: float = style_dmg_bonus + float(_frenzy_combo_stacks) * frenzy_combo_dmg_per_stack
+	if is_cyber_sync():
+		bonus += 0.18
+	elif is_abyss_frenzy():
+		bonus += 0.16 + madness_power
+	if is_hyperclock():
+		bonus += 0.25
+	elif is_abyss_overdrive():
+		bonus += 0.22
 	return damage_mult * (1.0 + bonus)
 
 
 func get_effective_attack_speed() -> float:
 	var m: float = fire_rate_mult * (1.0 + style_speed_bonus * 0.6)
-	if is_abyss_frenzy():
-		m *= 1.16
+	# 高 SAN 慢节奏沉稳出刀（且战术超频不叠攻速）；低 SAN 全面提速！
+	if is_cyber_sync() and not is_abyss_overdrive():
+		m *= 0.92
+	elif is_abyss_frenzy():
+		m *= 1.22
 	if is_abyss_overdrive():
-		m *= 1.20
-	elif is_hyperclock():
-		m *= 1.25
+		m *= 1.22
+	if _dash_haste_timer > 0.0 and dash_haste_bonus > 0.0:
+		m *= (1.0 + dash_haste_bonus)
 	return m
 
 
 func get_effective_stagger_mult() -> float:
 	var m: float = stagger_bonus_mult * (1.0 + style_stagger_bonus)
 	if is_cyber_sync():
-		m *= 1.18
-	if is_overdrive():
-		m *= 1.25
+		m *= 1.30
+	if is_hyperclock():
+		m *= 1.35
+	elif is_abyss_overdrive():
+		m *= 1.15
 	return m
 
 
 func get_effective_crit_chance() -> float:
 	var bonus: float = style_crit_bonus
-	if san <= 30.0:
-		bonus += 0.18
-	elif san < 55.0:
-		bonus += 0.06
-	elif san >= 75.0:
-		bonus += 0.06
+	if is_cyber_sync():
+		bonus += 0.10
+	elif is_abyss_frenzy():
+		bonus += 0.14
 	if is_overdrive():
 		bonus += 0.16
 	if _quickdraw_timer > 0.0:
 		bonus += quickdraw_crit_bonus
 	return clampf(crit_chance + bonus + protocols.crit_chance_add(), 0.0, 0.92)
+
+
+func get_effective_crit_mult() -> float:
+	return crit_mult + (quickdraw_crit_mult_bonus if _quickdraw_timer > 0.0 else 0.0)
 
 
 func get_parry_window() -> float:
@@ -953,8 +1089,8 @@ func get_riposte_damage_mult() -> float:
 
 
 func trigger_quickdraw_buff() -> void:
-	if quickdraw_crit_bonus > 0.0:
-		_quickdraw_timer = 1.50
+	if quickdraw_crit_bonus > 0.0 or quickdraw_crit_mult_bonus > 0.0:
+		_quickdraw_timer = 1.80
 
 
 func is_in_front_guard_arc(dir_toward_threat: Vector2) -> bool:
@@ -967,8 +1103,8 @@ func is_in_front_guard_arc(dir_toward_threat: Vector2) -> bool:
 func get_effective_speed() -> float:
 	var mult: float = 1.0 + style_speed_bonus
 	if is_abyss_frenzy():
-		mult *= 1.12
-	if is_overdrive():
+		mult *= 1.18
+	if is_abyss_overdrive():
 		mult *= 1.16
 	if _parry_whiff_stun_timer > 0.0:
 		mult *= 0.25
@@ -977,6 +1113,15 @@ func get_effective_speed() -> float:
 	elif _iai_charging:
 		mult *= 0.34
 	return move_speed * mult
+
+
+func get_effective_dash_cooldown() -> float:
+	var cd: float = dash_cooldown
+	if is_abyss_frenzy():
+		cd *= 0.80
+	if is_abyss_overdrive():
+		cd *= 0.55
+	return maxf(0.24, cd)
 
 
 func add_sidearm_ammo(val: float) -> void:
@@ -1061,33 +1206,45 @@ func on_parry_success() -> void:
 	add_guard_energy(22.0) # Net +4 Guard Energy on clean parry (vs -18 on whiff!)
 	add_overdrive(16.0)
 	if cyber_mode:
-		neural_mark_charges = 1
-	modify_san(3.0)
+		add_neural_mark(1 + parry_mark_bonus)
+		modify_san(5.0)
+	elif not is_abyss_frenzy():
+		modify_san(3.0)
 	_hero_light_color = GameData.COLOR_GOLD
 	_hero_light_boost = 3.5
 
 
 func roll_damage(base_dmg: float, force_crit: bool = false) -> Dictionary:
 	var is_crit: bool = force_crit or (randf() < clampf(get_effective_crit_chance(), 0.0, 1.0))
-	var dmg: float = base_dmg * (crit_mult if is_crit else 1.0)
+	var dmg: float = base_dmg * (get_effective_crit_mult() if is_crit else 1.0)
 	return {"damage": dmg, "crit": is_crit}
 
 
-func modify_san(delta_san: float) -> void:
+func modify_san(delta_san: float, bypass_firewall: bool = false) -> void:
 	if _is_dead:
 		return
-	if is_hyperclock() and delta_san < 0.0:
+	if is_hyperclock() and delta_san < 0.0 and not bypass_firewall:
 		return
-	san = clampf(san + delta_san * protocols.san_swing_mult(), 0.0, max_san)
+	var eff_delta: float = delta_san * protocols.san_swing_mult()
+	if not bypass_firewall and delta_san < 0.0 and get_san_route() == SanRoute.CYBER_SYNC:
+		if delta_san <= -2.0 and _cyber_firewall_cd <= 0.0:
+			# 神经防火墙只拦截离散大额侵蚀，不被凝视类持续微额 tick 浪费冷却。
+			_cyber_firewall_cd = CYBER_FIREWALL_CD
+			san_changed.emit(san, max_san, get_san_state_label())
+			return
+		elif delta_san > -2.0:
+			eff_delta *= 0.50
+	san = clampf(san + eff_delta, 0.0, max_san)
 	var new_route: int = get_san_route()
 	if new_route != _last_san_tier:
 		_last_san_tier = new_route
+		_recompute_upgrade_stats()
 		if new_route == SanRoute.CYBER_SYNC:
 			AudioSfx.play("level_up", 0.05, -2.5)
-			san_route_changed.emit("◆ 精密义体 // 弹反窗+ · 标记必暴", GameData.COLOR_CYBER_CYAN, true)
+			san_route_changed.emit("◆ 精密义体 // 蓝芯片满效 · 紫芯片休眠", GameData.COLOR_CYBER_CYAN, true)
 		elif new_route == SanRoute.ABYSS_FRENZY:
 			AudioSfx.play("overdrive", 0.04, -1.0)
-			san_route_changed.emit("◇ 深渊狂化 // 触手 · 嗜血 · 幻影反噬", GameData.COLOR_ABYSS_PURPLE, false)
+			san_route_changed.emit("◇ 深渊狂化 // 紫芯片满效 · 蓝芯片休眠", GameData.COLOR_ABYSS_PURPLE, false)
 	san_changed.emit(san, max_san, get_san_state_label())
 
 
@@ -1152,11 +1309,11 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 				arena.get("vfx").spawn_text(pos2d + Vector2(0, -40), "护盾破碎！", GameData.COLOR_ABYSS_CRIMSON, true)
 		return true
 
-	# 3. Direct Hit! (Dual-Route Real Risk: Abyss Frenzy takes +20% damage; Cyber Sync loses extra -8 SAN shock!)
-	var dmg_taken: float = amount * (1.20 if is_abyss_frenzy() else 1.0) * protocols.damage_taken_mult()
+	# 3. Direct Hit! (Dual-Route Real Risk: Abyss Frenzy takes +20% damage + chip tradeoff; Cyber Sync loses -4 SAN, cushioned by Firewall!)
+	var dmg_taken: float = amount * (1.20 if is_abyss_frenzy() else 1.0) * (1.0 + chip_dmg_taken_add) * protocols.damage_taken_mult()
 	if assist_mode:
 		dmg_taken *= ASSIST_DAMAGE_MULT
-	var was_cyber_sync: bool = (san >= 75.0)
+	var was_cyber_sync: bool = (get_san_route() == SanRoute.CYBER_SYNC)
 	hp = maxf(hp - dmg_taken, 0.0)
 	invuln_timer = HIT_INVULN + invuln_bonus
 	_hit_flash = 0.22
@@ -1173,7 +1330,10 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 	var knock_dir: Vector2 = -threat_dir.normalized() if threat_dir.length_squared() > 0.001 else (hit_dir.normalized() if hit_dir.length_squared() > 0.001 else -aim_dir.normalized())
 	_slash_lunge_vel = knock_dir * 340.0
 	_recoil_offset = (_recoil_offset + knock_dir * 16.0).limit_length(22.0)
-	modify_san(-12.0 if was_cyber_sync else -4.0)
+	var fw_before: float = _cyber_firewall_cd
+	modify_san(-4.0)
+	if was_cyber_sync and fw_before <= 0.0 and _cyber_firewall_cd > 0.0 and arena.get("vfx") != null:
+		arena.get("vfx").spawn_text(pos2d + Vector2(0, -40), "◎ 神经防火墙抵消理智流失", GameData.COLOR_CYBER_CYAN, false)
 	hp_changed.emit(hp, max_hp)
 	if arena.has_method("on_player_damaged"):
 		arena.call("on_player_damaged", dmg_taken, threat_dir)
@@ -1206,28 +1366,200 @@ func add_xp(amount: int) -> void:
 	if _is_dead:
 		return
 	xp += amount
+	var leveled: bool = false
 	while xp >= xp_next:
 		xp -= xp_next
 		level += 1
+		leveled = true
 		xp_next = int(round(float(xp_next) * XP_GROWTH_FACTOR + XP_GROWTH_FLAT))
 		# Hades-style non-interrupting combat growth (core 3-choice chips come from Room Clear Terminals!)
 		max_hp += LEVEL_HP_GAIN
 		hp = minf(hp + LEVEL_HEAL_GAIN, max_hp)
-		damage_mult += LEVEL_DAMAGE_GAIN
 		add_sidearm_ammo(LEVEL_AMMO_GAIN)
 		hp_changed.emit(hp, max_hp)
 		AudioSfx.play("level_up", 0.04, 1.5)
 		level_up_requested.emit(level)
+	if leveled:
+		_recompute_upgrade_stats()
 	xp_changed.emit(xp, xp_next, level)
 
 
 ## 断点续跑：只重放等级带来的永久成长，不触发升级提示与音效。
 func replay_level_growth(target_level: int) -> void:
+	var changed: bool = false
 	while level < target_level:
 		level += 1
+		changed = true
 		max_hp += LEVEL_HP_GAIN
 		hp = minf(hp + LEVEL_HEAL_GAIN, max_hp)
-		damage_mult += LEVEL_DAMAGE_GAIN
+	if changed:
+		_recompute_upgrade_stats()
+
+
+func _scale_int_upgrade(total_raw: int, eff_scale: float) -> int:
+	if eff_scale <= 0.0 or total_raw <= 0:
+		return 0
+	if eff_scale >= 0.99:
+		return total_raw
+	return maxi(1, int(floor(float(total_raw) * eff_scale + 0.01)))
+
+
+## 方案 A 状态激活型软互斥重算引擎：
+## 按当前 SAN 路线实时合成所有蓝/紫芯片的正收益与副作用（100%激活 / 50%半激活 / 0%休眠），零漂移且完全可逆。
+func _recompute_upgrade_stats() -> void:
+	var guard_lv: int = get_chassis_level("max_guard")
+	var ammo_lv: int = get_chassis_level("max_ammo")
+
+	var move_speed_delta: float = 0.0
+	var dash_cd_delta: float = 0.0
+	var fire_rate_delta: float = 0.0
+	var damage_delta: float = float(maxi(0, level - 1)) * LEVEL_DAMAGE_GAIN
+	var proj_speed_delta: float = 0.0
+	var magnet_delta: float = 0.0
+	var crit_chance_delta: float = 0.0
+	var crit_mult_delta: float = 0.0
+	var lifesteal_delta: float = 0.0
+	var madness_power_delta: float = 0.0
+	var invuln_delta: float = 0.0
+	var parry_window_delta: float = 0.0
+	var parry_slowmo_delta: float = 0.0
+	var sidearm_dmg_delta: float = 0.0
+	var quickdraw_crit_delta: float = 0.0
+	var quickdraw_crit_mult_delta: float = 0.0
+	var iai_speed_delta: float = 0.0
+	var finisher_dmg_delta: float = 0.0
+	var stagger_delta: float = 0.0
+	var ammo_cost_factor: float = 1.0
+	var melee_ammo_delta: float = float(ammo_lv) * 0.5
+	var staggered_dmg_delta: float = 0.0
+	var exec_heal_delta: float = 0.0
+	var exec_heal_cd_delta: float = 0.0
+	var frenzy_ls_cd_delta: float = 0.0
+	var overdrive_gain_delta: float = 0.0
+	var overdrive_ext_delta: float = 0.0
+	var dash_haste_delta: float = 0.0
+	var frenzy_combo_delta: float = 0.0
+	var max_ammo_delta: float = 0.0
+	var max_guard_delta: float = 0.0
+	var dmg_taken_delta: float = 0.0
+
+	var new_pulse_extra: int = 0
+	var new_pulse_pierce: int = 0
+	var new_dash_nova: int = 0
+	var new_parry_lightning: int = 0
+	var new_parry_split: int = 0
+	var new_neural_mark_cap: int = 2
+	var new_parry_mark_bonus: int = 0
+	var new_iai_extra_waves: int = 0
+	var new_weapon_levels: Dictionary = {}
+
+	for upg in GameData.UPGRADES:
+		var uid: String = str(upg["id"])
+		var cnt: int = int(upgrade_stacks.get(uid, 0))
+		if cnt <= 0:
+			continue
+		var eff_scale: float = get_faction_chip_efficiency(str(upg.get("faction", "cyber")))
+		if eff_scale <= 0.0:
+			continue
+		var w: float = float(cnt) * eff_scale
+		var eff: Dictionary = upg.get("effect", {})
+		if eff.has("fire_rate_mult"): fire_rate_delta += float(eff["fire_rate_mult"]) * w
+		if eff.has("damage_mult"): damage_delta += float(eff["damage_mult"]) * w
+		if eff.has("proj_speed_mult"): proj_speed_delta += float(eff["proj_speed_mult"]) * w
+		if eff.has("move_speed_mult"): move_speed_delta += float(eff["move_speed_mult"]) * w
+		if eff.has("dash_cd_mult"): dash_cd_delta += float(eff["dash_cd_mult"]) * w
+		if eff.has("magnet_add"): magnet_delta += float(eff["magnet_add"]) * w
+		if eff.has("crit_chance"): crit_chance_delta += float(eff["crit_chance"]) * w
+		if eff.has("crit_mult"): crit_mult_delta += float(eff["crit_mult"]) * w
+		if eff.has("lifesteal_chance"): lifesteal_delta += float(eff["lifesteal_chance"]) * w
+		if eff.has("madness_power"): madness_power_delta += float(eff["madness_power"]) * w
+		if eff.has("invuln_add"): invuln_delta += float(eff["invuln_add"]) * w
+		if eff.has("parry_window_add"): parry_window_delta += float(eff["parry_window_add"]) * w
+		if eff.has("parry_slowmo_add"): parry_slowmo_delta += float(eff["parry_slowmo_add"]) * w
+		if eff.has("sidearm_dmg_mult"): sidearm_dmg_delta += float(eff["sidearm_dmg_mult"]) * w
+		if eff.has("quickdraw_crit"): quickdraw_crit_delta += float(eff["quickdraw_crit"]) * w
+		if eff.has("quickdraw_crit_mult"): quickdraw_crit_mult_delta += float(eff["quickdraw_crit_mult"]) * w
+		if eff.has("iai_speed_mult"): iai_speed_delta += float(eff["iai_speed_mult"]) * w
+		if eff.has("finisher_dmg_mult"): finisher_dmg_delta += float(eff["finisher_dmg_mult"]) * w
+		if eff.has("stagger_mult"): stagger_delta += float(eff["stagger_mult"]) * w
+		if eff.has("ammo_cost_reduction"):
+			ammo_cost_factor *= pow(maxf(0.1, 1.0 - float(eff["ammo_cost_reduction"])), w)
+		if eff.has("melee_ammo_bonus"): melee_ammo_delta += float(eff["melee_ammo_bonus"]) * w
+		if eff.has("staggered_dmg_mult"): staggered_dmg_delta += float(eff["staggered_dmg_mult"]) * w
+		if eff.has("exec_heal_add"): exec_heal_delta += float(eff["exec_heal_add"]) * w
+		if eff.has("exec_heal_cd_sub"): exec_heal_cd_delta += float(eff["exec_heal_cd_sub"]) * w
+		if eff.has("frenzy_lifesteal_cd_sub"): frenzy_ls_cd_delta += float(eff["frenzy_lifesteal_cd_sub"]) * w
+		if eff.has("overdrive_gain_mult"): overdrive_gain_delta += float(eff["overdrive_gain_mult"]) * w
+		if eff.has("overdrive_ext_add"): overdrive_ext_delta += float(eff["overdrive_ext_add"]) * w
+		if eff.has("dash_haste_bonus"): dash_haste_delta += float(eff["dash_haste_bonus"]) * w
+		if eff.has("frenzy_combo_dmg"): frenzy_combo_delta += float(eff["frenzy_combo_dmg"]) * w
+		if eff.has("max_ammo_add"): max_ammo_delta += float(eff["max_ammo_add"]) * w
+		if eff.has("max_guard_add"): max_guard_delta += float(eff["max_guard_add"]) * w
+		if eff.has("dmg_taken_add"): dmg_taken_delta += float(eff["dmg_taken_add"]) * w
+
+		if eff.has("pulse_extra_proj"): new_pulse_extra += _scale_int_upgrade(int(eff["pulse_extra_proj"]) * cnt, eff_scale)
+		if eff.has("pulse_pierce"): new_pulse_pierce += _scale_int_upgrade(int(eff["pulse_pierce"]) * cnt, eff_scale)
+		if eff.has("dash_nova"): new_dash_nova += _scale_int_upgrade(int(eff["dash_nova"]) * cnt, eff_scale)
+		if eff.has("parry_lightning"): new_parry_lightning += _scale_int_upgrade(int(eff["parry_lightning"]) * cnt, eff_scale)
+		if eff.has("parry_split"): new_parry_split += _scale_int_upgrade(int(eff["parry_split"]) * cnt, eff_scale)
+		if eff.has("neural_mark_cap_add"): new_neural_mark_cap += _scale_int_upgrade(int(eff["neural_mark_cap_add"]) * cnt, eff_scale)
+		if eff.has("parry_mark_bonus"): new_parry_mark_bonus += _scale_int_upgrade(int(eff["parry_mark_bonus"]) * cnt, eff_scale)
+		if eff.has("iai_extra_waves"): new_iai_extra_waves += _scale_int_upgrade(int(eff["iai_extra_waves"]) * cnt, eff_scale)
+		if eff.has("weapon_upgrade"):
+			var wid: String = str(eff["weapon_upgrade"])
+			new_weapon_levels[wid] = int(new_weapon_levels.get(wid, 0)) + cnt
+
+	move_speed = maxf(180.0, 318.0 * maxf(0.65, 1.0 + move_speed_delta))
+	dash_cooldown = clampf(0.95 * maxf(0.45, 1.0 + dash_cd_delta), 0.38, 1.50)
+	fire_rate_mult = maxf(0.60, 1.0 + fire_rate_delta)
+	damage_mult = maxf(0.50, 1.0 + damage_delta)
+	proj_speed_mult = maxf(0.50, 1.0 + proj_speed_delta)
+	magnet_radius = 152.0 + magnet_delta
+	crit_chance = clampf(0.14 + crit_chance_delta, 0.0, 1.0)
+	crit_mult = maxf(1.20, 1.70 + crit_mult_delta)
+	lifesteal_chance = maxf(0.0, lifesteal_delta)
+	madness_power = maxf(0.0, madness_power_delta)
+	invuln_bonus = maxf(0.0, invuln_delta)
+	parry_window_bonus = maxf(0.0, parry_window_delta)
+	parry_slowmo_bonus = maxf(0.0, parry_slowmo_delta)
+	sidearm_dmg_mult = maxf(0.50, 1.0 + sidearm_dmg_delta)
+	quickdraw_crit_bonus = maxf(0.0, quickdraw_crit_delta)
+	quickdraw_crit_mult_bonus = maxf(0.0, quickdraw_crit_mult_delta)
+	iai_speed_mult = maxf(0.50, 1.0 + iai_speed_delta)
+	finisher_dmg_bonus = maxf(0.0, finisher_dmg_delta)
+	stagger_bonus_mult = maxf(0.50, 1.0 + stagger_delta)
+	ammo_cost_mult = maxf(0.42, ammo_cost_factor)
+	melee_ammo_bonus = maxf(0.0, melee_ammo_delta)
+	staggered_dmg_bonus = maxf(0.0, staggered_dmg_delta)
+	exec_heal_bonus = maxf(0.0, exec_heal_delta)
+	exec_heal_cd_reduction = maxf(0.0, exec_heal_cd_delta)
+	frenzy_lifesteal_cd_reduction = maxf(0.0, frenzy_ls_cd_delta)
+	overdrive_gain_mult = maxf(0.50, 1.0 + overdrive_gain_delta)
+	overdrive_ext_bonus = maxf(0.0, overdrive_ext_delta)
+	dash_haste_bonus = maxf(0.0, dash_haste_delta)
+	frenzy_combo_dmg_per_stack = maxf(0.0, frenzy_combo_delta)
+	if frenzy_combo_dmg_per_stack <= 0.0:
+		_frenzy_combo_stacks = 0
+	chip_dmg_taken_add = maxf(0.0, dmg_taken_delta)
+
+	pulse_extra_proj = new_pulse_extra
+	pulse_pierce = new_pulse_pierce
+	dash_nova_level = new_dash_nova
+	parry_lightning_level = new_parry_lightning
+	parry_split_count = new_parry_split
+	neural_mark_max = new_neural_mark_cap
+	neural_mark_charges = mini(neural_mark_charges, neural_mark_max)
+	parry_mark_bonus = new_parry_mark_bonus
+	iai_extra_waves = new_iai_extra_waves
+	weapon_levels = new_weapon_levels
+
+	max_sidearm_ammo = maxf(35.0, BASE_MAX_SIDEARM_AMMO + float(ammo_lv) * 15.0 + max_ammo_delta)
+	sidearm_ammo = minf(sidearm_ammo, max_sidearm_ammo)
+	max_guard_energy = maxf(45.0, 100.0 + float(guard_lv) * 15.0 + max_guard_delta)
+	guard_energy = minf(guard_energy, max_guard_energy)
+
+	_sync_drone_meshes()
+	emit_all_hud_signals()
 
 
 func apply_upgrade(upg: Dictionary) -> void:
@@ -1237,76 +1569,14 @@ func apply_upgrade(upg: Dictionary) -> void:
 	upgrade_stacks[id] = int(upgrade_stacks.get(id, 0)) + 1
 	var san_delta: float = float(upg.get("san_delta", 0.0))
 	if san_delta != 0.0:
-		modify_san(san_delta)
+		modify_san(san_delta, true)
 	var eff: Dictionary = upg.get("effect", {})
-	if eff.has("fire_rate_mult"):
-		fire_rate_mult += float(eff["fire_rate_mult"])
-	if eff.has("damage_mult"):
-		damage_mult += float(eff["damage_mult"])
-	if eff.has("pulse_extra_proj"):
-		pulse_extra_proj += int(eff["pulse_extra_proj"])
-	if eff.has("pulse_pierce"):
-		pulse_pierce += int(eff["pulse_pierce"])
-	if eff.has("proj_speed_mult"):
-		proj_speed_mult += float(eff["proj_speed_mult"])
 	if eff.has("max_hp"):
 		max_hp += float(eff["max_hp"])
 		hp_changed.emit(hp, max_hp)
 	if eff.has("heal"):
 		heal(float(eff["heal"]))
-	if eff.has("move_speed_mult"):
-		move_speed *= (1.0 + float(eff["move_speed_mult"]))
-	if eff.has("dash_cd_mult"):
-		dash_cooldown = maxf(0.38, dash_cooldown * (1.0 + float(eff["dash_cd_mult"])))
-	if eff.has("magnet_add"):
-		magnet_radius += float(eff["magnet_add"])
-	if eff.has("crit_chance"):
-		crit_chance += float(eff["crit_chance"])
-	if eff.has("crit_mult"):
-		crit_mult += float(eff["crit_mult"])
-	if eff.has("lifesteal_chance"):
-		lifesteal_chance += float(eff["lifesteal_chance"])
-	if eff.has("dash_nova"):
-		dash_nova_level += int(eff["dash_nova"])
-	if eff.has("madness_power"):
-		madness_power += float(eff["madness_power"])
-	if eff.has("invuln_add"):
-		invuln_bonus += float(eff["invuln_add"])
-	if eff.has("parry_window_add"):
-		parry_window_bonus += float(eff["parry_window_add"])
-	if eff.has("parry_lightning"):
-		parry_lightning_level += int(eff["parry_lightning"])
-	if eff.has("parry_split"):
-		parry_split_count += int(eff["parry_split"])
-	if eff.has("sidearm_dmg_mult"):
-		sidearm_dmg_mult += float(eff["sidearm_dmg_mult"])
-	if eff.has("quickdraw_crit"):
-		quickdraw_crit_bonus += float(eff["quickdraw_crit"])
-	if eff.has("iai_speed_mult"):
-		iai_speed_mult += float(eff["iai_speed_mult"])
-	if eff.has("iai_extra_waves"):
-		iai_extra_waves += int(eff["iai_extra_waves"])
-	if eff.has("stagger_mult"):
-		stagger_bonus_mult += float(eff["stagger_mult"])
-	if eff.has("ammo_cost_reduction"):
-		ammo_cost_mult = maxf(0.42, ammo_cost_mult * (1.0 - float(eff["ammo_cost_reduction"])))
-	if eff.has("melee_ammo_bonus"):
-		melee_ammo_bonus += float(eff["melee_ammo_bonus"])
-	if eff.has("staggered_dmg_mult"):
-		staggered_dmg_bonus += float(eff["staggered_dmg_mult"])
-	if eff.has("exec_heal_add"):
-		exec_heal_bonus += float(eff["exec_heal_add"])
-	if eff.has("exec_heal_cd_sub"):
-		exec_heal_cd_reduction += float(eff["exec_heal_cd_sub"])
-	if eff.has("overdrive_gain_mult"):
-		overdrive_gain_mult += float(eff["overdrive_gain_mult"])
-	if eff.has("overdrive_ext_add"):
-		overdrive_ext_bonus += float(eff["overdrive_ext_add"])
-	if eff.has("weapon_upgrade"):
-		var wid: String = str(eff["weapon_upgrade"])
-		weapon_levels[wid] = int(weapon_levels.get(wid, 0)) + 1
-		if wid == "arc_drone":
-			_sync_drone_meshes()
+	_recompute_upgrade_stats()
 
 
 func _sync_drone_meshes() -> void:
@@ -1433,6 +1703,12 @@ func step_player(delta: float, arena: Node) -> void:
 	if _quickdraw_timer > 0.0: _quickdraw_timer -= delta
 	if _exec_heal_cd_timer > 0.0: _exec_heal_cd_timer -= delta
 	if _frenzy_lifesteal_cd > 0.0: _frenzy_lifesteal_cd -= delta
+	if _cyber_firewall_cd > 0.0: _cyber_firewall_cd = maxf(0.0, _cyber_firewall_cd - delta)
+	if _dash_haste_timer > 0.0: _dash_haste_timer = maxf(0.0, _dash_haste_timer - delta)
+	if _frenzy_combo_timer > 0.0:
+		_frenzy_combo_timer -= delta
+		if _frenzy_combo_timer <= 0.0:
+			_frenzy_combo_stacks = 0
 	if _chain_exec_timer > 0.0:
 		_chain_exec_timer -= delta
 		if _chain_exec_timer <= 0.0:
@@ -1440,13 +1716,13 @@ func step_player(delta: float, arena: Node) -> void:
 
 	if overdrive_timer > 0.0:
 		overdrive_timer = maxf(0.0, overdrive_timer - delta)
-		var max_od_t: float = 5.2 if overdrive_mode == OverdriveMode.HYPERCLOCK else 6.8
+		var max_od_t: float = 5.5 if overdrive_mode == OverdriveMode.HYPERCLOCK else 6.8
 		overdrive_meter = clampf((overdrive_timer / max_od_t) * 100.0, 0.0, 100.0)
 		if overdrive_timer <= 0.0:
 			overdrive_mode = OverdriveMode.NONE
 			san_changed.emit(san, max_san, get_san_state_label())
 
-	var guard_regen_mult: float = 1.15 if is_cyber_sync() else 1.0
+	var guard_regen_mult: float = 1.25 if is_cyber_sync() else (0.60 if is_abyss_frenzy() else 1.0)
 	_guard_freeze_timer = maxf(0.0, _guard_freeze_timer - delta)
 	if not _is_guarding and _parry_window_timer <= 0.0 and _guard_freeze_timer <= 0.0:
 		add_guard_energy(delta * (16.0 if _guard_break_timer <= 0.0 else 12.0) * guard_regen_mult * guard_chassis_regen)
@@ -1477,14 +1753,18 @@ func step_player(delta: float, arena: Node) -> void:
 		aim_dir = _move_facing
 	facing_angle = aim_dir.angle()
 
-	# 3. [O] DUAL-MODE OVERDRIVE ACTIVATION (High SAN >= 75 -> HYPERCLOCK 5.2s | Otherwise -> ABYSS 6.8s!)
+	# 3. [O] DUAL-MODE OVERDRIVE ACTIVATION (Route or build preference: HYPERCLOCK 5.5s vs ABYSS 6.8s!)
 	if (Input.is_action_just_pressed("overdrive") or _consume_action_press(PRESS_OVERDRIVE)) and not is_overdrive() and overdrive_meter >= 100.0:
-		if san >= 75.0:
+		var use_hyperclock: bool = get_preferred_overdrive_is_hyperclock()
+		if use_hyperclock:
 			overdrive_mode = OverdriveMode.HYPERCLOCK
-			overdrive_timer = 5.2
+			overdrive_timer = 5.5
 			overdrive_meter = 100.0
+			if get_san_route() == SanRoute.CYBER_SYNC or get_faction_bias() > 0:
+				modify_san(8.0)
 			add_sidearm_ammo(30.0)
 			add_guard_energy(55.0)
+			add_neural_mark(1)
 			invuln_timer = maxf(invuln_timer, 0.40)
 			if arena.has_method("on_player_overdrive_start"):
 				arena.call("on_player_overdrive_start", pos2d, true)
@@ -1492,7 +1772,8 @@ func step_player(delta: float, arena: Node) -> void:
 			overdrive_mode = OverdriveMode.ABYSS
 			overdrive_timer = 6.8
 			overdrive_meter = 100.0
-			modify_san(-16.0)
+			if get_san_route() == SanRoute.ABYSS_FRENZY:
+				modify_san(-12.0, true)
 			add_sidearm_ammo(20.0)
 			add_guard_energy(45.0)
 			invuln_timer = maxf(invuln_timer, 0.40)
@@ -1521,7 +1802,7 @@ func step_player(delta: float, arena: Node) -> void:
 	if (Input.is_action_just_pressed("guard") or _consume_action_press(PRESS_GUARD)) and _dash_timer <= 0.0 and _exec_anim_timer <= 0.0 and _parry_whiff_stun_timer <= 0.0:
 		if _parry_cooldown_timer <= 0.0 and _guard_break_timer <= 0.0 and guard_energy >= 18.0:
 			guard_energy = maxf(0.0, guard_energy - 18.0)
-			var route_parry_bonus: float = 0.035 if is_cyber_sync() else 0.0
+			var route_parry_bonus: float = 0.045 if is_cyber_sync() else 0.0
 			var spam_mult: float = 1.0 if _parry_spam_count == 0 else (0.62 if _parry_spam_count == 1 else 0.38)
 			_parry_succeeded_this_window = false
 			_parry_window_timer = (get_parry_window() + route_parry_bonus) * spam_mult
@@ -1700,8 +1981,9 @@ func step_player(delta: float, arena: Node) -> void:
 	if overdrive_meter >= 100.0 and not is_overdrive() and not _overdrive_ready_announced:
 		_overdrive_ready_announced = true
 		if arena.get("vfx") != null:
-			var ult_col: Color = GameData.COLOR_CYBER_CYAN if san >= 75.0 else GameData.COLOR_ABYSS_PURPLE
-			var ult_txt: String = "◆ 战术超频就绪 [O]!" if san >= 75.0 else "◆ 深渊降临就绪 [O]!"
+			var pref_hc: bool = get_preferred_overdrive_is_hyperclock()
+			var ult_col: Color = GameData.COLOR_CYBER_CYAN if pref_hc else GameData.COLOR_ABYSS_PURPLE
+			var ult_txt: String = "◆ 战术超频就绪 [O]!" if pref_hc else "◆ 深渊降临就绪 [O]!"
 			arena.get("vfx").spawn_ring(pos2d, 10.0, 96.0, ult_col, 0.30, 3.8)
 			arena.get("vfx").spawn_text(pos2d + Vector2(0, -44), ult_txt, ult_col, true)
 	elif overdrive_meter < 95.0:
@@ -1809,7 +2091,10 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 	add_guard_energy(34.0)
 	add_overdrive(20.0)
 	extend_overdrive(0.85)
-	modify_san(4.0)
+	if is_cyber_sync():
+		modify_san(5.0)
+	elif is_abyss_frenzy():
+		modify_san(-5.0)
 	_dash_cd_timer = 0.0
 
 	if arena.has_method("resolve_flash_execution"):
@@ -1890,13 +2175,16 @@ func _step_support_weapons(delta: float, arena: Node, nearest: Node3D) -> void:
 	var rate_scale: float = maxf(get_effective_attack_speed(), 0.35)
 
 	var drone_lv: int = int(weapon_levels.get("arc_drone", 0))
-	if drone_lv > 0:
+	var cyber_eff: float = get_faction_chip_efficiency("cyber")
+	if drone_lv > 0 and cyber_eff > 0.0:
 		_drone_timer -= delta
 		if _drone_timer <= 0.0 and nearest != null and is_instance_valid(nearest):
 			var cfg_d: Dictionary = GameData.WEAPONS["arc_drone"]
-			_drone_timer = maxf(0.24, (float(cfg_d["base_cooldown"]) / rate_scale) * pow(0.92, float(drone_lv - 1)))
+			var eff_cd_mult: float = 1.0 if cyber_eff >= 0.99 else 1.25
+			var eff_dmg_mult: float = 1.0 if cyber_eff >= 0.99 else 0.65
+			_drone_timer = maxf(0.55, (float(cfg_d["base_cooldown"]) * eff_cd_mult / rate_scale) * pow(0.94, float(drone_lv - 1)))
 			var drone_count: int = int(cfg_d["base_count"]) + (drone_lv - 1)
-			var base_d_dmg: float = float(cfg_d["base_damage"]) * (1.0 + float(drone_lv - 1) * 0.25) * get_effective_damage_mult()
+			var base_d_dmg: float = float(cfg_d["base_damage"]) * eff_dmg_mult * (1.0 + float(drone_lv - 1) * 0.15) * get_effective_damage_mult()
 			var t_pos: Vector2 = nearest.get("pos2d")
 			if pos2d.distance_to(t_pos) <= float(cfg_d["range"]):
 				AudioSfx.play("drone_shot", 0.14, -4.0)
@@ -1904,11 +2192,11 @@ func _step_support_weapons(delta: float, arena: Node, nearest: Node3D) -> void:
 					var ang: float = _drone_orbit_angle + float(i) * (TAU / float(drone_count))
 					var d_pos: Vector2 = pos2d + Vector2.from_angle(ang) * 38.0
 					var dir: Vector2 = (t_pos - d_pos).normalized()
-					var roll: Dictionary = roll_damage(base_d_dmg)
-					arena.call("spawn_projectile", d_pos, dir, float(cfg_d["base_speed"]), float(roll["damage"]), GameData.COLOR_CYBER_MAGENTA, true, 4.5, 0, 0.9, bool(roll["crit"]), 0.0, 8.0, false)
+					# 无人机定位为低伤辅助控场/补削韧：不触发暴击，不喧宾夺主抢主武器输出。
+					arena.call("spawn_projectile", d_pos, dir, float(cfg_d["base_speed"]), base_d_dmg, GameData.COLOR_CYBER_MAGENTA, true, 4.2, 0, 0.78, false, 0.0, 4.5 * eff_dmg_mult, false, "drone_slow")
 
 	var laser_lv: int = int(weapon_levels.get("rail_laser", 0))
-	if laser_lv > 0:
+	if laser_lv > 0 and cyber_eff > 0.0:
 		_laser_timer -= delta
 		if _laser_timer <= 0.0 and nearest != null and is_instance_valid(nearest):
 			var cfg_l: Dictionary = GameData.WEAPONS["rail_laser"]
@@ -1921,15 +2209,20 @@ func _step_support_weapons(delta: float, arena: Node, nearest: Node3D) -> void:
 			arena.call("fire_rail_laser", pos2d, dir, float(cfg_l["range"]), float(cfg_l["width"]) + float(laser_lv - 1) * 4.0, float(roll["damage"]), bool(roll["crit"]), 40.0, true, 1.25)
 
 	var tent_lv: int = int(weapon_levels.get("abyss_tentacle", 0))
-	if tent_lv > 0:
+	var eldritch_eff: float = get_faction_chip_efficiency("eldritch")
+	if tent_lv > 0 and eldritch_eff > 0.0:
 		_tentacle_timer -= delta
 		if _tentacle_timer <= 0.0:
 			var cfg_t: Dictionary = GameData.WEAPONS["abyss_tentacle"]
+			var eff_cd_mult: float = 1.0 if eldritch_eff >= 0.99 else 1.25
+			var eff_dmg_mult: float = 1.0 if eldritch_eff >= 0.99 else 0.65
 			var strikes: int = int(cfg_t["base_strikes"]) + (tent_lv - 1)
-			var t_dmg: float = float(cfg_t["base_damage"]) * (1.0 + float(tent_lv - 1) * 0.30 + get_madness_ratio() * 0.35) * get_effective_damage_mult()
+			var mad_r: float = get_madness_ratio()
+			var t_dmg: float = float(cfg_t["base_damage"]) * eff_dmg_mult * (1.0 + float(tent_lv - 1) * 0.30 + mad_r * 0.35) * get_effective_damage_mult()
 			var hit_any: bool = bool(arena.call("fire_abyss_tentacles", pos2d, strikes, float(cfg_t["range"]) + float(tent_lv - 1) * 24.0, t_dmg, self))
 			if hit_any:
-				_tentacle_timer = maxf(0.55, (float(cfg_t["base_cooldown"]) / rate_scale) * pow(0.88, float(tent_lv - 1)))
+				var mad_tempo: float = 1.0 + mad_r * 0.30
+				_tentacle_timer = maxf(0.45, (float(cfg_t["base_cooldown"]) * eff_cd_mult / (rate_scale * mad_tempo)) * pow(0.88, float(tent_lv - 1)))
 				AudioSfx.play("tentacle", 0.10, -2.0)
 			else:
 				_tentacle_timer = 0.25
@@ -1968,13 +2261,12 @@ func apply_chassis_upgrade(chassis_id: String) -> bool:
 			hp = minf(hp + 12.0, max_hp)
 			hp_changed.emit(hp, max_hp)
 		"max_guard":
-			max_guard_energy += 15.0
-			guard_energy = minf(guard_energy + 15.0, max_guard_energy)
 			guard_chassis_regen = 1.0 + float(lv) * 0.08
+			_recompute_upgrade_stats()
+			guard_energy = minf(guard_energy + 15.0, max_guard_energy)
 		"max_ammo":
-			max_sidearm_ammo += 15.0
+			_recompute_upgrade_stats()
 			sidearm_ammo = minf(sidearm_ammo + 15.0, max_sidearm_ammo)
-			melee_ammo_bonus += 0.5
 		"revive_core":
 			revive_available = true
 	emit_all_hud_signals()
@@ -1984,13 +2276,15 @@ func apply_san_calibration(target_san: float) -> bool:
 	if not has_run_action("act_san_preset") or target_san not in [60.0, 80.0, 25.0]:
 		return false
 	san = target_san
+	_san_route = _resolve_san_route(SanRoute.LIMINAL, san)
 	var new_route: int = get_san_route()
 	_last_san_tier = new_route
+	_recompute_upgrade_stats()
 	san_changed.emit(san, max_san, get_san_state_label())
 	if new_route == SanRoute.CYBER_SYNC:
-		san_route_changed.emit("◆ 精密义体协议校准 // 赛博同调（理智 80）", GameData.COLOR_CYBER_CYAN, true)
+		san_route_changed.emit("◆ 精密义体协议校准 // 蓝芯片满效 · 紫芯片休眠", GameData.COLOR_CYBER_CYAN, true)
 	elif new_route == SanRoute.ABYSS_FRENZY:
-		san_route_changed.emit("◇ 深渊狂化校准 // 狂化姿态（理智 25）", GameData.COLOR_ABYSS_PURPLE, false)
+		san_route_changed.emit("◇ 深渊狂化校准 // 紫芯片满效 · 蓝芯片休眠", GameData.COLOR_ABYSS_PURPLE, false)
 	return true
 
 
@@ -2029,7 +2323,9 @@ func try_phase_dash(direction: Vector2, arena: Node) -> bool:
 	_attack_buffer_timer = 0.0
 	weapon_mount.cancel_pending_melee()
 	_dash_timer = 0.18
-	_dash_cd_timer = dash_cooldown
+	_dash_cd_timer = get_effective_dash_cooldown()
+	if dash_haste_bonus > 0.0:
+		_dash_haste_timer = 1.20
 	_hit_anim_timer = 0.0
 	_slash_anim_timer = 0.0
 	_brace_timer = 0.0

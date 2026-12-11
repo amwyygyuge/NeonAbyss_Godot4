@@ -44,5 +44,7 @@ static func format_summary(summary: Dictionary) -> String:
 	for upgrade in GameData.UPGRADES:
 		var count: int = int(stacks.get(upgrade.id, 0))
 		if count > 0:
-			text += "%s ×%d\n" % [upgrade.name, count]
+			var is_cyber: bool = str(upgrade.get("faction", "cyber")) == "cyber"
+			var st: String = str(summary.get("cyber_chip_status" if is_cyber else "eldritch_chip_status", "激活"))
+			text += "%s ×%d [%s]\n" % [upgrade.name, count, st]
 	return text

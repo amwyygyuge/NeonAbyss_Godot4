@@ -638,6 +638,9 @@ func _on_room_reward_triggered(_reward_type: String, pool_mode: String) -> void:
 	if pool_mode == "mixed_double":
 		_pending_reward_pools.append("mixed")
 		_pending_reward_pools.append("mixed")
+	elif pool_mode == "cyber_double":
+		_pending_reward_pools.append("cyber")
+		_pending_reward_pools.append("cyber")
 	elif pool_mode == "eldritch_double":
 		_pending_reward_pools.append("eldritch")
 		_pending_reward_pools.append("eldritch")

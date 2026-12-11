@@ -188,10 +188,12 @@ func _apply_item(category: String, item_id: String, player: PlayerActor) -> bool
 					player.heal(35.0)
 					return true
 				"supply_san_cyber":
-					player.modify_san(22.0)
+					player.modify_san(22.0, true)
+					player.add_guard_energy(player.max_guard_energy)
+					player.add_sidearm_ammo(30.0)
 					return true
 				"supply_san_abyss":
-					player.modify_san(-22.0)
+					player.modify_san(-22.0, true)
 					player.add_overdrive(30.0)
 					return true
 	return false

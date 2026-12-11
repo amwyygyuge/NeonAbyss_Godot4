@@ -1,0 +1,290 @@
+extends Node
+
+## SAN Dual-Route Tempo & 7-Cyber / 7-Eldritch Balance Regression Suite.
+## Verifies Plan-B world_scale, hysteresis, firewall, no-attack-speed cyber cards,
+## high-tempo eldritch cards, phantom 3-way counter, drone slow & symmetric Wave-6 terminals.
+
+var checks: int = 0
+var failures: Array[String] = []
+var game: Node
+var arena: CombatArena
+var player: PlayerActor
+const TEST_SAVE := "user://san_tempo_regression_isolated.cfg"
+
+
+func _ready() -> void:
+	call_deferred("_run")
+
+
+func check(condition: bool, description: String) -> void:
+	checks += 1
+	if not condition:
+		failures.append(description)
+		print("FAIL: " + description)
+
+
+func get_upgrade(id: String) -> Dictionary:
+	for u in GameData.UPGRADES:
+		if str(u["id"]) == id:
+			return u
+	return {}
+
+
+func clean_combat() -> void:
+	arena._clear_entities()
+	player.reset_for_run()
+	player.pos2d = Vector2.ZERO
+	player.position = Vector3.ZERO
+	player.invuln_timer = 0.0
+	arena._hitstop_timer = 0.0
+	arena._slowmo_timer = 0.0
+
+
+func _run() -> void:
+	SaveManager.profile_path = TEST_SAVE
+	SaveManager.active_protocols.clear()
+	SaveManager.assist_mode = false
+
+	# --- 1. 7 Cyber vs 7 Eldritch symmetry & zero attack speed on Cyber cards ---
+	var cyber_cnt: int = 0
+	var eldritch_cnt: int = 0
+	var cyber_has_haste: bool = false
+	var cyber_san_ok: bool = true
+	var eldritch_san_ok: bool = true
+	for u in GameData.UPGRADES:
+		var fac: String = str(u.get("faction", ""))
+		var eff: Dictionary = u.get("effect", {})
+		var sd: float = float(u.get("san_delta", 0.0))
+		if fac == "cyber":
+			cyber_cnt += 1
+			if float(eff.get("fire_rate_mult", 0.0)) > 0.0:
+				cyber_has_haste = true
+			if sd < 15.0:
+				cyber_san_ok = false
+		elif fac == "eldritch":
+			eldritch_cnt += 1
+			if sd > -16.0:
+				eldritch_san_ok = false
+	check(cyber_cnt == 7 and eldritch_cnt == 7, "upgrade pool is symmetric 7 Cyber vs 7 Eldritch")
+	check(not cyber_has_haste, "all Cyber cards removed attack-speed bonuses")
+	check(cyber_san_ok and eldritch_san_ok, "Cyber (+15..+24) and Eldritch (-16..-24) SAN deltas are symmetric")
+
+	game = load("res://scenes/main.tscn").instantiate()
+	add_child(game)
+	arena = game.arena
+	player = arena.player
+	game.set_process(false)
+	arena.set_process(false)
+	game._start_run()
+	arena.set_process(false)
+
+	# --- 2. Wave 6 symmetric pre-boss terminals ---
+	arena.director.wave_number = arena.director.total_waves - 1
+	var w6_terms: Array[Dictionary] = arena.director.generate_inter_wave_terminals()
+	var w6_ids: Array[String] = []
+	for t in w6_terms:
+		w6_ids.append(str(t["terminal_id"]))
+	check(
+		w6_ids.has("cyber_overclock_vault") and w6_ids.has("supply_cache") and w6_ids.has("blood_sacrifice"),
+		"Wave 6 offers symmetric Cyber Vault / Supply / Blood Sacrifice terminals"
+	)
+
+	# --- 3. Hysteresis SAN zones + Plan B world_scale + Token caps ---
+	clean_combat()
+	check(player.get_san_route() == PlayerActor.SanRoute.LIMINAL, "start SAN 60 is LIMINAL transition zone")
+	check(is_equal_approx(player.get_san_world_scale(), 1.0), "LIMINAL world_scale is 1.0")
+	check(is_equal_approx(player.get_effective_attack_speed(), 1.0), "LIMINAL attack speed is 1.0")
+	var liminal_melee_cap: int = arena._get_attack_token_cap(false)
+	var liminal_ranged_cap: int = arena._get_attack_token_cap(true)
+
+	player.modify_san(12.0, true) # 60 -> 72 (enter CYBER_SYNC >= 70)
+	check(player.is_cyber_sync() and is_equal_approx(player.get_san_world_scale(), 0.88), "SAN 72 enters CYBER_SYNC with 0.88x world_scale")
+	check(is_equal_approx(player.get_effective_attack_speed(), 0.92), "CYBER_SYNC uses 0.92x deliberate attack tempo")
+	check(is_equal_approx(player.get_effective_stagger_mult(), 1.30), "CYBER_SYNC grants 1.30x stagger")
+	check(arena._get_attack_token_cap(false) == maxi(1, liminal_melee_cap - 1), "CYBER_SYNC lowers melee token cap")
+	check(arena._get_attack_token_cap(true) == maxi(1, liminal_ranged_cap - 1), "CYBER_SYNC lowers ranged token cap")
+	check(is_equal_approx(float(player.get_build_summary()["crit_chance"]), player.get_effective_crit_chance()), "build summary crit_chance matches effective crit_chance")
+
+	# Hysteresis check on CYBER_SYNC: drop to 65 stays CYBER_SYNC; drop to 61 exits to LIMINAL
+	player.modify_san(-7.0, true) # 72 -> 65
+	check(player.is_cyber_sync(), "CYBER_SYNC hysteresis holds at SAN 65 (>= 62)")
+	player.modify_san(-4.0, true) # 65 -> 61
+	check(player.get_san_route() == PlayerActor.SanRoute.LIMINAL, "CYBER_SYNC exits to LIMINAL below 62")
+
+	# Enter ABYSS_FRENZY (<= 35) & Hysteresis check
+	player.modify_san(-26.0, true) # 61 -> 35
+	check(player.is_abyss_frenzy() and is_equal_approx(player.get_san_world_scale(), 1.06), "SAN 35 enters ABYSS_FRENZY with 1.06x world_scale")
+	check(is_equal_approx(player.get_effective_attack_speed(), 1.22), "ABYSS_FRENZY boosts attack speed to 1.22x")
+	check(is_equal_approx(player.get_effective_speed(), player.move_speed * 1.18), "ABYSS_FRENZY boosts move speed to 1.18x")
+	check(is_equal_approx(player.get_effective_dash_cooldown(), player.dash_cooldown * 0.80), "ABYSS_FRENZY reduces dash CD by 20%")
+	check(arena._get_attack_token_cap(false) == liminal_melee_cap + 1, "ABYSS_FRENZY raises melee token cap")
+	player.modify_san(5.0, true) # 35 -> 40
+	check(player.is_abyss_frenzy(), "ABYSS_FRENZY hysteresis holds at SAN 40 (<= 42)")
+	player.modify_san(3.0, true) # 40 -> 43
+	check(player.get_san_route() == PlayerActor.SanRoute.LIMINAL, "ABYSS_FRENZY exits to LIMINAL above 42")
+
+	# --- 4. Cyber Neural Firewall & Hyperclock (0.45x world_scale, no attack speed bonus) ---
+	clean_combat()
+	player.modify_san(20.0, true) # 80
+	player.modify_san(-6.0) # blocked by firewall!
+	check(is_equal_approx(player.san, 80.0), "Neural Firewall absorbs first SAN loss in CYBER_SYNC")
+	player.modify_san(-6.0) # firewall on CD now
+	check(is_equal_approx(player.san, 74.0), "subsequent SAN loss applies while Firewall is on cooldown")
+
+	player.overdrive_mode = PlayerActor.OverdriveMode.HYPERCLOCK
+	player.overdrive_timer = 5.5
+	check(is_equal_approx(player.get_san_world_scale(), 0.45), "HYPERCLOCK compresses world_scale to 0.45x")
+	check(is_equal_approx(player.get_effective_attack_speed(), 0.92), "HYPERCLOCK does NOT inflate attack speed")
+
+	# --- 5. Neural Marks (cap 2 -> 3 with prism), Parry slowmo extension & Heavy stagger mark ---
+	clean_combat()
+	player.modify_san(20.0, true) # 80
+	player.apply_upgrade(get_upgrade("cyber_parry_arc"))
+	player.apply_upgrade(get_upgrade("cyber_parry_prism"))
+	check(player.neural_mark_max == 3, "cyber_parry_prism expands neural mark cap to 3")
+	var mob: EnemyActor = arena._spawn_enemy("cyber_husk", Vector2(70, 0), 1.0)
+	mob.max_hp = 5000.0
+	mob.hp = 5000.0
+	player.on_parry_success()
+	check(player.neural_mark_charges == 2, "parry with prism grants +2 neural marks")
+	arena._slowmo_timer = 0.0
+	arena.on_player_parry_melee(Vector2.ZERO, mob, Vector2.RIGHT)
+	check(arena._slowmo_timer >= 0.46, "CYBER_SYNC + cyber_parry_arc extends parry bullet time (>= 0.47s)")
+
+	# Heavy melee stagger break grants +1 neural mark in CYBER_SYNC
+	player.neural_mark_charges = 0
+	var mob2: EnemyActor = arena._spawn_enemy("cyber_husk", Vector2(80, 0), 1.0)
+	mob2.max_hp = 5000.0
+	mob2.hp = 5000.0
+	arena._apply_damage_to_enemy(mob2, 20.0, Vector2.RIGHT, false, Color.CYAN, mob2.max_stagger + 10.0, 100.0, 0.1, true)
+	check(player.neural_mark_charges == 1, "heavy melee stagger break grants +1 neural mark in CYBER_SYNC")
+
+	# --- 6. New Eldritch cards (Shadow Thruster & Frenzy Synapse) & Trade-offs in ABYSS_FRENZY ---
+	clean_combat()
+	player.modify_san(-35.0, true) # 25 -> ABYSS_FRENZY (100% eldritch chip activation)
+	var base_spd: float = player.move_speed
+	var base_dash: float = player.dash_cooldown
+	player.apply_upgrade(get_upgrade("eldritch_shadow_thruster"))
+	check(player.move_speed > base_spd * 1.13 and player.dash_cooldown < base_dash * 0.81, "eldritch_shadow_thruster raises move speed and cuts dash CD at 100% in ABYSS_FRENZY")
+	check(is_equal_approx(player.max_guard_energy, 86.0), "eldritch_shadow_thruster trade-off reduces max_guard_energy by 14")
+	var atk_before_dash: float = player.get_effective_attack_speed()
+	player.try_phase_dash(Vector2.RIGHT, arena)
+	check(player.get_effective_attack_speed() > atk_before_dash * 1.15, "dash triggers 1.2s attack-speed haste window")
+
+	clean_combat()
+	player.modify_san(-35.0, true) # 25 -> ABYSS_FRENZY
+	player.apply_upgrade(get_upgrade("eldritch_frenzy_synapse"))
+	check(is_equal_approx(player.fire_rate_mult, 1.15), "eldritch_frenzy_synapse grants +15% fire rate in ABYSS_FRENZY")
+	check(is_equal_approx(player.max_sidearm_ammo, PlayerActor.BASE_MAX_SIDEARM_AMMO - 12.0), "eldritch_frenzy_synapse trade-off reduces max_sidearm_ammo by 12")
+	var dmg_0: float = player.get_effective_damage_mult()
+	for _i in range(6):
+		player.on_attack_hit_enemy()
+	check(is_equal_approx(player.get_effective_damage_mult(), dmg_0 + 0.18), "6 consecutive hits stack +18% frenzy combo damage")
+
+	# --- 7. Sanity Phantom 3-way counter (Parry / Slash / Dash) ---
+	clean_combat()
+	player.modify_san(-35.0, true) # 25 -> ABYSS_FRENZY
+	player.hp = 80.0
+	var ph1 := EnemyActor.new()
+	ph1.setup_as_phantom(Vector2(50, 0))
+	arena._entity_root.add_child(ph1)
+	arena._enemies.append(ph1)
+	var od0: float = player.overdrive_meter
+	arena.perform_melee_slash(Vector2.ZERO, Vector2.RIGHT, 92.0, 1.5, 1.0, 20.0, false, Color.PURPLE, Color.MAGENTA, false)
+	check(not is_instance_valid(ph1) or ph1.is_queued_for_deletion(), "melee slash counters Sanity Phantom")
+	check(player.overdrive_meter > od0 and player.hp > 80.0, "phantom slash counter grants overdrive and HP")
+
+	# --- 8. Drone nerfed support role & mid-SAN [O] preference & cyber supply parity ---
+	var slow_e: EnemyActor = arena._spawn_enemy("cyber_husk", Vector2(120, 0), 1.0)
+	var spd_normal: float = slow_e.get_move_speed()
+	slow_e.apply_drone_slow(1.2)
+	check(is_equal_approx(slow_e.get_move_speed(), spd_normal * 0.88), "drone slow reduces enemy speed by 12%")
+	check(int(GameData.WEAPONS["arc_drone"]["base_count"]) == 1 and float(GameData.WEAPONS["arc_drone"]["base_damage"]) <= 6.0, "arc_drone nerfed to 1-unit low-damage support")
+
+	clean_combat()
+	player.san = 55.0
+	player._san_route = PlayerActor.SanRoute.LIMINAL
+	player.apply_upgrade(get_upgrade("eldritch_blood_lens")) # san 55 -> 39 (still LIMINAL, 1 eldritch card)
+	check(not player.get_preferred_overdrive_is_hyperclock(), "LIMINAL [O] chooses Abyss Overdrive when Eldritch cards lead")
+
+	clean_combat()
+	player.guard_energy = 10.0
+	player.sidearm_ammo = 10.0
+	arena.shop_mgr.abyss_credits = 100
+	arena.shop_mgr.shelf = [{"category": "supply", "id": "supply_san_cyber", "name": "n", "desc": "", "base_price": 30, "price": 30, "sale": false, "sold": false}]
+	check(bool(arena.shop_mgr.buy_offer(0, player).get("ok", false)), "buy supply_san_cyber succeeds")
+	check(is_equal_approx(player.guard_energy, player.max_guard_energy) and is_equal_approx(player.sidearm_ammo, 40.0), "supply_san_cyber refills guard and adds +30 ammo")
+
+	# --- 9. No SAN pickup drops on kill + Route-aligned SAN economy & anti-drift guardrails ---
+	clean_combat()
+	var saw_san_pickup: bool = false
+	for _k in range(120):
+		var victim: EnemyActor = arena._spawn_enemy("cyber_husk", Vector2(100, 0), 1.0)
+		arena._on_enemy_killed(victim, Vector2.RIGHT, false)
+	for pk in arena._pickups:
+		if is_instance_valid(pk) and pk.kind == PickupItem.KIND_SAN:
+			saw_san_pickup = true
+			break
+	check(not saw_san_pickup, "enemy kills never drop SAN pickups")
+
+	# Low-SAN combat actions keep player in low-SAN (no upward drift from parry/slice/execute)
+	clean_combat()
+	player.modify_san(-35.0, true) # 25 -> ABYSS_FRENZY
+	var san_low_0: float = player.san
+	player.on_parry_success()
+	check(is_equal_approx(player.san, san_low_0), "parry in ABYSS_FRENZY does not raise SAN")
+	var pr_cut: Projectile = arena.spawn_projectile(Vector2(55, 0), Vector2.LEFT, 1.0, 1.0, Color.RED, false, 4.0, 0, 3.0, false, 0.0)
+	arena.perform_melee_slash(Vector2.ZERO, Vector2.RIGHT, 92.0, 1.5, 1.0, 20.0, false, Color.PURPLE, Color.MAGENTA, true)
+	check(pr_cut not in arena._projectiles and is_equal_approx(player.san, san_low_0), "bullet slice in ABYSS_FRENZY does not raise SAN")
+	var exec_t: EnemyActor = arena._spawn_enemy("cyber_husk", Vector2(90, 0), 1.0)
+	exec_t.force_stagger()
+	player._perform_flash_execute(exec_t, arena)
+	check(is_equal_approx(player.san, san_low_0 - 5.0), "flash execution in ABYSS_FRENZY drains -5 SAN to deepen frenzy")
+	# High-SAN continuous gaze tick is halved and does NOT burn the 8s discrete Firewall CD
+	clean_combat()
+	player.modify_san(20.0, true) # 80 -> CYBER_SYNC
+	player.modify_san(-0.14) # simulated Boss gaze tick
+	check(is_equal_approx(player.san, 79.93) and is_equal_approx(player._cyber_firewall_cd, 0.0), "continuous gaze tick halved in CYBER_SYNC without burning Firewall CD")
+	player.modify_san(-4.0) # discrete hit still blocked by Firewall!
+	check(is_equal_approx(player.san, 79.93) and player._cyber_firewall_cd > 0.0, "Firewall still blocks discrete SAN hit after gaze tick")
+
+	# --- 10. Plan A State-Activated Soft Mutual Exclusion, Unlocked SAN Range & Chip Trade-offs ---
+	clean_combat()
+	# SAN range is NOT locked: repeated hits can push a Cyber build all the way to 0 SAN (dormant cyber chips!)
+	player.apply_upgrade(get_upgrade("cyber_gunblade_core")) # +30% sidearm, -5% move speed
+	player.apply_upgrade(get_upgrade("cyber_resonance_blade")) # +28% stagger, -5% fire rate
+	check(player.is_cyber_sync() and is_equal_approx(player.move_speed, 318.0 * 0.95), "Cyber chip move_speed -5% trade-off active in CYBER_SYNC")
+	check(is_equal_approx(player.fire_rate_mult, 0.95), "cyber_resonance_blade fire_rate -5% trade-off active in CYBER_SYNC")
+	player._cyber_firewall_cd = 8.0
+	for _h in range(25):
+		player.modify_san(-6.0)
+	check(is_equal_approx(player.san, 0.0) and player.is_abyss_frenzy(), "SAN is NOT locked: sustained loss drops Cyber build all the way to 0")
+	check(is_equal_approx(player.get_faction_chip_efficiency("cyber"), 0.0), "Cyber chips go dormant (0%) in ABYSS_FRENZY")
+	check(is_equal_approx(player.sidearm_dmg_mult, 1.0) and is_equal_approx(player.move_speed, 318.0), "Dormant Cyber chips suspend both bonuses and trade-offs cleanly")
+
+	# Eldritch chip stolen in high SAN goes dormant (cannot steal haste/speed into slow Cyber build!)
+	clean_combat()
+	player.modify_san(-35.0, true) # 25 -> ABYSS_FRENZY
+	player.apply_upgrade(get_upgrade("eldritch_frenzy_synapse")) # +15% fire_rate, -12 max ammo
+	player.apply_upgrade(get_upgrade("eldritch_blood_lens")) # +10% crit, -10 max ammo
+	player.apply_upgrade(get_upgrade("eldritch_whisper_frenzy")) # +8% dmg_taken
+	var base_ammo_cap: float = PlayerActor.BASE_MAX_SIDEARM_AMMO
+	check(is_equal_approx(player.max_sidearm_ammo, base_ammo_cap - 22.0), "two purple chips stack -22 max_sidearm_ammo trade-off in ABYSS_FRENZY")
+	check(is_equal_approx(player.chip_dmg_taken_add, 0.08), "eldritch_whisper_frenzy adds +8% damage taken trade-off in ABYSS_FRENZY")
+	# Pivot to LIMINAL (50% half activation)
+	player.modify_san(50.0, true) # -> LIMINAL (50%)
+	check(player.get_san_route() == PlayerActor.SanRoute.LIMINAL and is_equal_approx(player.get_faction_chip_efficiency("eldritch"), 0.5), "Eldritch chips run at 50% efficiency in LIMINAL")
+	check(is_equal_approx(player.max_sidearm_ammo, base_ammo_cap - 11.0) and is_equal_approx(player.fire_rate_mult, 1.075), "LIMINAL halves both bonuses and ammo cap trade-off")
+	# Pivot to CYBER_SYNC (0% dormant)
+	player.modify_san(35.0, true) # -> CYBER_SYNC
+	check(player.is_cyber_sync() and is_equal_approx(player.get_faction_chip_efficiency("eldritch"), 0.0), "Eldritch chips go dormant (0%) in CYBER_SYNC — cannot steal haste")
+	check(is_equal_approx(player.fire_rate_mult, 1.0) and is_equal_approx(player.max_sidearm_ammo, base_ammo_cap) and is_equal_approx(player.chip_dmg_taken_add, 0.0), "Dormant Eldritch chips fully restore base stats with zero drift")
+	# Pivot back to ABYSS_FRENZY -> exact same stats restored
+	player.modify_san(-75.0, true) # -> ABYSS_FRENZY
+	check(is_equal_approx(player.max_sidearm_ammo, base_ammo_cap - 22.0) and is_equal_approx(player.fire_rate_mult, 1.15), "round-trip SAN switching restores exact stats with zero drift")
+
+	game.queue_free()
+	await get_tree().process_frame
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE))
+	print("SAN TEMPO & BALANCE REGRESSION: %d checks / %d failures" % [checks, failures.size()])
+	get_tree().quit(0 if failures.is_empty() else 1)

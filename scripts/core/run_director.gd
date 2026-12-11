@@ -122,8 +122,8 @@ func generate_inter_wave_terminals() -> Array[Dictionary]:
 	# Strategic Hades-style SAN Route choice right inside the arena!
 	var ids: Array[String] = []
 	if wave_number == total_waves - 1:
-		# Pre-Boss Wave 6 cleared: Final tactical decision before Boss!
-		ids = ["supply_cache", "blood_sacrifice"]
+		# Pre-Boss Wave 6 cleared: Symmetric Cyber vs Supply vs Eldritch final decision!
+		ids = ["cyber_overclock_vault", "supply_cache", "blood_sacrifice"]
 	elif current_wave_is_elite:
 		# Elite wave cleared: Double-chip Vault + Cyber / Eldritch targeted options
 		ids = ["cyber_chip", "elite_vault", "eldritch_pact"]

@@ -115,6 +115,11 @@ var _phantom_spawn_timer: float = 6.5
 var _melee_attack_tokens: Dictionary = {}
 var _ranged_attack_tokens: Dictionary = {}
 var _last_attack_grant_time: float = -10.0
+var _current_world_scale: float = 1.0
+
+
+func get_current_world_scale() -> float:
+	return _current_world_scale
 
 
 func _ready() -> void:
@@ -386,10 +391,18 @@ func try_interact() -> bool:
 			player.add_overdrive(100.0)
 			vfx.spawn_ring(player.pos2d, 10.0, 130.0, GameData.COLOR_GOLD, 0.34, 4.2)
 			vfx.spawn_text(player.pos2d + Vector2(0, -34), "双核金库 · 超载充能满额!", GameData.COLOR_GOLD, true)
+		elif term_id == "cyber_overclock_vault":
+			player.hp = maxf(player.hp - 20.0, 10.0)
+			player.hp_changed.emit(player.hp, player.max_hp)
+			if player.san < 85.0:
+				player.modify_san(85.0 - player.san, true)
+			player.add_overdrive(100.0)
+			vfx.spawn_ring(player.pos2d, 12.0, 140.0, GameData.COLOR_CYBER_CYAN, 0.36, 4.4)
+			vfx.spawn_text(player.pos2d + Vector2(0, -34), "-20 生命 · 精密过载 · 双赛博芯片！", GameData.COLOR_CYBER_CYAN, true)
 		elif term_id == "blood_sacrifice":
 			player.hp = maxf(player.hp - 20.0, 10.0)
 			player.hp_changed.emit(player.hp, player.max_hp)
-			player.modify_san(-20.0)
+			player.modify_san(-20.0, true)
 			player.add_overdrive(100.0)
 			vfx.spawn_ring(player.pos2d, 12.0, 140.0, GameData.COLOR_ABYSS_CRIMSON, 0.36, 4.4)
 			vfx.spawn_text(player.pos2d + Vector2(0, -34), "-20 生命 · 血肉献祭 · 双深渊契约！", GameData.COLOR_ABYSS_PURPLE, true)
@@ -542,7 +555,7 @@ func dev_refill_all() -> void:
 
 
 func dev_set_san(val: float) -> void:
-	player.modify_san(val - player.san)
+	player.modify_san(val - player.san, true)
 	banner_requested.emit("调试 // 理智值设定为 %d" % int(round(player.san)), GameData.COLOR_ABYSS_PURPLE if val <= 35.0 else GameData.COLOR_CYBER_CYAN)
 
 
@@ -599,9 +612,10 @@ func _process(delta: float) -> void:
 		_slowmo_timer = maxf(0.0, _slowmo_timer - delta)
 		world_scale = 0.24
 		player_scale = 0.84
-	elif player.is_hyperclock():
-		world_scale = 0.62
+	else:
+		world_scale = player.get_san_world_scale()
 		player_scale = 1.0
+	_current_world_scale = world_scale
 
 	var world_dt: float = delta * world_scale
 	var player_dt: float = delta * player_scale
@@ -613,7 +627,7 @@ func _process(delta: float) -> void:
 	if in_combat and player.is_abyss_frenzy() and not player.is_dead():
 		_phantom_spawn_timer -= world_dt
 		if _phantom_spawn_timer <= 0.0:
-			_phantom_spawn_timer = 9.0
+			_phantom_spawn_timer = 8.5
 			_spawn_sanity_phantom()
 	else:
 		_phantom_spawn_timer = minf(_phantom_spawn_timer, 4.5)
@@ -648,6 +662,11 @@ func _process(delta: float) -> void:
 			_enemies.erase(e)
 			e.queue_free()
 			continue
+		# 低 SAN 狂化幻影：闪避穿过直接反噬击破，保持高节奏进攻不断档！
+		if e.is_phantom and player.is_dashing():
+			if p_pos.distance_to(e.pos2d) <= e.radius + player.radius + 26.0:
+				_resolve_phantom_counter(e, "闪避穿透反噬")
+				continue
 		# 取消普通敌人移动时的无前摇贴脸蹭血：改为物理推挤分离，所有掉血必须来自带前摇的招式或弹幕。
 		if not e.is_launched_bomb:
 			var sep_vec: Vector2 = p_pos - e.pos2d
@@ -732,6 +751,8 @@ func _process(delta: float) -> void:
 						_launch_bomber_into_pack(e, pr.velocity.normalized())
 					else:
 						var impact_pos: Vector2 = e.pos2d
+						if pr.style == "drone_slow":
+							e.apply_drone_slow(1.2)
 						_apply_damage_to_enemy(e, pr.damage, pr.velocity, pr.is_crit, pr.color, pr.stagger_damage, -1.0, 0.0, false, pr.ignores_armor)
 						_apply_projectile_special(pr, impact_pos, eid)
 					if pr.pierce_left > 0:
@@ -979,6 +1000,25 @@ func _prune_attack_tokens(pool: Dictionary) -> int:
 	return total_cost
 
 
+func _get_attack_token_cap(is_ranged: bool) -> int:
+	var base_cap: int = 2 if is_ranged else (3 if director.wave_number >= 5 else 2)
+	if player != null and is_instance_valid(player):
+		if player.is_cyber_sync():
+			return maxi(1, base_cap - 1)
+		if player.is_abyss_frenzy():
+			return base_cap + 1
+	return base_cap
+
+
+func _get_attack_token_stagger() -> float:
+	if player != null and is_instance_valid(player):
+		if player.is_cyber_sync():
+			return ATTACK_TOKEN_STAGGER_SEC * 1.35
+		if player.is_abyss_frenzy():
+			return ATTACK_TOKEN_STAGGER_SEC * 0.70
+	return ATTACK_TOKEN_STAGGER_SEC
+
+
 func has_attack_slot_available(e: EnemyActor, is_ranged: bool) -> bool:
 	if e == null or not is_instance_valid(e):
 		return false
@@ -987,7 +1027,7 @@ func has_attack_slot_available(e: EnemyActor, is_ranged: bool) -> bool:
 	if pool.has(iid):
 		return true
 	var used: int = _prune_attack_tokens(pool)
-	var cap: int = 2 if is_ranged else (3 if director.wave_number >= 5 else 2)
+	var cap: int = _get_attack_token_cap(is_ranged)
 	var cost: int = 2 if (not is_ranged and e.ai_type == "elite_reaper") else 1
 	return used + cost <= cap or (used == 0 and cost > cap)
 
@@ -1003,9 +1043,9 @@ func try_acquire_attack_token(e: EnemyActor, is_ranged: bool) -> bool:
 		e._has_attack_token = true
 		return true
 	var used: int = _prune_attack_tokens(pool)
-	if _fx_clock - _last_attack_grant_time < ATTACK_TOKEN_STAGGER_SEC and used > 0:
+	if _fx_clock - _last_attack_grant_time < _get_attack_token_stagger() and used > 0:
 		return false
-	var cap: int = 2 if is_ranged else (3 if director.wave_number >= 5 else 2)
+	var cap: int = _get_attack_token_cap(is_ranged)
 	var cost: int = 2 if (not is_ranged and e.ai_type == "elite_reaper") else 1
 	if used + cost > cap and not (used == 0 and cost > cap):
 		return false
@@ -1404,12 +1444,30 @@ func _spawn_sanity_phantom() -> void:
 	_entity_root.add_child(ph)
 	_enemies.append(ph)
 	vfx.spawn_ring(sp, 6.0, 68.0, GameData.COLOR_ABYSS_PURPLE, 0.28, 3.0)
-	vfx.spawn_text(sp + Vector2(0, -34), "◎ 理智幻影! [L]弹反反噬", GameData.COLOR_ABYSS_PURPLE, true)
+	vfx.spawn_text(sp + Vector2(0, -34), "◎ 狂化幻影! 闪避/劈斩/弹反反噬", GameData.COLOR_ABYSS_PURPLE, true)
+
+
+func _resolve_phantom_counter(e: EnemyActor, reason: String = "幻影反噬") -> void:
+	if not is_instance_valid(e):
+		return
+	var ph_pos: Vector2 = e.pos2d
+	player.add_overdrive(22.0)
+	player.add_sidearm_ammo(25.0)
+	player.heal(5.0)
+	player.modify_san(-6.0)
+	AudioSfx.play("parry", 0.06, 0.5)
+	vfx.spawn_explosion(ph_pos, 120.0, GameData.COLOR_ABYSS_PURPLE, true, 10)
+	vfx.spawn_ring(ph_pos, 10.0, 130.0, GameData.COLOR_GOLD, 0.30, 4.2)
+	vfx.spawn_text(ph_pos + Vector2(0, -40), "◆ %s！+22%%超载 +5生命" % reason, GameData.COLOR_GOLD, true)
+	add_style_points("phantom_parry", 36.0)
+	release_attack_token(e)
+	_enemies.erase(e)
+	e.queue_free()
 
 
 func spawn_abyss_frenzy_tentacles(origin: Vector2, dir: Vector2, base_dmg: float) -> void:
 	var norm_d: Vector2 = dir.normalized() if dir.length_squared() > 0.01 else Vector2.RIGHT
-	var tent_dmg: float = maxf(18.0, base_dmg * 0.48)
+	var tent_dmg: float = maxf(16.0, base_dmg * 0.42)
 	for side_i in [-1, 1]:
 		var whip_dir: Vector2 = norm_d.rotated(float(side_i) * 0.34)
 		var end_pt: Vector2 = origin + whip_dir * 195.0
@@ -1426,7 +1484,7 @@ func spawn_abyss_frenzy_tentacles(origin: Vector2, dir: Vector2, base_dmg: float
 			var ang_diff: float = absf(wrapf(rel.angle() - norm_d.angle(), -PI, PI))
 			if ang_diff <= 0.74:
 				hit_any = true
-				_apply_damage_to_enemy(e, tent_dmg, rel.normalized() if d > 1.0 else norm_d, false, GameData.COLOR_ABYSS_PURPLE, 16.0, 185.0, 0.12, false)
+				_apply_damage_to_enemy(e, tent_dmg, rel.normalized() if d > 1.0 else norm_d, false, GameData.COLOR_ABYSS_PURPLE, 14.0, 185.0, 0.12, false)
 	if hit_any:
 		player.try_frenzy_lifesteal(self)
 
@@ -1440,7 +1498,7 @@ func on_player_overdrive_start(pos: Vector2, is_hyperclock: bool = false) -> voi
 	if is_hyperclock:
 		vfx.spawn_explosion(pos, 175.0, GameData.COLOR_CYBER_CYAN, false, 8)
 		vfx.spawn_ring(pos, 12.0, 240.0, GameData.COLOR_CYBER_CYAN, 0.36, 5.0)
-		banner_requested.emit("◆ 战术超频 // 全场减速 · 节弹必暴穿透", GameData.COLOR_CYBER_CYAN)
+		banner_requested.emit("◆ 战术超频 // 强子弹时间 · 节弹必暴重击", GameData.COLOR_CYBER_CYAN)
 		for e in _enemies:
 			if is_instance_valid(e) and e.pos2d.distance_to(pos) <= 230.0:
 				var push_d: Vector2 = (e.pos2d - pos).normalized()
@@ -1547,7 +1605,8 @@ func _reflect_projectile_by_parry(pr: Projectile, p_pos: Vector2) -> void:
 	vfx.spawn_text(p_pos + Vector2(0, -34), "弹反！", GameData.COLOR_GOLD, true)
 	AudioSfx.play("parry", 0.05, 1.0)
 	trigger_hitstop("parry_bullet")
-	_slowmo_timer = maxf(_slowmo_timer, 0.18)
+	var bullet_slowmo: float = (0.35 if player.is_cyber_sync() else 0.18) + player.parry_slowmo_bonus
+	_slowmo_timer = maxf(_slowmo_timer, bullet_slowmo)
 	add_shake(6.5)
 	add_zoom_punch(0.028)
 	request_impact_frame(ImpactFrameRequest.new(0.65, pr.pos2d, GameData.COLOR_GOLD))
@@ -1562,7 +1621,8 @@ func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> 
 	var dir_out: Vector2 = hit_dir.normalized() if hit_dir.length_squared() > 0.01 else player.aim_dir
 	AudioSfx.play("parry", 0.04, 2.0)
 	trigger_hitstop("parry_melee")
-	_slowmo_timer = maxf(_slowmo_timer, 0.24)
+	var melee_slowmo: float = (0.35 if player.is_cyber_sync() else 0.24) + player.parry_slowmo_bonus
+	_slowmo_timer = maxf(_slowmo_timer, melee_slowmo)
 	add_shake(9.5)
 	add_zoom_punch(0.038)
 	var clash_pos: Vector2 = p_pos + dir_out * 24.0
@@ -1581,17 +1641,7 @@ func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> 
 	if attacker != null and is_instance_valid(attacker) and attacker is EnemyActor:
 		var e := attacker as EnemyActor
 		if e.is_phantom:
-			# Low-SAN High-Risk Payoff: Parrying a Sanity Phantom dispels it for crisp Overdrive + Ammo + HP!
-			var ph_pos: Vector2 = e.pos2d
-			player.add_overdrive(24.0)
-			player.add_sidearm_ammo(30.0)
-			player.heal(5.0)
-			vfx.spawn_explosion(ph_pos, 120.0, GameData.COLOR_ABYSS_PURPLE, true, 10)
-			vfx.spawn_ring(ph_pos, 10.0, 130.0, GameData.COLOR_GOLD, 0.30, 4.2)
-			vfx.spawn_text(ph_pos + Vector2(0, -40), "◆ 幻影反噬！+24% 超载 +5 生命", GameData.COLOR_GOLD, true)
-			add_style_points("phantom_parry", 36.0)
-			_enemies.erase(e)
-			e.queue_free()
+			_resolve_phantom_counter(e, "弹反幻影反噬")
 		elif e.ai_type == "bomber":
 			_launch_bomber_into_pack(e, (e.pos2d - p_pos).normalized())
 		else:
@@ -1791,6 +1841,7 @@ func _apply_damage_to_enemy(
 	var shot_dir: Vector2 = kb_dir.normalized() if kb_dir.length_squared() > 0.01 else Vector2.RIGHT
 	var kb_val: float = kb_override if kb_override >= 0.0 else (190.0 if is_crit else 108.0)
 	var died_now: bool = e.take_damage(final_amount, shot_dir, kb_val, stagger_dmg, hitstun_dur, is_heavy_melee, ignores_armor)
+	player.on_attack_hit_enemy()
 
 	vfx.spawn_directional_sparks(e.pos2d, shot_dir, hit_color, 13 if (is_crit or is_heavy_melee) else 7, 0.72, 190.0, 500.0 if (is_crit or is_heavy_melee) else 360.0)
 	vfx.spawn_glow(e.pos2d, GameData.COLOR_GOLD if is_crit else hit_color, 76.0 if is_crit else 48.0, 0.14, 0.68 if is_crit else 0.38)
@@ -1806,6 +1857,9 @@ func _apply_damage_to_enemy(
 		vfx.spawn_ring(e.pos2d, 8.0, e.radius * 3.0, GameData.COLOR_GOLD, 0.28, 4.0)
 		vfx.spawn_text(e.pos2d + Vector2(0, -34), "失衡！[U]斩杀", GameData.COLOR_GOLD, true)
 		add_style_points("stagger_break", 18.0)
+		if is_heavy_melee and player.is_cyber_sync():
+			player.add_neural_mark(1)
+			vfx.spawn_text(player.pos2d + Vector2(0, -52), "◎ 重斩破防 · 神经标记 +1", GameData.COLOR_CYBER_CYAN, false)
 
 	if is_crit:
 		request_impact_frame(ImpactFrameRequest.new(0.45, e.pos2d, hit_color))
@@ -1901,8 +1955,6 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 	var drop_roll: float = randf()
 	if drop_roll < 0.055:
 		_spawn_pickup(pos + Vector2(18, 0), "hp", 18.0)
-	elif drop_roll < 0.095:
-		_spawn_pickup(pos + Vector2(-18, 0), "san", 16.0)
 
 	var idx: int = _enemies.find(e)
 	if idx >= 0:
@@ -2097,6 +2149,9 @@ func perform_melee_slash(
 			vfx.spawn_vertical_ring(e_pos, hit_dir, 6.0, 28.0, col, 0.13)
 			vfx.spawn_directional_sparks(e_pos, hit_dir, e_col.lerp(col, 0.35), 5, 0.50, 150.0, 290.0)
 			vfx.spawn_decal(e_pos + hit_dir * 10.0, e_col, 10.0)
+		if e.is_phantom:
+			_resolve_phantom_counter(e, "拼刀幻影反噬")
+			continue
 		if launches_bomber and e.ai_type == "bomber":
 			_launch_bomber_into_pack(e, hit_dir)
 			continue
@@ -2155,7 +2210,10 @@ func perform_melee_slash(
 					sliced += 1
 		if sliced > 0:
 			score += sliced * 15
-			player.modify_san(minf(float(sliced) * 0.9, 3.5))
+			if player.is_cyber_sync():
+				player.modify_san(minf(float(sliced) * 1.2, 3.5))
+			elif not player.is_abyss_frenzy():
+				player.modify_san(minf(float(sliced) * 0.8, 2.5))
 			player.add_sidearm_ammo(float(sliced) * 2.5)
 			player.add_wave_charge(sliced)
 			add_style_points("bullet_cut", 12.0 + float(sliced) * 2.5)

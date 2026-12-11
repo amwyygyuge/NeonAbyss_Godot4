@@ -795,17 +795,17 @@ func _build_ui() -> void:
 	_san_fill_grad = san_pack["grad"]
 	san_col.add_child(_san_bar)
 
-	# Dual-Route Threshold Ticks on SAN Bar: 30 (Abyss Frenzy Purple) & 75 (Cyber Sync Cyan)
+	# Dual-Route Threshold Ticks on SAN Bar: 35 (Abyss Frenzy Purple) & 70 (Cyber Sync Cyan)
 	var tick_frenzy := ColorRect.new()
 	tick_frenzy.color = Color(1.0, 0.25, 0.55, 0.92)
-	tick_frenzy.position = Vector2(174.0 * 0.30 - 1.0, -1.0)
+	tick_frenzy.position = Vector2(174.0 * 0.35 - 1.0, -1.0)
 	tick_frenzy.size = Vector2(2.0, 14.0)
 	tick_frenzy.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_san_bar.add_child(tick_frenzy)
 
 	var tick_cyber := ColorRect.new()
 	tick_cyber.color = Color(0.10, 0.98, 1.0, 0.95)
-	tick_cyber.position = Vector2(174.0 * 0.75 - 1.0, -1.0)
+	tick_cyber.position = Vector2(174.0 * 0.70 - 1.0, -1.0)
 	tick_cyber.size = Vector2(2.0, 14.0)
 	tick_cyber.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_san_bar.add_child(tick_cyber)
@@ -1085,7 +1085,7 @@ func _build_upgrade_screen() -> void:
 	hdr_vb.add_child(hdr)
 
 	var hint := Label.new()
-	hint.text = "◆ 理智 ≥75【精密义体】宽弹反·必暴     ◇ 理智 ≤30【深渊狂化】触手·嗜血"
+	hint.text = "◆ 理智 ≥70【精密义体】蓝卡满效·紫卡休眠     ◇ 理智 ≤35【深渊狂化】紫卡满效·蓝卡休眠     ○ 中段半效50%"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_label(hint, 13, Color(0.76, 0.88, 0.98), 2)
 	hdr_vb.add_child(hint)
@@ -1753,9 +1753,11 @@ func update_hp(hp: float, max_hp: float) -> void:
 func update_san(san: float, max_san: float, state_name: String) -> void:
 	_san_bar.max_value = max_san
 	_san_bar.value = san
-	var badge: String = "◆" if san >= 75.0 else ("◇" if san <= 30.0 else "○")
+	var is_cyber: bool = state_name.begins_with("精密义体") or state_name.begins_with("战术超频")
+	var is_abyss: bool = state_name.begins_with("深渊狂化") or state_name.begins_with("深渊降临")
+	var badge: String = "◆" if is_cyber else ("◇" if is_abyss else "○")
 	_san_label.text = "%s 理智 %d · %s" % [badge, int(round(san)), state_name]
-	var col: Color = GameData.COLOR_CYBER_CYAN if san >= 75.0 else (Color(0.68, 0.80, 0.96) if san > 30.0 else GameData.COLOR_ABYSS_CRIMSON)
+	var col: Color = GameData.COLOR_CYBER_CYAN if is_cyber else (GameData.COLOR_ABYSS_CRIMSON if is_abyss else Color(0.68, 0.80, 0.96))
 	_san_label.add_theme_color_override("font_color", col)
 	if _san_fill_grad != null:
 		_san_fill_grad.set_color(0, col.darkened(0.45))
@@ -1791,7 +1793,7 @@ func update_combat_meters(
 		_overdrive_bar.max_value = 100.0
 		_overdrive_bar.value = overdrive
 	if _overdrive_label != null:
-		var is_cyber_ult: bool = _san_bar != null and _san_bar.value >= 75.0
+		var is_cyber_ult: bool = (_san_label != null and (_san_label.text.contains("精密义体") or _san_label.text.contains("战术超频"))) or (_san_bar != null and _san_bar.value >= 70.0)
 		if overdrive_active:
 			_overdrive_label.text = "◆ 战术超频中!" if is_cyber_ult else "◇ 深渊降临中!"
 			_overdrive_label.add_theme_color_override("font_color", GameData.COLOR_CYBER_CYAN if is_cyber_ult else GameData.COLOR_CYBER_MAGENTA)

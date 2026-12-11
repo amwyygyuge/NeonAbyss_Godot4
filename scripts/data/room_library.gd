@@ -65,6 +65,15 @@ const TERMINAL_DEFS: Dictionary = {
 		"color": Color(1.0, 0.80, 0.22, 1.0),
 		"pool_mode": "mixed_double",
 	},
+	"cyber_overclock_vault": {
+		"id": "cyber_overclock_vault",
+		"title": "破封前夜 · 精密过载核",
+		"short": "过载双赛博",
+		"tag": "-20 生命 · 双赛博芯片",
+		"desc": "首领破封前超载神经 20 生命：2 次赛博芯片 + 理智拉升 + 满超载。",
+		"color": Color(0.0, 0.94, 1.0, 1.0),
+		"pool_mode": "cyber_double",
+	},
 	"blood_sacrifice": {
 		"id": "blood_sacrifice",
 		"title": "破封前夜 · 血肉献祭台",

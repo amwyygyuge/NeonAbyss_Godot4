@@ -65,6 +65,7 @@ var is_boss: bool = false
 var is_phantom: bool = false
 var _phantom_life: float = 0.0
 var cryo_timer: float = 0.0
+var drone_slow_timer: float = 0.0
 var bleed_timer: float = 0.0
 var bleed_dps: float = 0.0
 var front_armor_ratio: float = 0.0
@@ -676,6 +677,10 @@ func apply_cryo(duration: float = 4.0) -> void:
 	cryo_timer = maxf(cryo_timer, duration)
 
 
+func apply_drone_slow(duration: float = 1.2) -> void:
+	drone_slow_timer = maxf(drone_slow_timer, duration)
+
+
 func apply_bleed(dps: float, duration: float = 3.0) -> void:
 	bleed_dps = maxf(bleed_dps, dps)
 	bleed_timer = maxf(bleed_timer, duration)
@@ -782,6 +787,8 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 		_melee_cd -= cadence_delta(delta)
 	if cryo_timer > 0.0:
 		cryo_timer = maxf(0.0, cryo_timer - delta)
+	if drone_slow_timer > 0.0:
+		drone_slow_timer = maxf(0.0, drone_slow_timer - delta)
 	if bleed_timer > 0.0:
 		bleed_timer = maxf(0.0, bleed_timer - delta)
 		hp -= bleed_dps * delta
@@ -849,7 +856,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 	if not is_boss and _hover_height < 0.2 and arena.get("stage") != null and arena.get("stage").nav != null:
 		nav_dir = arena.get("stage").nav.get_flow_dir(pos2d, player_pos)
 	facing_dir = dir
-	var aggro_mult: float = 1.0 + madness_ratio * 0.16
+	var aggro_mult: float = 1.0 + madness_ratio * 0.24
 
 	# Active lunge strike (Gold = Parryable, Crimson = Unblockable)
 	if lunge_timer > 0.0:
@@ -864,7 +871,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 		_clamp_and_sync_visuals(delta, lunge_dir, arena)
 		return true
 
-	# Sanity Phantom (low SAN <= 30): sprints in, flashes GOLD parryable slash, dissipates after 5.6s!
+	# Sanity Phantom (low SAN <= 35): sprints in, counterable via Parry / Dash-Through / Slash!
 	if is_phantom:
 		_phantom_life -= delta
 		if _phantom_life <= 0.0:
@@ -874,7 +881,13 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 
 	# Active attack telegraph wind-up
 	if telegraph_timer > 0.0:
-		telegraph_timer -= delta
+		var tele_dt: float = delta
+		# 低 SAN 战场加速（world_scale > 1）下，金招最后 0.14s 弹反拍点窗按真实时长走，避免手感变短。
+		if telegraph_timer <= PARRY_FLASH_LEAD and (telegraph_kind == "parryable" or telegraph_kind == "boss_tentacle_sweep"):
+			var ws: float = float(arena.call("get_current_world_scale")) if arena != null and arena.has_method("get_current_world_scale") else 1.0
+			if ws > 1.0:
+				tele_dt = delta / ws
+		telegraph_timer -= tele_dt
 		# 金招最后 0.14s 爆纯白闪星，精确锚定按 [L] 弹反拍点
 		if not _parry_flash_triggered and telegraph_timer > 0.0 and telegraph_timer <= PARRY_FLASH_LEAD and (telegraph_kind == "parryable" or telegraph_kind == "boss_tentacle_sweep"):
 			_parry_flash_triggered = true
@@ -1361,7 +1374,8 @@ func _fire_boss_pattern(pattern_idx: int, player_pos: Vector2, dir: Vector2, are
 
 
 func get_move_speed() -> float:
-	return speed * (0.65 if cryo_timer > 0.0 else 1.0)
+	var mult: float = (0.65 if cryo_timer > 0.0 else 1.0) * (0.88 if drone_slow_timer > 0.0 else 1.0)
+	return speed * mult
 
 
 ## 攻击节奏（协议「疾风深渊」）：冷却只按这个速率走，移动速度另由 speed 承担。

@@ -346,7 +346,7 @@ func trigger_katana_combo(
 		launches_bomber = true
 		can_cut_bullets = true
 	elif is_finisher:
-		dmg_mult_step = 1.70
+		dmg_mult_step = 1.70 * (1.0 + player.finisher_dmg_bonus)
 		stagger_mult = 2.75
 		radius_mult = 1.17
 		arc_bonus = 48.0
@@ -363,18 +363,21 @@ func trigger_katana_combo(
 		dmg_mult_step *= 1.18
 
 	var parry_riposte: bool = player.consume_parry_counter()
+	var neural_marked_melee: bool = is_finisher and (not parry_riposte) and player.consume_neural_mark()
+	if neural_marked_melee:
+		dmg_mult_step *= 1.20
 	var slash_r: float = (92.0 + float(player.pulse_extra_proj) * 8.0) * radius_mult * (1.16 if parry_riposte else 1.0)
 	var min_arc: float = 72.0
 	var arc_rad: float = deg_to_rad(clampf(78.0 + arc_bonus + float(player.pulse_pierce) * 6.0, min_arc, 200.0))
 	var base_dmg: float = 22.0 * dmg_mult_step * (player.get_riposte_damage_mult() if parry_riposte else 1.0) * (1.0 + float(player.pulse_extra_proj) * 0.08) * player.get_effective_damage_mult()
 	var katana_stagger: float = float(GameData.PRIMARY_WEAPONS["cyber_katana"].get("stagger_damage", 8.0))
-	var stagger_val: float = (katana_stagger * stagger_mult + (35.0 if parry_riposte else 0.0)) * player.get_effective_stagger_mult()
+	var stagger_val: float = (katana_stagger * stagger_mult + (35.0 if parry_riposte else 0.0) + (28.0 if neural_marked_melee else 0.0)) * player.get_effective_stagger_mult()
 
-	var force_crit: bool = parry_riposte
+	var force_crit: bool = parry_riposte or neural_marked_melee
 	var roll: Dictionary = player.roll_damage(base_dmg, force_crit)
 	var is_crit_final: bool = bool(roll["crit"]) or force_crit or (is_iai and randf() < 0.35)
-	var final_dmg: float = float(roll["damage"]) if bool(roll["crit"]) else (base_dmg * player.crit_mult if is_crit_final else base_dmg)
-	var hit_col: Color = GameData.COLOR_GOLD if parry_riposte else col
+	var final_dmg: float = float(roll["damage"]) if bool(roll["crit"]) else (base_dmg * player.get_effective_crit_mult() if is_crit_final else base_dmg)
+	var hit_col: Color = GameData.COLOR_GOLD if parry_riposte else (GameData.COLOR_CYBER_CYAN if neural_marked_melee else col)
 	var attack_dir: Vector2 = _aim_dir
 	_swing_dir = attack_dir
 	_melee_hit_timer = clampf((0.025 if parry_riposte else (0.065 if is_finisher else 0.040)) / sqrt(rate_scale), 0.018, 0.075)
@@ -385,6 +388,9 @@ func trigger_katana_combo(
 	if parry_riposte and arena.get("vfx") != null:
 		arena.get("vfx").spawn_ring(player.pos2d, 8.0, 66.0, GameData.COLOR_GOLD, 0.20, 3.2)
 		arena.get("vfx").spawn_text(player.pos2d + Vector2(0, -36), "◆ 金光反击斩!", GameData.COLOR_GOLD, true)
+	elif neural_marked_melee and arena.get("vfx") != null:
+		arena.get("vfx").spawn_ring(player.pos2d, 8.0, 60.0, GameData.COLOR_CYBER_CYAN, 0.18, 3.0)
+		arena.get("vfx").spawn_text(player.pos2d + Vector2(0, -34), "◎ 神经标记重斩!", GameData.COLOR_CYBER_CYAN, true)
 
 	player._melee_swing_counter += 1
 	player.on_weapon_action("melee_heavy" if (parry_riposte or is_finisher) else "melee_slash", swing_sign, _aim_dir, hit_col)
@@ -474,7 +480,7 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 		return false
 	var scfg: Dictionary = GameData.PRIMARY_WEAPONS[sidearm_id]
 	var is_hc: bool = player.is_hyperclock()
-	var cost: float = float(scfg.get("ammo_cost", 10.0)) * player.ammo_cost_mult * (0.45 if is_hc else 1.0)
+	var cost: float = float(scfg.get("ammo_cost", 10.0)) * player.ammo_cost_mult * (0.40 if is_hc else 1.0)
 	if cost > 0.0 and not player.consume_sidearm_ammo(cost):
 		return false
 
@@ -487,9 +493,10 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 	var parry_riposte: bool = player.consume_parry_counter()
 	var neural_marked: bool = (not is_hc) and player.consume_neural_mark()
 	var super_shot: bool = is_hc or neural_marked or parry_riposte
-	var riposte_dmg_mult: float = player.get_riposte_damage_mult() if parry_riposte else 1.0
+	var riposte_dmg_mult: float = (player.get_riposte_damage_mult() if parry_riposte else 1.0) * (1.20 if neural_marked else 1.0)
 
-	var rate_scale: float = maxf(player.get_effective_attack_speed(), 0.35) * (1.48 if is_hc else 1.0)
+	# 战术超频不再叠加攻速，靠强子弹时间与单发必暴穿透取胜。
+	var rate_scale: float = maxf(player.get_effective_attack_speed(), 0.35)
 	sidearm_cooldown = (float(scfg.get("base_cooldown", 0.22))) / rate_scale
 	cooldown_timer = sidearm_cooldown
 
@@ -497,7 +504,7 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 	var muzzle_pos: Vector2 = get_muzzle_pos2d(player.pos2d)
 	var cat: String = str(scfg.get("category", "gun"))
 	var launches_bomber: bool = bool(scfg.get("launches_bomber", false))
-	var bonus_stag: float = (35.0 if parry_riposte else 0.0) + (22.0 if neural_marked else (8.0 if is_hc else 0.0))
+	var bonus_stag: float = (35.0 if parry_riposte else 0.0) + (28.0 if neural_marked else (14.0 if is_hc else 0.0))
 	var stagger_val: float = (float(scfg.get("stagger_damage", 16.0)) + bonus_stag) * player.get_effective_stagger_mult()
 
 	if parry_riposte and arena.get("vfx") != null:
