@@ -350,7 +350,8 @@ func trigger_katana_combo(
 	var min_arc: float = 96.0
 	var arc_rad: float = deg_to_rad(clampf(116.0 + arc_bonus + float(player.pulse_pierce) * 6.0, min_arc, 220.0))
 	var base_dmg: float = 22.0 * dmg_mult_step * (player.get_riposte_damage_mult() if parry_riposte else 1.0) * (1.0 + float(player.pulse_extra_proj) * 0.08) * player.get_effective_damage_mult()
-	var stagger_val: float = (20.0 * stagger_mult + (35.0 if parry_riposte else 0.0)) * player.get_effective_stagger_mult()
+	var katana_stagger: float = float(GameData.PRIMARY_WEAPONS["cyber_katana"].get("stagger_damage", 8.0))
+	var stagger_val: float = (katana_stagger * stagger_mult + (35.0 if parry_riposte else 0.0)) * player.get_effective_stagger_mult()
 
 	var force_crit: bool = parry_riposte
 	var roll: Dictionary = player.roll_damage(base_dmg, force_crit)
