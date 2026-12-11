@@ -11,4 +11,4 @@
 
 - Godot 4.7 项目；提交前跑与改动相关的无头套件：`godot --headless --path . res://tests/m1_suite.tscn`、`m2_suite.tscn`、`combat_feel_suite.tscn`。
 - 界面文案全部中文；字体通过 `FontLibrary` 获取，不硬编码字体路径。
-- 局域网试玩：`./tools/serve_web.sh`（导出 Web 包并以 HTTPS + 0.0.0.0 提供服务，脚本会打印手机/同事可访问的局域网地址）；`--no-export` 直接发布现有 `build/web`；`--http` 仅用于调试（局域网 HTTP 下浏览器不给音频）。
+- 局域网试玩：`./tools/serve_web.sh`（导出 Web 包并以 HTTPS + 0.0.0.0 提供服务，脚本会打印同事电脑（Chrome/Edge）可访问的局域网地址）；`--no-export` 直接发布现有 `build/web`；`--http` 仅用于调试（局域网 HTTP 下浏览器不给音频）。

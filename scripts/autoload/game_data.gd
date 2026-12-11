@@ -3,7 +3,6 @@ extends Node
 ## Central data-driven configuration for NEON ABYSS (Steam-grade table separation).
 
 const ARENA_HALF_SIZE := Vector2(1150.0, 820.0)
-const BOSS_SPAWN_TIME := 180.0 # 3:00 compact MVP pace; also triggerable via F9 or Pause menu
 ## 全局难度基线：敌人出手冷却走速。抬高威胁密度而不抬高单次伤害，是「更难但不秒死」的总旋钮。
 const BASE_ENEMY_CADENCE: float = 1.10
 
@@ -88,12 +87,6 @@ const CYBER_HAND_TEXTURE := "res://assets/weapons/cyber_grip_hand.png"
 ## - Primary Melee (J): Cyber High-Frequency Katana (3-hit combo + 点按连斩（长按不连发） + Bullet-Harvest Wave)
 ## - Sidearm Firearms (I): Quick-fire using Kinetic Ammo charged by Katana hits / Parries / Executions (1-3 or Q/E switch)
 const SIDEARM_ORDER: Array[String] = [
-	"pulse_rifle",
-	"neon_shotgun",
-	"rail_cannon",
-]
-
-const PRIMARY_WEAPON_ORDER: Array[String] = [
 	"pulse_rifle",
 	"neon_shotgun",
 	"rail_cannon",
@@ -693,63 +686,7 @@ const UPGRADES: Array[Dictionary] = [
 	},
 ]
 
-# Hardcore Action Pacing: Lean enemy caps (9 -> 20) with aggressive mixed squads & clear red/gold duels!
-const WAVES: Array[Dictionary] = [
-	{
-		"index": 1,
-		"title": "第 01 区 // 霓虹暗巷 · 试刃",
-		"start_time": 0.0,
-		"spawn_interval": 1.65,
-		"max_enemies": 9,
-		"weights": {"cyber_husk": 56, "eyeball_drone": 30, "neon_bomber": 14},
-	},
-	{
-		"index": 2,
-		"title": "第 02 区 // 义体猎杀小队",
-		"start_time": 38.0,
-		"spawn_interval": 1.35,
-		"max_enemies": 13,
-		"weights": {"cyber_husk": 34, "neon_bomber": 24, "eyeball_drone": 26, "tentacle_host": 16},
-	},
-	{
-		"index": 3,
-		"title": "第 03 区 // 血肉服务器 · 精英压境",
-		"start_time": 82.0,
-		"spawn_interval": 1.10,
-		"max_enemies": 17,
-		"weights": {"cyber_husk": 24, "neon_bomber": 22, "eyeball_drone": 24, "tentacle_host": 20, "abyss_reaper": 10},
-	},
-	{
-		"index": 4,
-		"title": "第 04 区 // 深渊协议 · 终末高压",
-		"start_time": 128.0,
-		"spawn_interval": 0.94,
-		"max_enemies": 22,
-		"weights": {"cyber_husk": 18, "neon_bomber": 20, "eyeball_drone": 22, "tentacle_host": 22, "abyss_reaper": 18},
-	},
-]
-
-func get_wave_for_time(elapsed: float) -> Dictionary:
-	var current: Dictionary = WAVES[0]
-	for w in WAVES:
-		if elapsed >= float(w["start_time"]):
-			current = w
-	return current
-
-func pick_weighted_enemy(weights: Dictionary) -> String:
-	var total: int = 0
-	for k in weights.keys():
-		total += int(weights[k])
-	if total <= 0:
-		return "cyber_husk"
-	var roll: int = randi() % total
-	var acc: int = 0
-	for k in weights.keys():
-		acc += int(weights[k])
-		if roll < acc:
-			return str(k)
-	return "cyber_husk"
-
+# Hardcore Action Pacing: 波次编排已迁到 RoomLibrary.STAGE_BLUEPRINTS（脚本化批次）。
 
 func get_style_rank(pts: float) -> Dictionary:
 	var best: Dictionary = STYLE_RANKS[0]

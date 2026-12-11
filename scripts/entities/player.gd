@@ -163,6 +163,16 @@ var _parry_spam_decay_timer: float = 0.0
 const RIPOSTE_DURATION: float = 1.0
 const RIPOSTE_DAMAGE_MULT: float = 1.65
 const PARRY_WINDOW_BASE: float = 0.18
+## 辅助模式只降低伤害、放宽弹反窗，不改变敌人行为与出招节奏。
+const ASSIST_DAMAGE_MULT: float = 0.70
+const ASSIST_PARRY_WINDOW_ADD: float = 0.03
+const LEVEL_HP_GAIN: float = 6.0
+const LEVEL_HEAL_GAIN: float = 8.0
+const LEVEL_DAMAGE_GAIN: float = 0.03
+const LEVEL_AMMO_GAIN: float = 12.0
+const XP_GROWTH_FACTOR: float = 1.32
+const XP_GROWTH_FLAT: float = 35.0
+var assist_mode: bool = false
 var parry_counter_timer: float = 0.0 # One shared 1s deadline for J/I, including royal parry.
 var _riposte_ring: MeshInstance3D
 var _riposte_mat: ShaderMaterial
@@ -580,6 +590,7 @@ func reset_for_run() -> void:
 	pulse_pierce = 0
 
 	parry_window_bonus = 0.0
+	assist_mode = SaveManager.assist_mode
 	protocols = ProtocolRules.new()
 	parry_lightning_level = 0
 	parry_split_count = 0
@@ -929,7 +940,8 @@ func get_effective_crit_chance() -> float:
 
 
 func get_parry_window() -> float:
-	return PARRY_WINDOW_BASE + parry_window_bonus + protocols.parry_window_delta()
+	var assist_bonus: float = ASSIST_PARRY_WINDOW_ADD if assist_mode else 0.0
+	return PARRY_WINDOW_BASE + parry_window_bonus + protocols.parry_window_delta() + assist_bonus
 
 
 ## 金光反击倍率：协议「铁壁严苛」在基础 1.65 上再加 20%。
@@ -1139,6 +1151,8 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 
 	# 3. Direct Hit! (Dual-Route Real Risk: Abyss Frenzy takes +20% damage; Cyber Sync loses extra -8 SAN shock!)
 	var dmg_taken: float = amount * (1.20 if is_abyss_frenzy() else 1.0) * protocols.damage_taken_mult()
+	if assist_mode:
+		dmg_taken *= ASSIST_DAMAGE_MULT
 	var was_cyber_sync: bool = (san >= 75.0)
 	hp = maxf(hp - dmg_taken, 0.0)
 	invuln_timer = HIT_INVULN + invuln_bonus
@@ -1189,16 +1203,25 @@ func add_xp(amount: int) -> void:
 	while xp >= xp_next:
 		xp -= xp_next
 		level += 1
-		xp_next = int(round(float(xp_next) * 1.32 + 35.0))
+		xp_next = int(round(float(xp_next) * XP_GROWTH_FACTOR + XP_GROWTH_FLAT))
 		# Hades-style non-interrupting combat growth (core 3-choice chips come from Room Clear Terminals!)
-		max_hp += 6.0
-		hp = minf(hp + 8.0, max_hp)
-		damage_mult += 0.03
-		add_sidearm_ammo(12.0)
+		max_hp += LEVEL_HP_GAIN
+		hp = minf(hp + LEVEL_HEAL_GAIN, max_hp)
+		damage_mult += LEVEL_DAMAGE_GAIN
+		add_sidearm_ammo(LEVEL_AMMO_GAIN)
 		hp_changed.emit(hp, max_hp)
 		AudioSfx.play("level_up", 0.04, 1.5)
 		level_up_requested.emit(level)
 	xp_changed.emit(xp, xp_next, level)
+
+
+## 断点续跑：只重放等级带来的永久成长，不触发升级提示与音效。
+func replay_level_growth(target_level: int) -> void:
+	while level < target_level:
+		level += 1
+		max_hp += LEVEL_HP_GAIN
+		hp = minf(hp + LEVEL_HEAL_GAIN, max_hp)
+		damage_mult += LEVEL_DAMAGE_GAIN
 
 
 func apply_upgrade(upg: Dictionary) -> void:

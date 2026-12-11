@@ -55,6 +55,7 @@ var _nearest_interactable: RoomInteractable = null
 var _entity_root: Node3D = null
 var _warmup_root: Node3D = null
 var active: bool = false
+var checkpoints_enabled: bool = true
 var elapsed: float = 0.0
 var kills: int = 0
 var score: int = 0
@@ -62,7 +63,6 @@ var grazes: int = 0
 var parries: int = 0
 var executions: int = 0
 var _spawn_timer: float = 0.8
-var _current_wave_idx: int = -1
 var _boss_ref: EnemyActor = null
 var _boss_triggered: bool = false
 ## 震屏：22 为满创伤基准；噪声平滑 + 轻微 roll，替代逐帧均匀随机。
@@ -165,7 +165,7 @@ func warmup_root() -> Node3D:
 	return _warmup_root
 
 
-func start_new_run(stage_id: String = "") -> void:
+func start_new_run(stage_id: String = "", record_start: bool = true) -> void:
 	if stage_id != "":
 		selected_stage_id = stage_id
 	_clear_entities()
@@ -210,7 +210,8 @@ func start_new_run(stage_id: String = "") -> void:
 	_current_style_id = "D"
 	_phantom_spawn_timer = 5.5
 	active = true
-	SaveManager.record_run_start()
+	if record_start:
+		SaveManager.record_run_start()
 	AudioSfx.set_menu_duck(false)
 	chain_updated.emit(0, 0.0)
 	_emit_style_rank()
@@ -334,6 +335,7 @@ func advance_after_terminal_reward() -> void:
 		banner_requested.emit(director.current_wave_title, col)
 	_emit_radar_layout()
 	wave_updated.emit(director.get_header_text(), elapsed, kills, score)
+	_store_checkpoint()
 
 
 func try_interact() -> bool:
@@ -979,6 +981,132 @@ func _trigger_boss() -> void:
 	banner_requested.emit("※ 封锁告破：%s 降临 ※" % _boss_ref.display_name, GameData.COLOR_ABYSS_CRIMSON)
 	vfx.spawn_explosion(pos, 120.0, GameData.COLOR_ABYSS_PURPLE, true, 10)
 	boss_spawned.emit(_boss_ref.display_name, _boss_ref.hp, _boss_ref.max_hp)
+	wave_updated.emit(director.get_header_text(), elapsed, kills, score)
+
+
+## 标题页「Boss 挑战」的固定起始构筑：不写存档、只影响本局。
+const DEMO_CHALLENGE_ACTIONS: Array[String] = ["act_double_dash", "act_riposte_wave", "act_chain_exec"]
+const DEMO_CHALLENGE_CHASSIS: Dictionary = {"max_hp": 3, "max_guard": 2, "max_ammo": 2}
+const DEMO_CHALLENGE_CARDS: Array[String] = ["cyber_parry_arc", "cyber_resonance_blade", "cyber_ammo_capacitor", "eldritch_blood_lens"]
+const DEMO_CHALLENGE_CREDITS: int = 180
+
+
+func apply_demo_loadout() -> void:
+	for action_id in DEMO_CHALLENGE_ACTIONS:
+		player.unlock_run_action(action_id)
+	for chassis_id in DEMO_CHALLENGE_CHASSIS:
+		for _i in range(int(DEMO_CHALLENGE_CHASSIS[chassis_id])):
+			player.apply_chassis_upgrade(str(chassis_id))
+	for upgrade_id in DEMO_CHALLENGE_CARDS:
+		var upgrade: Dictionary = _find_upgrade(upgrade_id)
+		if not upgrade.is_empty():
+			player.apply_upgrade(upgrade)
+	shop_mgr.add_credits(DEMO_CHALLENGE_CREDITS, false)
+	player.hp = player.max_hp
+	player.sidearm_ammo = player.max_sidearm_ammo
+	player.guard_energy = player.max_guard_energy
+	player.emit_all_hud_signals()
+	credits_updated.emit(shop_mgr.abyss_credits)
+
+
+func _find_upgrade(upgrade_id: String) -> Dictionary:
+	for upgrade in GameData.UPGRADES:
+		if str(upgrade.get("id", "")) == upgrade_id:
+			return upgrade
+	return {}
+
+
+func _store_checkpoint() -> void:
+	if not checkpoints_enabled or not active:
+		return
+	SaveManager.store_run_checkpoint({
+		"stage_id": selected_stage_id,
+		"wave": director.wave_number,
+		"elapsed": elapsed,
+		"kills": kills,
+		"score": score,
+		"grazes": grazes,
+		"parries": parries,
+		"executions": executions,
+		"waves_cleared": waves_cleared,
+		"elite_waves_cleared": elite_waves_cleared,
+		"credits": shop_mgr.abyss_credits,
+		"credits_earned": shop_mgr.credits_earned,
+		"credits_spent": shop_mgr.credits_spent,
+		"hp": player.hp,
+		"san": player.san,
+		"sidearm_ammo": player.sidearm_ammo,
+		"guard_energy": player.guard_energy,
+		"overdrive_meter": player.overdrive_meter,
+		"level": player.level,
+		"xp": player.xp,
+		"xp_next": player.xp_next,
+		"upgrade_stacks": player.upgrade_stacks.duplicate(),
+		"chassis_levels": player.chassis_levels.duplicate(),
+		"actions": player.unlocked_run_actions.duplicate(),
+	})
+
+
+## 从波间快照恢复：重建构筑与统计，再从该波开头继续（不重复记 runs_started）。
+func restore_checkpoint(snapshot: Dictionary) -> bool:
+	if not active or snapshot.is_empty():
+		return false
+	_clear_entities()
+	var target_wave: int = clampi(int(snapshot.get("wave", 1)), 1, director.total_waves)
+	_restore_player_build(snapshot)
+	shop_mgr.restore_economy(
+		int(snapshot.get("credits", 0)),
+		int(snapshot.get("credits_earned", 0)),
+		int(snapshot.get("credits_spent", 0))
+	)
+	elapsed = maxf(0.0, float(snapshot.get("elapsed", 0.0)))
+	survived_seconds = elapsed
+	kills = maxi(0, int(snapshot.get("kills", 0)))
+	score = maxi(0, int(snapshot.get("score", 0)))
+	grazes = maxi(0, int(snapshot.get("grazes", 0)))
+	parries = maxi(0, int(snapshot.get("parries", 0)))
+	executions = maxi(0, int(snapshot.get("executions", 0)))
+	waves_cleared = maxi(0, int(snapshot.get("waves_cleared", target_wave - 1)))
+	elite_waves_cleared = maxi(0, int(snapshot.get("elite_waves_cleared", 0)))
+	director.jump_to_wave(target_wave)
+	stage.set_stage_intensity(director.get_atmosphere_level())
+	_on_wave_started()
+	if director.state == RunDirector.StageState.BOSS_FIGHT:
+		_trigger_boss()
+	else:
+		banner_requested.emit("断点续跑 · 第 %d/%d 波" % [target_wave, director.total_waves], GameData.COLOR_CYBER_CYAN)
+		AudioSfx.play_ui("wave_banner", 0.03, 0.0)
+	player.emit_all_hud_signals()
+	credits_updated.emit(shop_mgr.abyss_credits)
+	_emit_radar_layout()
+	wave_updated.emit(director.get_header_text(), elapsed, kills, score)
+	return true
+
+
+func _restore_player_build(snapshot: Dictionary) -> void:
+	var stacks: Dictionary = snapshot.get("upgrade_stacks", {})
+	for upgrade_id in stacks.keys():
+		var upgrade: Dictionary = _find_upgrade(str(upgrade_id))
+		if upgrade.is_empty():
+			continue
+		for _i in range(int(stacks[upgrade_id])):
+			player.apply_upgrade(upgrade)
+	player.replay_level_growth(int(snapshot.get("level", 1)))
+	var chassis: Dictionary = snapshot.get("chassis_levels", {})
+	for chassis_id in chassis.keys():
+		for _i in range(int(chassis[chassis_id])):
+			player.apply_chassis_upgrade(str(chassis_id))
+	var actions: Dictionary = snapshot.get("actions", {})
+	for action_id in actions.keys():
+		if bool(actions[action_id]):
+			player.unlock_run_action(str(action_id))
+	player.hp = clampf(float(snapshot.get("hp", player.max_hp)), 1.0, player.max_hp)
+	player.san = clampf(float(snapshot.get("san", 60.0)), 0.0, player.max_san)
+	player.sidearm_ammo = clampf(float(snapshot.get("sidearm_ammo", player.max_sidearm_ammo)), 0.0, player.max_sidearm_ammo)
+	player.guard_energy = clampf(float(snapshot.get("guard_energy", player.max_guard_energy)), 0.0, player.max_guard_energy)
+	player.overdrive_meter = clampf(float(snapshot.get("overdrive_meter", 0.0)), 0.0, 100.0)
+	player.xp = maxi(0, int(snapshot.get("xp", 0)))
+	player.xp_next = maxi(1, int(snapshot.get("xp_next", 75)))
 
 
 func _on_boss_phase_changed(phase: int) -> void:

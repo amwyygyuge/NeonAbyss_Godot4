@@ -41,6 +41,7 @@ func _ready() -> void:
 
 
 func _run() -> void:
+	_apply_quality_arg()
 	game = load("res://scenes/main.tscn").instantiate()
 	add_child(game)
 	await get_tree().process_frame
@@ -71,6 +72,16 @@ func _prewarm_vfx() -> void:
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	arena.vfx.clear_all()
+
+
+const QUALITY_ARG_PREFIX: String = "--quality="
+
+
+func _apply_quality_arg() -> void:
+	for arg in OS.get_cmdline_user_args():
+		var text: String = str(arg)
+		if text.begins_with(QUALITY_ARG_PREFIX):
+			SaveManager.graphics_quality = GraphicsQuality.from_name(text.substr(QUALITY_ARG_PREFIX.length()))
 
 
 func _ensure_foreground() -> void:

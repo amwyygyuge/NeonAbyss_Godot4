@@ -313,6 +313,9 @@ func _setup_players() -> void:
 
 
 func _configure_wav_loop(stream: AudioStream) -> void:
+	if stream is AudioStreamOggVorbis:
+		(stream as AudioStreamOggVorbis).loop = true
+		return
 	if stream is AudioStreamWAV:
 		var wav := stream as AudioStreamWAV
 		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
@@ -335,14 +338,14 @@ func _load_canvas_audio_assets() -> void:
 				if deck != null:
 					deck.stream = s
 
-	if ResourceLoader.exists("res://assets/audio/amb_rain_cyber.wav"):
-		var rain_s := load("res://assets/audio/amb_rain_cyber.wav") as AudioStream
+	if ResourceLoader.exists("res://assets/audio/amb_rain_cyber.ogg"):
+		var rain_s := load("res://assets/audio/amb_rain_cyber.ogg") as AudioStream
 		if rain_s != null:
 			_configure_wav_loop(rain_s)
 			_amb_rain_player.stream = rain_s
 
-	if ResourceLoader.exists("res://assets/audio/amb_madness_whisper.wav"):
-		var mad_s := load("res://assets/audio/amb_madness_whisper.wav") as AudioStream
+	if ResourceLoader.exists("res://assets/audio/amb_madness_whisper.ogg"):
+		var mad_s := load("res://assets/audio/amb_madness_whisper.ogg") as AudioStream
 		if mad_s != null:
 			_configure_wav_loop(mad_s)
 			_amb_madness_player.stream = mad_s

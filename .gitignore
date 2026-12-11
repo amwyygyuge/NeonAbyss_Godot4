@@ -12,3 +12,6 @@
 # Web export output (Godot must not import the exported files)
 build/*
 !build/.gdignore
+
+# Local fonttools venv for tools/subset_fonts.sh
+.fonttools-venv/

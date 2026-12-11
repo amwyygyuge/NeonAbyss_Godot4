@@ -28,6 +28,14 @@ func reset_for_run() -> void:
 	credits_changed.emit(abyss_credits)
 
 
+## 断点续跑：直接恢复本局经济，不经过掉落/倍率。
+func restore_economy(credits: int, earned: int, spent: int) -> void:
+	abyss_credits = maxi(0, credits)
+	credits_earned = maxi(earned, abyss_credits)
+	credits_spent = maxi(0, spent)
+	credits_changed.emit(abyss_credits)
+
+
 func add_credits(base_amount: int, apply_protocol_mult: bool = true) -> int:
 	if base_amount <= 0:
 		return 0

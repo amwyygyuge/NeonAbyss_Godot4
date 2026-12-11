@@ -149,6 +149,7 @@ echo "  目录：  $OUT_DIR"
 echo "  停止：  Ctrl+C"
 if [ "$USE_HTTPS" = "1" ]; then
   echo "  提示：  自签证书首次打开需点「高级 → 继续前往」；HTTPS 才能让浏览器启用音频。"
+  echo "  提示：  仅适配桌面 Chrome/Edge；未做手机触摸适配。"
 fi
 echo "═══════════════════════════════════════"
 echo ""

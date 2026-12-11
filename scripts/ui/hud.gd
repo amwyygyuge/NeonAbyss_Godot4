@@ -8,6 +8,13 @@ extends CanvasLayer
 
 signal start_game_pressed()
 signal restart_game_pressed()
+signal boss_challenge_pressed()
+signal daily_challenge_pressed()
+signal continue_run_pressed()
+signal controls_pressed()
+signal quality_cycle_pressed()
+signal assist_toggled(enabled: bool)
+signal fullscreen_toggled(enabled: bool)
 signal resume_pressed()
 signal title_requested()
 signal quit_requested()
@@ -90,6 +97,11 @@ var _title_meta_label: Label = null
 var shop_modal: InRunShopModal = null
 var relic_modal: RelicModal = null
 var protocol_modal: ProtocolModal = null
+var controls_modal: ControlsModal = null
+var _quality_btn: Button = null
+var _assist_btn: Button = null
+var _fullscreen_btn: Button = null
+var _continue_btn: Button = null
 var _pause_build_label: Label = null
 var _pause_resume_btn: Button = null
 var _result_again_btn: Button = null
@@ -133,6 +145,9 @@ func _ready() -> void:
 	protocol_modal = ProtocolModal.new()
 	protocol_modal.host = self
 	add_child(protocol_modal)
+	controls_modal = ControlsModal.new()
+	controls_modal.host = self
+	add_child(controls_modal)
 
 func _init_font() -> void:
 	_ui_font = FontLibrary.ui_font(FontLibrary.Weight.BOLD)
@@ -917,7 +932,7 @@ func _build_title_screen() -> void:
 	info_vb.add_child(desc)
 
 	var controls := Label.new()
-	controls.text = "WASD 移动 · J 三段斩 · K 闪避 · L 弹反 · U 斩杀\nI 副手 · 1-3/Q·E 切枪 · O 超载 · ESC 暂停"
+	controls.text = "WASD 移动 · J 三段斩 · K 闪避 · L 弹反 · U 斩杀 · I 副手\n1-3/Q·E 切枪 · O 超载 · ESC 暂停 · Tab 切换朝向\nB 构筑 · G 遗物 · P 协议 · M 静音 · H 操作说明"
 	_style_label(controls, 12, Color(1.0, 0.72, 0.36), 2)
 	info_vb.add_child(controls)
 
@@ -943,13 +958,34 @@ func _build_title_screen() -> void:
 	prep_row.add_theme_constant_override("separation", 12)
 	left_col.add_child(prep_row)
 
-	var relic_btn := _make_button("古神遗物 [G]", GameData.COLOR_GOLD, Vector2(264, 44), 15)
+	var relic_btn := _make_button("古神遗物 [G]", GameData.COLOR_GOLD, Vector2(170, 44), 14)
 	relic_btn.pressed.connect(func() -> void: relic_modal.open())
 	prep_row.add_child(relic_btn)
 
-	var protocol_btn := _make_button("古神协议 [P]", GameData.COLOR_ABYSS_CRIMSON, Vector2(264, 44), 15)
+	var protocol_btn := _make_button("古神协议 [P]", GameData.COLOR_ABYSS_CRIMSON, Vector2(170, 44), 14)
 	protocol_btn.pressed.connect(func() -> void: protocol_modal.open())
 	prep_row.add_child(protocol_btn)
+
+	var help_btn := _make_button("操作说明 [H]", Color(0.56, 0.84, 1.0), Vector2(176, 44), 14)
+	help_btn.pressed.connect(func() -> void: controls_pressed.emit())
+	prep_row.add_child(help_btn)
+
+	var challenge_row := HBoxContainer.new()
+	challenge_row.add_theme_constant_override("separation", 12)
+	left_col.add_child(challenge_row)
+
+	var daily_btn := _make_button("今日挑战 [T]", GameData.COLOR_ABYSS_GREEN, Vector2(168, 44), 14)
+	daily_btn.pressed.connect(func() -> void: daily_challenge_pressed.emit())
+	challenge_row.add_child(daily_btn)
+
+	var boss_btn := _make_button("Boss 挑战 [Y]", GameData.COLOR_ABYSS_CRIMSON, Vector2(168, 44), 14)
+	boss_btn.pressed.connect(func() -> void: boss_challenge_pressed.emit())
+	challenge_row.add_child(boss_btn)
+
+	_continue_btn = _make_button("继续本局", GameData.COLOR_GOLD, Vector2(168, 44), 14)
+	_continue_btn.visible = false
+	_continue_btn.pressed.connect(func() -> void: continue_run_pressed.emit())
+	challenge_row.add_child(_continue_btn)
 
 	if not OS.has_feature("web"):
 		var quit_row := HBoxContainer.new()
@@ -1179,14 +1215,14 @@ func _build_pause_screen() -> void:
 	_pause_panel.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(510, 496)
+	card.custom_minimum_size = Vector2(510, 640)
 	card.add_theme_stylebox_override("panel", _make_metal_panel_style(36.0, 26.0))
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 16)
 	center.add_child(columns)
 	columns.add_child(card)
 	var build_card := PanelContainer.new()
-	build_card.custom_minimum_size = Vector2(390, 496)
+	build_card.custom_minimum_size = Vector2(390, 640)
 	build_card.add_theme_stylebox_override("panel", _make_metal_panel_style(22.0, 24.0))
 	columns.add_child(build_card)
 	var scroll := ScrollContainer.new()
@@ -1227,6 +1263,33 @@ func _build_pause_screen() -> void:
 	)
 	vbox.add_child(flash_btn)
 
+	var settings_row := HBoxContainer.new()
+	settings_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	settings_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(settings_row)
+
+	_quality_btn = _make_button("画质：%s" % GraphicsQuality.level_name(SaveManager.graphics_quality), GameData.COLOR_CYBER_CYAN, Vector2(160, 36), 13)
+	_quality_btn.pressed.connect(func() -> void: quality_cycle_pressed.emit())
+	settings_row.add_child(_quality_btn)
+
+	if not OS.has_feature("web"):
+		_fullscreen_btn = _make_button("全屏：开" if SaveManager.fullscreen else "全屏：关", Color(0.56, 0.84, 1.0), Vector2(160, 36), 13)
+		_fullscreen_btn.toggle_mode = true
+		_fullscreen_btn.set_pressed_no_signal(SaveManager.fullscreen)
+		_fullscreen_btn.toggled.connect(_on_fullscreen_button_toggled)
+		settings_row.add_child(_fullscreen_btn)
+
+	_assist_btn = _make_button("", GameData.COLOR_GOLD, Vector2(330, 36), 13)
+	_assist_btn.toggle_mode = true
+	_assist_btn.set_pressed_no_signal(SaveManager.assist_mode)
+	_assist_btn.toggled.connect(_on_assist_button_toggled)
+	_style_assist_btn(SaveManager.assist_mode)
+	vbox.add_child(_assist_btn)
+
+	var help_btn := _make_button("操作说明 [H]", Color(0.56, 0.84, 1.0), Vector2(330, 34), 13)
+	help_btn.pressed.connect(func() -> void: controls_pressed.emit())
+	vbox.add_child(help_btn)
+
 	var btn_resume := _make_button("▶  继续战斗 (ESC)", GameData.COLOR_CYBER_CYAN, Vector2(330, 48), 15)
 	_pause_resume_btn = btn_resume
 	btn_resume.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -1251,6 +1314,46 @@ func _build_pause_screen() -> void:
 		var btn_quit := _make_button("退出游戏", Color(0.72, 0.48, 0.56), Vector2(160, 38), 13)
 		btn_quit.pressed.connect(func() -> void: quit_requested.emit())
 		exit_row.add_child(btn_quit)
+
+func _on_assist_button_toggled(enabled: bool) -> void:
+	_style_assist_btn(enabled)
+	assist_toggled.emit(enabled)
+
+
+func _on_fullscreen_button_toggled(enabled: bool) -> void:
+	set_fullscreen_label(enabled)
+	fullscreen_toggled.emit(enabled)
+
+
+func _style_assist_btn(enabled: bool) -> void:
+	if _assist_btn == null:
+		return
+	_assist_btn.text = "辅助模式：开（受击 -30% · 弹反窗 +0.03）" if enabled else "辅助模式：关（受击 -30% · 弹反窗 +0.03）"
+
+
+func set_quality_level(level: int) -> void:
+	if _quality_btn != null:
+		_quality_btn.text = "画质：%s" % GraphicsQuality.level_name(level)
+
+
+func set_assist_label(enabled: bool) -> void:
+	if _assist_btn != null:
+		_assist_btn.set_pressed_no_signal(enabled)
+	_style_assist_btn(enabled)
+
+
+func set_fullscreen_label(enabled: bool) -> void:
+	if _fullscreen_btn == null:
+		return
+	_fullscreen_btn.set_pressed_no_signal(enabled)
+	_fullscreen_btn.text = "全屏：开" if enabled else "全屏：关"
+
+
+func _sync_settings_buttons() -> void:
+	set_quality_level(SaveManager.graphics_quality)
+	set_assist_label(SaveManager.assist_mode)
+	set_fullscreen_label(SaveManager.fullscreen)
+
 
 func _build_result_screen() -> void:
 	_result_panel = ColorRect.new()
@@ -1339,13 +1442,20 @@ func _refresh_title_meta() -> void:
 		if SaveManager.is_relic_unlocked(relic_id):
 			relic_unlocked += 1
 	var protocol_state: String = "协议已解锁" if SaveManager.is_protocols_unlocked() else "协议待首通"
-	_title_meta_label.text = "最高分 %d · 通关 %d 次 · 遗物 %d/%d · %s" % [
+	var daily_entry: Dictionary = SaveManager.get_daily_best(SaveManager.today_key())
+	var daily_score: int = int(daily_entry.get("score", 0))
+	_title_meta_label.text = "最高分 %d · 通关 %d 次 · 今日 %d · 遗物 %d/%d · %s" % [
 		SaveManager.best_score,
 		SaveManager.runs_cleared,
+		daily_score,
 		relic_unlocked,
 		RelicCatalog.RELIC_ORDER.size(),
 		protocol_state,
 	]
+	if _continue_btn != null:
+		_continue_btn.visible = SaveManager.has_run_checkpoint()
+		if _continue_btn.visible:
+			_continue_btn.text = "继续第 %d 波" % int(SaveManager.run_checkpoint.get("wave", 1))
 
 func show_gameplay() -> void:
 	_release_focus()
@@ -1362,6 +1472,7 @@ func set_pause_visible(v: bool) -> void:
 	_pause_panel.visible = v
 	if v:
 		_sync_audio_sliders()
+		_sync_settings_buttons()
 		if _pause_resume_btn != null:
 			_pause_resume_btn.grab_focus()
 	else:
@@ -1535,6 +1646,15 @@ func show_result(victory: bool, elapsed: float, kills: int, score: int, level: i
 	var c_spent: int = int(run_summary.get("credits_spent", 0))
 	var s_mult: float = float(run_summary.get("score_mult", 1.0))
 	var heat_lv: int = int(run_summary.get("heat", 0))
+	var grade_label: String = str(run_summary.get("grade_label", ""))
+	var best_before: int = int(run_summary.get("best_before", 0))
+	var record_line: String = ""
+	if bool(run_summary.get("new_best", false)):
+		record_line = "  ★ 新纪录 +%d" % maxi(score - best_before, 0)
+	elif bool(run_summary.get("daily_new_best", false)):
+		record_line = "  ★ 今日新纪录"
+	var grade_line: String = "评价 %s%s\n" % [grade_label, record_line]
+	var mode_note: String = " · 挑战模式不计入最高分" if str(run_summary.get("run_mode", "")) == "boss" else ""
 	var progress_line: String = "波次 %d/%d · %02d:%02d · 等级 %d\n" % [room_reached, total_rooms, mins, secs, level]
 	var unlock_line: String = ""
 	if bool(run_summary.get("first_clear", false)):
@@ -1545,9 +1665,10 @@ func show_result(victory: bool, elapsed: float, kills: int, score: int, level: i
 		var reward_text: String = "、".join(unlock_names) if not unlock_names.is_empty() else "古神遗物"
 		unlock_line = "\n★ 首通解锁：%s · 古神协议已开放（返回标题装备）" % reward_text
 	_result_body.text = (
+		grade_line +
 		progress_line +
 		"击杀 %d · 弹反 %d · 斩杀 %d · 擦弹 %d\n" % [kills, parries, executions, grazes] +
-		"得分 %d (×%.2f) · 理智 %d\n" % [score, s_mult, int(round(san))] +
+		"得分 %d (×%.2f) · 理智 %d%s\n" % [score, s_mult, int(round(san)), mode_note] +
 		"本局黑市经济：赚 ¢%d / 花 ¢%d · 最高分 %d · 通关 %d 次%s" % [c_earned, c_spent, SaveManager.best_score, SaveManager.runs_cleared, (" · 热力 %d" % heat_lv) if heat_lv > 0 else ""] +
 		unlock_line
 	)

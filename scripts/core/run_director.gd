@@ -90,6 +90,11 @@ func jump_to_boss_wave() -> void:
 	_prepare_current_wave()
 
 
+func jump_to_wave(target_wave: int) -> void:
+	wave_number = clampi(target_wave, 1, total_waves)
+	_prepare_current_wave()
+
+
 func should_spawn_next_batch(delta: float, alive_enemies: int) -> Dictionary:
 	if state != StageState.COMBAT or current_stage == null or all_batches_spawned:
 		return {}

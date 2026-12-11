@@ -23,6 +23,12 @@ var _levelup_lock_timer: float = 0.0
 var _upgrade_focus_idx: int = 1
 var _boot_ready: bool = false
 
+const RUN_MODE_STANDARD: String = "standard"
+const RUN_MODE_DAILY: String = "daily"
+const RUN_MODE_BOSS: String = "boss"
+const RUN_MODE_CONTINUE: String = "continue"
+var _run_mode: String = RUN_MODE_STANDARD
+
 ## Web 启动进度（0..1）：这些阶段都在加载遮罩之下，用户看到的是进度条而不是卡死。
 const WEB_PROGRESS_HUD: float = 0.06
 const WEB_PROGRESS_OVERLAY: float = 0.16
@@ -165,6 +171,11 @@ func _finish_boot(stage_prepared: bool = false) -> void:
 	_connect_signals()
 	if not stage_prepared:
 		arena.preview_stage(RoomLibrary.DEFAULT_STAGE_ID)
+	_apply_window_settings()
+	_apply_graphics_quality()
+	hud.set_quality_level(SaveManager.graphics_quality)
+	hud.set_assist_label(SaveManager.assist_mode)
+	hud.set_fullscreen_label(SaveManager.fullscreen)
 	hud.show_title()
 	AudioSfx.start_title_bgm()
 	_boot_ready = true
@@ -203,6 +214,13 @@ func _connect_signals() -> void:
 	arena.credits_updated.connect(hud.update_credits)
 	hud.start_game_pressed.connect(_start_run)
 	hud.restart_game_pressed.connect(_start_run)
+	hud.boss_challenge_pressed.connect(_on_boss_challenge)
+	hud.daily_challenge_pressed.connect(_on_daily_challenge)
+	hud.continue_run_pressed.connect(_on_continue_run)
+	hud.controls_pressed.connect(_on_controls_pressed)
+	hud.quality_cycle_pressed.connect(_on_quality_cycle)
+	hud.assist_toggled.connect(_on_assist_toggled)
+	hud.fullscreen_toggled.connect(_on_fullscreen_toggled)
 	hud.resume_pressed.connect(_toggle_pause)
 	hud.title_requested.connect(_return_to_title)
 	hud.quit_requested.connect(_quit_game)
@@ -313,6 +331,8 @@ func _impact_screen_uv(world_pos2d: Vector2) -> Vector2:
 func _unhandled_input(event: InputEvent) -> void:
 	if not _boot_ready:
 		return
+	if hud.controls_modal != null and hud.controls_modal.is_open():
+		return
 	if hud.relic_modal.is_open():
 		return
 	if state == GameState.SHOP or (hud.shop_modal != null and hud.shop_modal.is_open()):
@@ -334,12 +354,22 @@ func _unhandled_input(event: InputEvent) -> void:
 			_toggle_build_inspector()
 		elif key_ev.keycode == KEY_F9 and state == GameState.PLAYING:
 			arena.force_spawn_boss()
+		elif key_ev.keycode == KEY_H:
+			if state == GameState.PLAYING:
+				_toggle_pause()
+			hud.controls_modal.open()
 		elif state == GameState.TITLE:
 			if key_ev.keycode == KEY_G:
 				hud.relic_modal.open()
 				return
 			if key_ev.keycode == KEY_P:
 				hud.protocol_modal.open()
+				return
+			if key_ev.keycode == KEY_T:
+				_start_run(RUN_MODE_DAILY)
+				return
+			if key_ev.keycode == KEY_Y:
+				_start_run(RUN_MODE_BOSS)
 				return
 			if key_ev.keycode == KEY_J or key_ev.keycode == KEY_ENTER or key_ev.keycode == KEY_SPACE:
 				_start_run()
@@ -452,10 +482,16 @@ func _on_dev_action(action: String, arg: Variant) -> void:
 			hud.show_coach_hint("情境教学已重置：下次遇到会重新提示")
 
 
-func _start_run() -> void:
+func _start_run(run_mode: String = RUN_MODE_STANDARD) -> void:
 	if hud.shop_modal != null and hud.shop_modal.is_open():
 		hud.shop_modal.close()
 	AudioSfx.play("ui_click", 0.04)
+	var checkpoint: Dictionary = {}
+	if run_mode == RUN_MODE_CONTINUE:
+		checkpoint = SaveManager.run_checkpoint.duplicate(true)
+		if checkpoint.is_empty():
+			run_mode = RUN_MODE_STANDARD
+	_run_mode = run_mode
 	_pending_reward_pools.clear()
 	_unlock_doors_after_modal = false
 	_current_choices.clear()
@@ -465,9 +501,72 @@ func _start_run() -> void:
 	get_tree().paused = false
 	state = GameState.PLAYING
 	hud.show_gameplay()
-	arena.start_new_run(RoomLibrary.DEFAULT_STAGE_ID)
+	if run_mode == RUN_MODE_STANDARD:
+		SaveManager.clear_run_checkpoint()
+	arena.checkpoints_enabled = run_mode == RUN_MODE_STANDARD or run_mode == RUN_MODE_CONTINUE
+	if run_mode == RUN_MODE_DAILY:
+		seed(_daily_seed())
+	arena.start_new_run(RoomLibrary.DEFAULT_STAGE_ID, run_mode != RUN_MODE_CONTINUE)
+	if run_mode == RUN_MODE_CONTINUE and not checkpoint.is_empty():
+		arena.restore_checkpoint(checkpoint)
+	elif run_mode == RUN_MODE_BOSS:
+		arena.apply_demo_loadout()
+		arena.force_spawn_boss()
 	hud.update_credits(arena.shop_mgr.abyss_credits)
 	hud.update_weapons(arena.player.weapon_levels)
+
+
+func _daily_seed() -> int:
+	return SaveManager.today_key().replace("-", "").to_int()
+
+
+func _on_boss_challenge() -> void:
+	_start_run(RUN_MODE_BOSS)
+
+
+func _on_daily_challenge() -> void:
+	_start_run(RUN_MODE_DAILY)
+
+
+func _on_continue_run() -> void:
+	_start_run(RUN_MODE_CONTINUE)
+
+
+func _on_controls_pressed() -> void:
+	hud.controls_modal.open()
+
+
+func _on_quality_cycle() -> void:
+	var next_level: int = GraphicsQuality.next_level(SaveManager.graphics_quality)
+	SaveManager.set_graphics_quality(next_level)
+	_apply_graphics_quality()
+	hud.set_quality_level(next_level)
+	AudioSfx.play_ui("ui_click", 0.04)
+
+
+func _apply_graphics_quality() -> void:
+	if arena != null and arena.stage != null:
+		arena.stage.apply_graphics_quality(SaveManager.graphics_quality)
+
+
+func _on_assist_toggled(enabled: bool) -> void:
+	SaveManager.set_assist_mode(enabled)
+	if arena != null and arena.player != null:
+		arena.player.assist_mode = enabled
+	hud.set_assist_label(enabled)
+
+
+func _on_fullscreen_toggled(enabled: bool) -> void:
+	SaveManager.set_fullscreen(enabled)
+	_apply_window_settings()
+	hud.set_fullscreen_label(enabled)
+
+
+func _apply_window_settings() -> void:
+	if OS.has_feature("web"):
+		return
+	var target_mode: DisplayServer.WindowMode = DisplayServer.WINDOW_MODE_FULLSCREEN if SaveManager.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
+	DisplayServer.window_set_mode(target_mode)
 
 
 ## 结算/暂停回标题：清掉本局状态并复用已装配的停机坪，让首通解锁的
@@ -487,6 +586,8 @@ func _return_to_title() -> void:
 	overlay.hide_build_inspector()
 	if hud.shop_modal != null and hud.shop_modal.is_open():
 		hud.shop_modal.close()
+	if hud.controls_modal != null and hud.controls_modal.is_open():
+		hud.controls_modal.close()
 	hud.set_pause_visible(false)
 	arena.stop_run()
 	arena.return_to_title()
@@ -631,6 +732,8 @@ func _end_run(victory: bool) -> void:
 	overlay.hide_build_inspector()
 	var wave_reached: int = arena.waves_reached()
 	var total_waves: int = arena.director.total_waves
+	var best_before: int = SaveManager.best_score
+	var counts_for_progress: bool = _run_mode != RUN_MODE_BOSS
 	var run_summary: Dictionary = SaveManager.record_run_end(
 		victory,
 		wave_reached,
@@ -639,8 +742,26 @@ func _end_run(victory: bool) -> void:
 		arena.parries,
 		arena.executions,
 		arena.shop_mgr.credits_earned,
-		arena.shop_mgr.credits_spent
+		arena.shop_mgr.credits_spent,
+		counts_for_progress
 	)
+	if _run_mode == RUN_MODE_STANDARD or _run_mode == RUN_MODE_CONTINUE:
+		SaveManager.clear_run_checkpoint()
+	var final_score: int = int(run_summary.get("final_score", arena.score))
+	var grade: Dictionary = RunGrade.evaluate(final_score, arena.parries, arena.executions, victory)
+	run_summary["grade_id"] = str(grade.get("id", "C"))
+	run_summary["grade_label"] = str(grade.get("label", "C"))
+	run_summary["best_before"] = best_before
+	run_summary["new_best"] = counts_for_progress and final_score > best_before and final_score > 0
+	run_summary["run_mode"] = _run_mode
+	if _run_mode == RUN_MODE_DAILY:
+		run_summary["daily_new_best"] = SaveManager.record_daily_result(
+			SaveManager.today_key(),
+			final_score,
+			victory,
+			wave_reached
+		)
+	SaveManager.last_run_summary = run_summary.duplicate(true)
 	AudioSfx.set_menu_duck(false)
 	AudioSfx.play_ui("victory" if victory else "defeat", 0.01, 0.0)
 	get_tree().paused = true

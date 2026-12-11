@@ -15,6 +15,9 @@ const HORIZONTAL_FIELDS := [
 	"active_protocols",
 	"tutorial_seen",
 	"reduce_flash",
+	"graphics_quality",
+	"assist_mode",
+	"fullscreen",
 ]
 
 ## 首通第一章的永久横向解锁；首通结算与 `new_unlocks` 共用这一份表。
@@ -46,6 +49,15 @@ var active_protocols: Array[String] = []
 var tutorial_seen: Dictionary = {}
 var reduce_flash: bool = false
 var last_run_summary: Dictionary = {}
+var graphics_quality: int = GraphicsQuality.DEFAULT_LEVEL
+var assist_mode: bool = false
+var fullscreen: bool = false
+## 每日挑战本地最佳：日期键 -> {score, cleared, wave}，最多保留 30 天。
+var daily_best: Dictionary = {}
+## 波间断点快照；空字典表示没有可续跑的本局。
+var run_checkpoint: Dictionary = {}
+
+const DAILY_HISTORY_LIMIT: int = 30
 
 
 func _ready() -> void:
@@ -70,6 +82,13 @@ func load_profile() -> void:
 				active_protocols.append(str(protocol))
 		else:
 			set(field, cfg.get_value("meta", field, get(field)))
+	graphics_quality = GraphicsQuality.clamp_level(int(graphics_quality))
+	assist_mode = bool(assist_mode)
+	fullscreen = bool(fullscreen)
+	var loaded_daily: Variant = cfg.get_value("daily", "best", {})
+	daily_best = loaded_daily if loaded_daily is Dictionary else {}
+	var loaded_checkpoint: Variant = cfg.get_value("checkpoint", "current", {})
+	run_checkpoint = loaded_checkpoint if loaded_checkpoint is Dictionary else {}
 	unlocked_weapons = {"cyber_katana": true, "pulse_rifle": true, "neon_shotgun": true, "rail_cannon": true}
 	equipped_melee = "cyber_katana"
 	if equipped_relic != "" and not is_relic_unlocked(equipped_relic):
@@ -84,6 +103,8 @@ func save_profile() -> void:
 	for field in HORIZONTAL_FIELDS:
 		cfg.set_value("meta", field, get(field))
 	cfg.set_value("stages", "cleared", stage_cleared)
+	cfg.set_value("daily", "best", daily_best)
+	cfg.set_value("checkpoint", "current", run_checkpoint)
 	var temp_path: String = profile_path + ".tmp"
 	var error: Error = cfg.save(temp_path)
 	if error == OK:
@@ -203,15 +224,17 @@ func record_run_end(
 	parries: int,
 	executions: int,
 	credits_earned: int = 0,
-	credits_spent: int = 0
+	credits_spent: int = 0,
+	counts_for_progress: bool = true
 ) -> Dictionary:
-	var first_clear: bool = victory and not is_stage_cleared()
+	var first_clear: bool = counts_for_progress and victory and not is_stage_cleared()
 	var score_mult: float = get_score_multiplier()
 	var final_score: int = int(round(float(run_score) * score_mult))
-	if victory:
+	if victory and counts_for_progress:
 		runs_cleared += 1
 		stage_cleared[STAGE_ID] = true
-	best_score = maxi(best_score, final_score)
+	if counts_for_progress:
+		best_score = maxi(best_score, final_score)
 	total_kills += kills
 	total_parries += parries
 	total_executions += executions
@@ -230,3 +253,78 @@ func record_run_end(
 	last_run_summary = summary
 	_commit()
 	return summary.duplicate()
+
+
+func set_graphics_quality(level: int) -> void:
+	var next_level: int = GraphicsQuality.clamp_level(level)
+	if next_level == graphics_quality:
+		return
+	graphics_quality = next_level
+	_commit()
+
+
+func set_assist_mode(enabled: bool) -> void:
+	if enabled == assist_mode:
+		return
+	assist_mode = enabled
+	_commit()
+
+
+func set_fullscreen(enabled: bool) -> void:
+	if enabled == fullscreen:
+		return
+	fullscreen = enabled
+	_commit()
+
+
+func store_run_checkpoint(snapshot: Dictionary) -> void:
+	if snapshot.is_empty():
+		return
+	run_checkpoint = snapshot.duplicate(true)
+	_commit()
+
+
+func clear_run_checkpoint() -> void:
+	if run_checkpoint.is_empty():
+		return
+	run_checkpoint.clear()
+	_commit()
+
+
+func has_run_checkpoint() -> bool:
+	return not run_checkpoint.is_empty()
+
+
+static func today_key() -> String:
+	return Time.get_date_string_from_system()
+
+
+func get_daily_best(date_key: String) -> Dictionary:
+	var entry: Variant = daily_best.get(date_key, {})
+	return entry if entry is Dictionary else {}
+
+
+## 返回是否刷新了当日最高分。日期键只保留最近 DAILY_HISTORY_LIMIT 天。
+func record_daily_result(date_key: String, score: int, cleared: bool, wave: int) -> bool:
+	var prev: Dictionary = get_daily_best(date_key)
+	var prev_score: int = int(prev.get("score", 0))
+	var is_new_best: bool = score > prev_score
+	var entry: Dictionary = {
+		"score": maxi(prev_score, score),
+		"cleared": bool(prev.get("cleared", false)) or cleared,
+		"wave": maxi(int(prev.get("wave", 0)), wave),
+	}
+	daily_best[date_key] = entry
+	_prune_daily_history()
+	_commit()
+	return is_new_best
+
+
+func _prune_daily_history() -> void:
+	if daily_best.size() <= DAILY_HISTORY_LIMIT:
+		return
+	var keys: Array = daily_best.keys()
+	keys.sort()
+	while keys.size() > DAILY_HISTORY_LIMIT:
+		daily_best.erase(keys[0])
+		keys.remove_at(0)

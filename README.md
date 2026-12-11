@@ -1,0 +1,85 @@
+# 霓虹深渊 // NEON ABYSS
+
+黑暗赛博 × 克苏鲁风格的 2.5D 微缩景弹幕肉鸽 Demo。单张精品竞技场（SECTOR-09 深渊收容停机坪）、6 个普通波次 + 1 场 Boss、局内黑市构筑、SAN 双路线与古神协议。
+
+## 运行
+
+- 需要 Godot **4.7.2**（项目按 Forward+ 开发；Web 导出使用 GL Compatibility）。
+- 编辑器打开本目录，或命令行：
+
+```bash
+godot --path .
+```
+
+## 验证
+
+```bash
+./tools/run_suites.sh
+```
+
+脚本依次跑 `m1`、`m2`、`combat_feel`、`boss_acts`、`protocols`、`coach` 六套无头回归，任意失败即退出非零。可用 `GODOT_BIN=/Applications/Godot.app/Contents/MacOS/Godot` 指定引擎。
+
+## Web 试玩
+
+```bash
+./tools/serve_web.sh              # 导出 build/web 并起本地 HTTPS 服务
+./tools/serve_web.sh --no-export  # 直接发布现有 build/web
+```
+
+服务会打印本机与局域网地址，给同事电脑用 Chrome/Edge 打开即可。**手机端未适配**：没有触摸摇杆，只支持键盘/手柄。
+
+## 操作
+
+| 操作 | 键鼠 | 手柄 |
+| :--- | :--- | :--- |
+| 移动 | WASD | 左摇杆 |
+| 太刀三段斩 | J | X |
+| 闪避 / 极限闪避 | K | A |
+| 格挡 / 精准弹反 | L（按住） | LB |
+| 瞬闪斩杀 | U | Y |
+| 副手开火 | I | RB |
+| 切换副手 | 1-3 / Q·E | 十字键 ←→ |
+| 超载 | O | B |
+| 交互 | F | A |
+| 切朝向模式 | Tab / 右键 | 右摇杆按下 |
+| 暂停 / 操作说明 | ESC / H | Start |
+
+标题页另有：`G` 遗物、`P` 协议、`T` 今日挑战、`Y` Boss 挑战、`M` 静音。
+
+## Demo 功能
+
+- **画质档位（低/中/高）**：暂停页切换并持久化。低档关闭 SSAO/SSIL/SSR/体积雾、MSAA，并以 0.85 渲染 3D，用于 720p 60fps。
+- **辅助模式**：受击 -30%、弹反窗 +0.03 秒，只降低难度，不改变敌人行为。
+- **今日挑战**：按日期取固定种子，本地记录当日最高分，无后端。
+- **Boss 挑战**：标题页直接带一套固定构筑进入 Boss 战；不计入最高分与首通解锁。
+- **波间断点续跑**：每波开始存快照（构筑/经济/统计/血量），标题页可继续；死亡、通关或开新标准局会清除。
+- **结算评价**：S/A/B/C 档位、新纪录差值；每日挑战另记今日纪录。
+
+## 目录
+
+```
+scripts/core/       主循环、竞技场、3D 舞台、波次导演、画质档位
+scripts/entities/   玩家、敌人、Boss、弹幕、VFX、拾取物
+scripts/ui/         HUD、黑市、遗物、协议、操作说明弹窗
+scripts/stages/     场地机关与章节 Boss 行为（注册表挂接）
+scripts/systems/    黑市经济、协议规则、评价、教练提示、预热
+scripts/autoload/   GameData / 音频 / 存档
+tests/              六套无头回归套件
+tools/              Web 服务、性能探针、套件门禁、字体子集脚本
+docs/               关卡/敌人/Boss/美术/性能与扩展文档
+```
+
+## 资产与字体
+
+- 美术需求唯一入口：`docs/ART_ASSET_REQUESTS.md`。代码引用资产必须容忍缺失。
+- 内置中文字体已按项目实际字符集子集化（原始字体在 `assets/fonts/source/`，不参与导出）。新增大量中文文案后重新生成：
+
+```bash
+./tools/subset_fonts.sh
+```
+
+- 导出排除项见 `export_presets.cfg` 的 `exclude_filter`（文档截图、根目录预览图、无引用贴图、字体源文件）。
+
+## 性能
+
+基线见 `docs/PERF_BASELINE.md`。桌面 Forward+ 在 720p 的瓶颈是后处理而非 VFX；用暂停页画质档位或 `tools/perf_probe.tscn` 复测。

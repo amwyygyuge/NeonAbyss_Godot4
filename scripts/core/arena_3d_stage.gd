@@ -40,6 +40,7 @@ var nav: GridNav = GridNav.new()
 
 var is_web_compat: bool = false
 var _force_web_preview: bool = false
+var graphics_quality: int = GraphicsQuality.DEFAULT_LEVEL
 var _stage_intensity: int = 0 # 0 = Wave 1..3 Sealed, 1 = Wave 4..6 Leaking, 2 = Wave 7 Boss Breach!
 
 # --- SAN Reactive Hooks（仅地板与节奏；装饰物不参与配色） ---
@@ -111,9 +112,62 @@ func _use_compat_lighting() -> bool:
 	return is_web_compat or _force_web_preview
 
 
+## 画质档位：桌面应用 MSAA / 3D 渲染缩放 / 后处理开关；Web 兼容渲染保留既有调校。
+func apply_graphics_quality(level: int) -> void:
+	graphics_quality = GraphicsQuality.clamp_level(level)
+	_apply_viewport_quality()
+	_apply_theme_environment(current_theme)
+
+
+func _apply_viewport_quality() -> void:
+	var vp := get_viewport()
+	if vp == null:
+		return
+	if _use_compat_lighting():
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+		vp.scaling_3d_scale = 1.0
+		return
+	match graphics_quality:
+		GraphicsQuality.Level.LOW:
+			vp.msaa_3d = Viewport.MSAA_DISABLED
+			vp.scaling_3d_scale = GraphicsQuality.LOW_RENDER_SCALE
+		GraphicsQuality.Level.MEDIUM:
+			vp.msaa_3d = Viewport.MSAA_2X
+			vp.scaling_3d_scale = GraphicsQuality.MEDIUM_RENDER_SCALE
+		_:
+			vp.msaa_3d = Viewport.MSAA_4X
+			vp.scaling_3d_scale = GraphicsQuality.HIGH_RENDER_SCALE
+
+
+func _apply_quality_environment(env: Environment, compat: bool) -> void:
+	if compat:
+		env.ssao_enabled = false
+		env.ssil_enabled = false
+		env.ssr_enabled = false
+		env.volumetric_fog_enabled = false
+		return
+	match graphics_quality:
+		GraphicsQuality.Level.LOW:
+			env.ssao_enabled = false
+			env.ssil_enabled = false
+			env.ssr_enabled = false
+			env.volumetric_fog_enabled = false
+		GraphicsQuality.Level.MEDIUM:
+			env.ssao_enabled = true
+			env.ssil_enabled = false
+			env.ssr_enabled = false
+			env.volumetric_fog_enabled = false
+		_:
+			env.ssao_enabled = true
+			env.ssil_enabled = true
+			env.ssr_enabled = true
+			env.volumetric_fog_enabled = true
+
+
 func toggle_web_preview_mode() -> bool:
 	_force_web_preview = not _force_web_preview
 	_apply_theme_environment(current_theme)
+	_apply_viewport_quality()
 	if _floor_shader_mat != null:
 		_floor_shader_mat.set_shader_parameter("compat_boost", 1.0 if _use_compat_lighting() else 0.0)
 	return _force_web_preview
@@ -259,16 +313,14 @@ func _setup_environment() -> void:
 	env.tonemap_white = 5.4
 
 	var compat: bool = _use_compat_lighting()
-	env.ssao_enabled = not compat
+	_apply_quality_environment(env, compat)
 	env.ssao_radius = 0.95
 	env.ssao_intensity = 2.35
 	env.ssao_power = 1.55
 
-	env.ssil_enabled = not compat
 	env.ssil_radius = 3.2
 	env.ssil_intensity = 0.85
 
-	env.ssr_enabled = not compat
 	env.ssr_max_steps = 64
 	env.ssr_fade_in = 0.08
 	env.ssr_fade_out = 2.0
@@ -282,7 +334,6 @@ func _setup_environment() -> void:
 	env.glow_hdr_threshold = 1.05
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 
-	env.volumetric_fog_enabled = not compat
 	env.volumetric_fog_density = 0.0028
 	env.volumetric_fog_albedo = Color(0.15, 0.23, 0.40, 1.0)
 	env.volumetric_fog_emission = Color(0.003, 0.005, 0.012, 1.0)
@@ -297,16 +348,14 @@ func _setup_environment() -> void:
 	_world_env = WorldEnvironment.new()
 	_world_env.environment = env
 	add_child(_world_env)
+	_apply_viewport_quality()
 
 
 func _apply_theme_environment(theme: Dictionary) -> void:
 	var compat: bool = _use_compat_lighting()
 	if _world_env != null and _world_env.environment != null:
 		var env := _world_env.environment
-		env.ssao_enabled = not compat
-		env.ssil_enabled = not compat
-		env.ssr_enabled = not compat
-		env.volumetric_fog_enabled = not compat
+		_apply_quality_environment(env, compat)
 		env.ambient_light_color = theme.get("ambient_color", Color(0.14, 0.21, 0.34, 1.0))
 		env.ambient_light_energy = float(theme.get("ambient_energy", 0.58)) * (COMPAT_AMBIENT_MULT if compat else 1.0)
 		env.tonemap_exposure = COMPAT_EXPOSURE if compat else DESKTOP_EXPOSURE
