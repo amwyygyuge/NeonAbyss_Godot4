@@ -26,6 +26,8 @@ enum SanRoute { CYBER_SYNC, LIMINAL, ABYSS_FRENZY }
 enum OverdriveMode { NONE, HYPERCLOCK, ABYSS }
 ## 软锁目标选择策略：最近（默认）或朝向扇区优先。
 enum SoftLockMode { NEAREST, FORWARD }
+## 默认软锁最近敌人；[Tab] 只切换本局模式，回到新局再归位。
+const DEFAULT_SOFT_LOCK_MODE: SoftLockMode = SoftLockMode.NEAREST
 
 const S: float = Arena3DStage.WORLD_SCALE
 ## 主角基础生命：低 SAN（狂化承伤 +20%）下也要留出容错，不再是 4~5 下被打死。
@@ -133,7 +135,7 @@ var _primary_index: int = 0
 var _melee_swing_counter: int = 0
 var _style_rank_id: String = "D"
 
-var soft_lock_mode: SoftLockMode = SoftLockMode.NEAREST
+var soft_lock_mode: SoftLockMode = DEFAULT_SOFT_LOCK_MODE
 var aim_dir: Vector2 = Vector2.RIGHT
 var facing_angle: float = 0.0
 var _move_facing: Vector2 = Vector2.RIGHT
@@ -680,7 +682,7 @@ func reset_for_run() -> void:
 	_quick_reload_timer = 0.0
 	parry_counter_charges = 0
 	_guard_freeze_timer = 0.0
-	soft_lock_mode = SoftLockMode.NEAREST
+	soft_lock_mode = DEFAULT_SOFT_LOCK_MODE
 	aim_dir = Vector2.RIGHT
 	_move_facing = Vector2.RIGHT
 	facing_angle = 0.0

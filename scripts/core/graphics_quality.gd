@@ -17,7 +17,7 @@ const LEVEL_KEYS: Dictionary = {
 	"medium": Level.MEDIUM,
 	"high": Level.HIGH,
 }
-const DEFAULT_LEVEL: int = Level.MEDIUM
+const DEFAULT_LEVEL: int = Level.HIGH
 const LOW_RENDER_SCALE: float = 0.85
 const MEDIUM_RENDER_SCALE: float = 1.0
 const HIGH_RENDER_SCALE: float = 1.0
