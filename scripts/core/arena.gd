@@ -46,7 +46,7 @@ const EXEC_CHAIN_SHOCKWAVE_RADIUS: float = 280.0
 const EXEC_CHAIN_SHOCKWAVE_DAMAGE: float = 12.0
 const EXEC_CHAIN_SHOCKWAVE_STAGGER: float = 24.0
 ## Boss 斩杀不秒杀，只扣最大生命比例；随冲击波一起收一点。
-const EXEC_BOSS_DAMAGE_RATIO: float = 0.07
+const EXEC_BOSS_DAMAGE_RATIO: float = 0.05
 
 var stage: Arena3DStage = null
 var _stage_preview_ready: bool = false
