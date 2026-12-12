@@ -45,6 +45,11 @@ const RULES: Dictionary = {
 		"retry": "冲出圈外，或按 [K] 穿过去",
 		"success": ["tide_survived"],
 	},
+	"basics": {
+		"trigger": "run_start",
+		"text": "先记：WASD 移动 · J 连斩 · K 闪避 · L 格挡/弹反 · F 交互",
+		"success": [],
+	},
 }
 
 var _seen: Dictionary = {}
@@ -87,6 +92,10 @@ func notice_pit_surge() -> void:
 	_fire("tide")
 
 
+func notice_run_start() -> void:
+	_fire("basics")
+
+
 
 ## 成功事件：解除该规则待补的二次提示（每帧调用时零成本早退）。
 func notice_success(success_id: String) -> void:
@@ -115,4 +124,5 @@ func _fire(rule_id: String) -> void:
 	_seen[rule_id] = true
 	SaveManager.mark_tutorial_seen(rule_id)
 	hint_requested.emit(str(RULES[rule_id]["text"]))
-	_pending[rule_id] = RETRY_DELAY
+	if (RULES[rule_id] as Dictionary).has("retry"):
+		_pending[rule_id] = RETRY_DELAY

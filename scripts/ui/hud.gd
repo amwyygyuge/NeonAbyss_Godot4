@@ -64,7 +64,7 @@ var _banner_label: Label = null
 var _banner_timer: float = 0.0
 
 ## 情境教学提示：一次触发，淡入后自动淡出，不接输入。
-const COACH_HOLD := 2.6
+const COACH_HOLD := 4.2
 const COACH_FADE_IN := 6.0
 const COACH_FADE_OUT := 2.2
 var _coach_label: Label = null
@@ -102,6 +102,7 @@ var _upgrade_locked: bool = false
 var _result_title: Label = null
 var _result_body: Label = null
 var _title_meta_label: Label = null
+var _first_run_hint: Label = null
 
 var shop_modal: InRunShopModal = null
 var relic_modal: RelicModal = null
@@ -780,6 +781,13 @@ func _build_title_screen() -> void:
 	start_btn.pressed.connect(func() -> void: start_game_pressed.emit())
 	left_col.add_child(start_btn)
 
+	_first_run_hint = Label.new()
+	_first_run_hint.text = "首次游玩？按 [H] 看操作指南 · 先熟悉 J 连斩 / K 闪避 / L 弹反"
+	_first_run_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_first_run_hint.custom_minimum_size = Vector2(0, 14)
+	_style_label(_first_run_hint, 11, Color(0.64, 0.82, 0.94, 0.88), 2)
+	left_col.add_child(_first_run_hint)
+
 	_continue_btn = UIKit.TitleNavButton.new("继续本局", GameData.COLOR_GOLD, _ui_font, false, "存档")
 	_continue_btn.visible = false
 	_continue_btn.pressed.connect(func() -> void: continue_run_pressed.emit())
@@ -1242,6 +1250,8 @@ func _refresh_title_meta() -> void:
 		if _continue_btn.visible:
 			_continue_btn.text = "继续第 %d 波" % int(SaveManager.run_checkpoint.get("wave", 1))
 			_continue_btn.queue_redraw()
+	if _first_run_hint != null:
+		_first_run_hint.visible = SaveManager.tutorial_seen.is_empty()
 
 
 func show_gameplay() -> void:

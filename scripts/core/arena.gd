@@ -266,6 +266,8 @@ func start_new_run(stage_id: String = "", record_start: bool = true) -> void:
 	AudioSfx.play_ui("wave_banner", 0.03, 0.0)
 	_emit_radar_layout()
 	wave_updated.emit(director.get_header_text(), elapsed, kills, score)
+	if coach != null:
+		coach.notice_run_start()
 
 
 func waves_reached() -> int:

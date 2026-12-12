@@ -82,6 +82,16 @@ func _run() -> void:
 	fresh.notice_telegraph(CoachDirector.KIND_GOLD, Vector2.ZERO)
 	check(hints.size() == count + 1, "reset re-arms the hint")
 
+	# 7. 开局基础提示只出一次，且没有二次催促
+	fresh.notice_success("parry")
+	var before_basics: int = hints.size()
+	fresh.notice_run_start()
+	check(hints.size() == before_basics + 1, "run start hints the basics")
+	check(hints[before_basics] == str(CoachDirector.RULES["basics"]["text"]), "basics text matches the rule")
+	fresh.notice_run_start()
+	fresh.step(CoachDirector.RETRY_DELAY + 0.1)
+	check(hints.size() == before_basics + 1, "basics never retries or repeats")
+
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE + ".tmp"))
 	print("COACH TUTORIAL: %d checks / %d failures" % [checks, failures.size()])

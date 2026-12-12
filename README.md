@@ -90,6 +90,8 @@ docs/               关卡/敌人/Boss/美术/性能与扩展文档
 ./tools/subset_fonts.sh
 ```
 
+Web 自动部署会先重跑这一步，避免线上出现缺字方块；本地导出前若改过文案也应手动执行。
+
 - 导出排除项见 `export_presets.cfg` 的 `exclude_filter`（文档截图、根目录预览图、无引用贴图、字体源文件）。
 
 ## 性能
