@@ -70,6 +70,18 @@ static func style_label(lbl: Label, font: Font, size: int, color: Color, outline
 	lbl.add_theme_constant_override("shadow_offset_y", 2)
 
 
+static func style_display_label(lbl: Label, font: Font, size: int, color: Color, outline_px: int = 3) -> void:
+	if font != null:
+		lbl.add_theme_font_override("font", font)
+	lbl.add_theme_font_size_override("font_size", size)
+	lbl.add_theme_color_override("font_color", color)
+	lbl.add_theme_color_override("font_outline_color", Color(0.01, 0.014, 0.028, 0.96))
+	lbl.add_theme_constant_override("outline_size", outline_px)
+	lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.72))
+	lbl.add_theme_constant_override("shadow_offset_x", 2)
+	lbl.add_theme_constant_override("shadow_offset_y", 3)
+
+
 static func make_panel_stylebox(accent: Color = GameData.COLOR_CYBER_CYAN, pad_h: float = 24.0, pad_v: float = 18.0, bg_alpha: float = 0.94) -> StyleBoxFlat:
 	## Clean armored slate surface for modals that require StyleBox (paired with ChamferPanel for bespoke plates)
 	var sb := StyleBoxFlat.new()

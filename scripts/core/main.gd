@@ -704,7 +704,7 @@ func _open_next_upgrade_modal() -> void:
 	_upgrade_focus_idx = 1 if _current_choices.size() >= 2 else 0
 	get_tree().paused = true
 	AudioSfx.set_menu_duck(true)
-	hud.show_upgrade_choices(_current_choices)
+	hud.show_upgrade_choices(_current_choices, arena.player.upgrade_stacks)
 	hud.set_upgrade_lock_progress(0.0, _upgrade_focus_idx)
 
 

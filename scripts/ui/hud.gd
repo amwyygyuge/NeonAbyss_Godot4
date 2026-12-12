@@ -95,7 +95,6 @@ var _hostiles_count: int = 0
 var _upgrade_cards_box: HBoxContainer = null
 var _upgrade_cards: Array[PanelContainer] = []
 var _upgrade_pick_btns: Array[Button] = []
-var _upgrade_card_accents: Array[Color] = []
 var _upgrade_lock_lbl: Label = null
 var _upgrade_lock_bar: UIKit.SkewedGauge = null
 var _upgrade_focus_idx: int = 1
@@ -121,8 +120,6 @@ var _score_cached: int = 0
 
 # Cached UI Art Assets & Crisp CJK Bold System Font
 var _tex_logo_cn: Texture2D = null
-var _tex_card_cyber: Texture2D = null
-var _tex_card_eldritch: Texture2D = null
 var _ui_font: Font = null
 var _display_font: Font = null
 
@@ -166,8 +163,6 @@ func _init_font() -> void:
 
 func _load_uikit_textures() -> void:
 	_tex_logo_cn = _safe_load_tex("res://assets/ui/title_logo_cn.png")
-	_tex_card_cyber = _safe_load_tex("res://assets/ui/ui_card_cyber.png")
-	_tex_card_eldritch = _safe_load_tex("res://assets/ui/ui_card_eldritch.png")
 	_portrait_textures = {
 		"liminal": _safe_load_tex("res://assets/ui/portrait_liminal.png"),
 		"cyber": _safe_load_tex("res://assets/ui/portrait_cyber.png"),
@@ -226,15 +221,7 @@ func _process(delta: float) -> void:
 # --- Unified Styling Factories (shared with child modals) ---
 
 func _style_display_label(lbl: Label, size: int, color: Color, outline_px: int = 3) -> void:
-	if _display_font != null:
-		lbl.add_theme_font_override("font", _display_font)
-	lbl.add_theme_font_size_override("font_size", size)
-	lbl.add_theme_color_override("font_color", color)
-	lbl.add_theme_color_override("font_outline_color", Color(0.01, 0.014, 0.028, 0.96))
-	lbl.add_theme_constant_override("outline_size", outline_px)
-	lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.72))
-	lbl.add_theme_constant_override("shadow_offset_x", 2)
-	lbl.add_theme_constant_override("shadow_offset_y", 3)
+	UIKit.style_display_label(lbl, _display_font, size, color, outline_px)
 
 
 func _style_label(lbl: Label, size: int, color: Color, outline_px: int = 3) -> void:
@@ -279,24 +266,6 @@ func _make_metal_panel_style(pad_h: float = 28.0, pad_v: float = 22.0, tint: Col
 	if tint.r > tint.b * 1.15:
 		acc = GameData.COLOR_ABYSS_CRIMSON
 	return UIKit.make_panel_stylebox(acc, pad_h, pad_v, 0.95)
-
-
-func _make_card_style(is_cyber: bool, tint: Color = Color.WHITE) -> StyleBox:
-	var tex: Texture2D = _tex_card_cyber if is_cyber else _tex_card_eldritch
-	if tex != null:
-		var st := StyleBoxTexture.new()
-		st.texture = tex
-		st.texture_margin_left = 48.0
-		st.texture_margin_right = 48.0
-		st.texture_margin_top = 56.0
-		st.texture_margin_bottom = 56.0
-		st.content_margin_left = 34.0
-		st.content_margin_right = 34.0
-		st.content_margin_top = 60.0
-		st.content_margin_bottom = 34.0
-		st.modulate_color = tint
-		return st
-	return UIKit.make_panel_stylebox(GameData.COLOR_CYBER_CYAN if is_cyber else GameData.COLOR_ABYSS_PURPLE, 26.0, 24.0)
 
 
 func _make_button(text: String, accent: Color, min_size: Vector2 = Vector2(220, 44), font_size: int = 15) -> Button:
@@ -1298,29 +1267,23 @@ func set_pause_visible(v: bool) -> void:
 		_release_focus()
 
 
-func show_upgrade_choices(choices: Array[Dictionary]) -> void:
+func show_upgrade_choices(choices: Array[Dictionary], upgrade_stacks: Dictionary = {}) -> void:
 	for c in _upgrade_cards_box.get_children():
 		_upgrade_cards_box.remove_child(c)
 		c.queue_free()
 	_upgrade_cards.clear()
 	_upgrade_pick_btns.clear()
-	_upgrade_card_accents.clear()
 	_upgrade_locked = true
 	_upgrade_focus_idx = 1 if choices.size() >= 2 else 0
 
 	for idx in range(choices.size()):
 		var upg: Dictionary = choices[idx]
 		var is_cyber: bool = str(upg["faction"]) == "cyber"
-		var accent: Color = GameData.COLOR_CYBER_CYAN if is_cyber else GameData.COLOR_ABYSS_PURPLE
-
-		# Hand-Painted Cyber Armor or Eldritch Relic Card Frame
-		var card := PanelContainer.new()
-		card.custom_minimum_size = Vector2(324, 470)
-		card.pivot_offset = Vector2(162, 235)
-		card.add_theme_stylebox_override("panel", _make_card_style(is_cyber))
+		var stacks: int = int(upgrade_stacks.get(str(upg["id"]), 0))
+		var card := UpgradeCardView.new()
+		card.configure(upg, idx, stacks, is_cyber)
 		_upgrade_cards_box.add_child(card)
 		_upgrade_cards.append(card)
-		_upgrade_card_accents.append(accent)
 
 		var cap_idx: int = idx
 		card.mouse_entered.connect(func() -> void:
@@ -1330,67 +1293,8 @@ func show_upgrade_choices(choices: Array[Dictionary]) -> void:
 				upgrade_focus_changed.emit(cap_idx)
 		)
 
-		var vb := VBoxContainer.new()
-		vb.add_theme_constant_override("separation", 10)
-		card.add_child(vb)
-
-		var tag_lbl := Label.new()
-		var san_d: float = float(upg.get("san_delta", 0.0))
-		var san_txt: String = ("理智 +" + str(int(san_d))) if san_d >= 0.0 else ("理智 " + str(int(san_d)))
-		tag_lbl.text = "[%d]  %s · %s" % [idx + 1, str(upg["tag"]), san_txt]
-		tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_style_label(tag_lbl, 12, accent.lightened(0.18), 3)
-		vb.add_child(tag_lbl)
-
-		var icon_path: String = str(upg.get("icon_path", ""))
-		var icon_tex := _safe_load_tex(icon_path)
-		if icon_tex != null:
-			var icon_center := CenterContainer.new()
-			vb.add_child(icon_center)
-
-			var icon_frame := PanelContainer.new()
-			var fsb := StyleBoxFlat.new()
-			fsb.bg_color = Color(0.014, 0.018, 0.036, 1.0)
-			fsb.border_color = UIKit.INK_BLACK
-			fsb.set_border_width_all(3)
-			fsb.corner_radius_top_left = 10
-			fsb.corner_radius_bottom_right = 10
-			fsb.corner_detail = 1
-			fsb.shadow_color = Color(accent.r, accent.g, accent.b, 0.42)
-			fsb.shadow_size = 8
-			fsb.content_margin_left = 4
-			fsb.content_margin_right = 4
-			fsb.content_margin_top = 4
-			fsb.content_margin_bottom = 4
-			icon_frame.add_theme_stylebox_override("panel", fsb)
-			icon_center.add_child(icon_frame)
-
-			var icon_rect := TextureRect.new()
-			icon_rect.texture = icon_tex
-			icon_rect.custom_minimum_size = Vector2(130, 130)
-			icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-			icon_frame.add_child(icon_rect)
-
-		var name_lbl := Label.new()
-		name_lbl.text = str(upg["name"])
-		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_style_display_label(name_lbl, 19, Color.WHITE, 3)
-		vb.add_child(name_lbl)
-
-		var desc_lbl := Label.new()
-		desc_lbl.text = str(upg["desc"])
-		desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_style_label(desc_lbl, 13, Color(0.86, 0.92, 0.98), 2)
-		vb.add_child(desc_lbl)
-
-		var pick_btn := _make_button("按 [%d] 选择" % (idx + 1), accent, Vector2(246, 44), 14)
-		pick_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		var captured_upg: Dictionary = upg
-		pick_btn.focus_mode = Control.FOCUS_NONE
+		var pick_btn: Button = card.pick_button
 		pick_btn.pressed.connect(func() -> void:
 			if _upgrade_locked:
 				return
@@ -1400,7 +1304,6 @@ func show_upgrade_choices(choices: Array[Dictionary]) -> void:
 			else:
 				upgrade_chosen.emit(captured_upg)
 		)
-		vb.add_child(pick_btn)
 		_upgrade_pick_btns.append(pick_btn)
 
 	_upgrade_panel.visible = true

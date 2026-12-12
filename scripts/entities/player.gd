@@ -1147,7 +1147,7 @@ func get_riposte_damage_mult() -> float:
 
 func trigger_quickdraw_buff() -> void:
 	if quickdraw_crit_bonus > 0.0 or quickdraw_crit_mult_bonus > 0.0:
-		_quickdraw_timer = 1.80
+		_quickdraw_timer = GameData.QUICKDRAW_WINDOW_SEC
 
 
 func is_in_front_guard_arc(dir_toward_threat: Vector2) -> bool:
@@ -2401,7 +2401,7 @@ func try_phase_dash(direction: Vector2, arena: Node) -> bool:
 	_dash_timer = 0.18
 	_dash_cd_timer = get_effective_dash_cooldown()
 	if dash_haste_bonus > 0.0:
-		_dash_haste_timer = 1.20
+		_dash_haste_timer = GameData.DASH_HASTE_WINDOW_SEC
 	_hit_anim_timer = 0.0
 	_slash_anim_timer = 0.0
 	_brace_timer = 0.0

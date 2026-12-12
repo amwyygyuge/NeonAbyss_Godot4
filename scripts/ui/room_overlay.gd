@@ -289,7 +289,7 @@ func show_build_inspector(summary: Dictionary) -> void:
 		var eff: float = float(summary.get("cyber_chip_eff" if is_cyber else "eldritch_chip_eff", 1.0))
 		var st_txt: String = str(summary.get("cyber_chip_status" if is_cyber else "eldritch_chip_status", "激活"))
 		var l := Label.new()
-		l.text = "[%s ×%d · %s] %s — %s" % [str(upg.get("tag", "")), cnt, st_txt, str(upg["name"]), str(upg["desc"])]
+		l.text = UpgradeDetailFormatter.compact_line(upg, cnt, st_txt)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var col: Color = Color(0.50, 0.56, 0.64, 0.85) if eff <= 0.0 else (GameData.COLOR_CYBER_CYAN if is_cyber else GameData.COLOR_ABYSS_PURPLE)
 		_style_lbl(l, 11, col)

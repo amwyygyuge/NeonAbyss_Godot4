@@ -69,6 +69,58 @@ func _run() -> void:
 	check(not cyber_has_haste, "all Cyber cards removed attack-speed bonuses")
 	check(cyber_san_ok and eldritch_san_ok, "Cyber (+15..+24) and Eldritch (-16..-24) SAN deltas are symmetric")
 
+	# --- 1b. 卡面数值行单一来源：effect key 全覆盖、无死元数据、无手写 desc ---
+	var missing_meta: Array[String] = []
+	var used_keys: Dictionary = {}
+	for u in GameData.UPGRADES:
+		var eff: Dictionary = u.get("effect", {})
+		for k in eff.keys():
+			used_keys[str(k)] = true
+			if not UpgradeStatMeta.STATS.has(str(k)):
+				missing_meta.append("%s:%s" % [str(u["id"]), str(k)])
+	check(missing_meta.is_empty(), "every upgrade effect key has a stat-meta row: " + str(missing_meta))
+	var unused_meta: Array[String] = []
+	for k in UpgradeStatMeta.STATS.keys():
+		if not used_keys.has(str(k)):
+			unused_meta.append(str(k))
+	check(unused_meta.is_empty(), "no dead stat-meta rows: " + str(unused_meta))
+
+	var with_desc: Array[String] = []
+	var san_leak: Array[String] = []
+	var row_overflow: Array[String] = []
+	for u in GameData.UPGRADES:
+		if u.has("desc"):
+			with_desc.append(str(u["id"]))
+		var gains: int = 0
+		var costs: int = 0
+		for group in UpgradeDetailFormatter.groups_for(u):
+			for row in group.rows:
+				if row.label == "理智" or row.value_text.contains("理智"):
+					san_leak.append(str(u["id"]))
+				if row.tone == UpgradeStatMeta.Tone.BUFF:
+					gains += 1
+				elif row.tone == UpgradeStatMeta.Tone.COST:
+					costs += 1
+		if gains > 4 or costs > 2:
+			row_overflow.append(str(u["id"]))
+	check(with_desc.is_empty(), "upgrade cards have no hand-written desc (effect is the only source): " + str(with_desc))
+	check(san_leak.is_empty(), "SAN is not repeated as a stat row (header chip only): " + str(san_leak))
+	check(row_overflow.is_empty(), "card rows stay within 4 gain / 2 cost lines: " + str(row_overflow))
+
+	var gunblade_rows := PackedStringArray()
+	for group in UpgradeDetailFormatter.groups_for(get_upgrade("cyber_gunblade_core")):
+		for row in group.rows:
+			gunblade_rows.append("%s %s" % [row.label, row.value_text])
+	check(
+		gunblade_rows.has("副手伤害 +30%") and gunblade_rows.has("穿透 +1") and gunblade_rows.has("移速 -5%"),
+		"gunblade card renders labelled rows instead of one number pile"
+	)
+	check(UpgradeDetailFormatter.san_text(get_upgrade("cyber_parry_arc")) == "理智 +15", "SAN chip carries sign once")
+	check(
+		UpgradeDetailFormatter.compact_line(get_upgrade("cyber_gunblade_core"), 2, "激活").contains("｜代价：移速 -5%"),
+		"build-panel compact line marks costs explicitly"
+	)
+
 	game = load("res://scenes/main.tscn").instantiate()
 	add_child(game)
 	arena = game.arena
