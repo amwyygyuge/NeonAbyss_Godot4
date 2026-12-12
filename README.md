@@ -2,6 +2,16 @@
 
 黑暗赛博 × 克苏鲁风格的 2.5D 微缩景弹幕肉鸽 Demo。单张精品竞技场（SECTOR-09 深渊收容停机坪）、6 个普通波次 + 1 场 Boss、局内黑市构筑、SAN 双路线与古神协议。
 
+## 在线试玩
+
+<https://amwyygyuge.github.io/NeonAbyss_Godot4/>
+
+GitHub Pages 托管桌面 Web 版（Chrome/Edge，键盘/手柄）。源码更新后重新发布：
+
+```bash
+./tools/deploy_pages.sh
+```
+
 ## 运行
 
 - 需要 Godot **4.7.2**（项目按 Forward+ 开发；Web 导出使用 GL Compatibility）。
@@ -25,7 +35,7 @@ godot --path .
 
 脚本依次跑 `m1`、`m2`、`combat_feel`、`boss_acts`、`protocols`、`coach` 六套无头回归，任意失败即退出非零。可用 `GODOT_BIN=/Applications/Godot.app/Contents/MacOS/Godot` 指定引擎。
 
-## Web 试玩
+## 本地 Web 发布
 
 ```bash
 ./tools/serve_web.sh              # 导出 build/web 并起本地 HTTPS 服务
