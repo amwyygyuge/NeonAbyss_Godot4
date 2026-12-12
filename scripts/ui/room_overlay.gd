@@ -9,19 +9,16 @@ extends CanvasLayer
 signal dev_action_requested(action: String, arg: Variant)
 
 var _fade_rect: ColorRect = null
-var _prompt_panel: PanelContainer = null
+var _prompt_panel: UIKit.ChamferPanel = null
 var _prompt_title: Label = null
 var _prompt_sub: Label = null
-var _prompt_sb: StyleBoxFlat = null
-var _prompt_tex_sb: StyleBoxTexture = null
 var _prompt_pulse: float = 0.0
-var _panel_tex: Texture2D = null
 
-var _build_panel: PanelContainer = null
+var _build_panel: UIKit.ChamferPanel = null
 var _build_stats_lbl: Label = null
 var _build_list_box: VBoxContainer = null
 
-var _dev_panel: PanelContainer = null
+var _dev_panel: UIKit.ChamferPanel = null
 var _dev_god_btn: Button = null
 var _dev_web_btn: Button = null
 var _dev_san_floor_btn: Button = null
@@ -34,38 +31,10 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_font = FontLibrary.ui_font(FontLibrary.Weight.BOLD)
 	_display_font = FontLibrary.display_font()
-	if ResourceLoader.exists("res://assets/ui/ui_panel_frame.png"):
-		_panel_tex = load("res://assets/ui/ui_panel_frame.png") as Texture2D
 	_build_transition_curtain()
 	_build_interact_prompt()
 	_build_inspector_panel()
 	_build_dev_panel()
-
-
-func _make_9slice_panel(pad_h: float, pad_v: float, tint: Color = Color(0.90, 0.96, 1.0, 0.94)) -> StyleBox:
-	if _panel_tex != null:
-		var st := StyleBoxTexture.new()
-		st.texture = _panel_tex
-		st.texture_margin_left = 36.0
-		st.texture_margin_right = 36.0
-		st.texture_margin_top = 22.0
-		st.texture_margin_bottom = 22.0
-		st.content_margin_left = pad_h
-		st.content_margin_right = pad_h
-		st.content_margin_top = pad_v
-		st.content_margin_bottom = pad_v
-		st.modulate_color = tint
-		return st
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.02, 0.035, 0.07, 0.92)
-	sb.border_color = GameData.COLOR_CYBER_CYAN
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(6)
-	sb.content_margin_left = pad_h
-	sb.content_margin_right = pad_h
-	sb.content_margin_top = pad_v
-	sb.content_margin_bottom = pad_v
-	return sb
 
 
 func _process(delta: float) -> void:
@@ -77,44 +46,16 @@ func _process(delta: float) -> void:
 
 
 func _style_lbl(lbl: Label, sz: int, col: Color) -> void:
-	if _font != null:
-		lbl.add_theme_font_override("font", _font)
-	lbl.add_theme_font_size_override("font_size", sz)
-	lbl.add_theme_color_override("font_color", col)
-	lbl.add_theme_color_override("font_outline_color", Color(0.01, 0.015, 0.03, 0.96))
-	lbl.add_theme_constant_override("outline_size", 2)
+	UIKit.style_label(lbl, _font, sz, col, 2)
 
 
 func _style_display_lbl(lbl: Label, sz: int, col: Color) -> void:
-	if _display_font != null:
-		lbl.add_theme_font_override("font", _display_font)
-	lbl.add_theme_font_size_override("font_size", sz)
-	lbl.add_theme_color_override("font_color", col)
-	lbl.add_theme_color_override("font_outline_color", Color(0.01, 0.015, 0.03, 0.96))
-	lbl.add_theme_constant_override("outline_size", 3)
+	UIKit.style_label(lbl, _display_font, sz, col, 3)
 
 
 func _make_btn(text: String, accent: Color) -> Button:
-	var b := Button.new()
-	b.text = text
+	var b := UIKit.ActionButton.new(text, accent, _font, Vector2(0, 28), 11)
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(0, 28)
-	if _font != null:
-		b.add_theme_font_override("font", _font)
-	b.add_theme_font_size_override("font_size", 11)
-	b.add_theme_color_override("font_color", Color.WHITE)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(accent.r * 0.16, accent.g * 0.18, accent.b * 0.24, 0.90)
-	sb.border_color = accent
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(4)
-	sb.content_margin_left = 8
-	sb.content_margin_right = 8
-	var sb_h := sb.duplicate() as StyleBoxFlat
-	sb_h.bg_color = Color(accent.r * 0.30, accent.g * 0.34, accent.b * 0.44, 0.96)
-	b.add_theme_stylebox_override("normal", sb)
-	b.add_theme_stylebox_override("hover", sb_h)
-	b.add_theme_stylebox_override("pressed", sb_h)
 	return b
 
 
@@ -128,24 +69,19 @@ func _build_transition_curtain() -> void:
 
 
 func _build_interact_prompt() -> void:
-	_prompt_panel = PanelContainer.new()
+	_prompt_panel = UIKit.ChamferPanel.new(24, 10, GameData.COLOR_CYBER_CYAN)
 	_prompt_panel.anchor_left = 0.5
 	_prompt_panel.anchor_right = 0.5
 	_prompt_panel.anchor_top = 1.0
 	_prompt_panel.anchor_bottom = 1.0
-	_prompt_panel.offset_left = -280
-	_prompt_panel.offset_right = 280
-	_prompt_panel.offset_top = -204
-	_prompt_panel.offset_bottom = -140
+	_prompt_panel.offset_left = -260
+	_prompt_panel.offset_right = 260
+	_prompt_panel.offset_top = -146
+	_prompt_panel.offset_bottom = -84
+	_prompt_panel.cut_tl = 14.0
+	_prompt_panel.cut_br = 14.0
 	_prompt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_prompt_panel.visible = false
-
-	var p_style := _make_9slice_panel(22.0, 14.0, Color(0.90, 0.98, 1.0, 0.94))
-	if p_style is StyleBoxTexture:
-		_prompt_tex_sb = p_style as StyleBoxTexture
-	elif p_style is StyleBoxFlat:
-		_prompt_sb = p_style as StyleBoxFlat
-	_prompt_panel.add_theme_stylebox_override("panel", p_style)
 	add_child(_prompt_panel)
 
 	var vb := VBoxContainer.new()
@@ -155,7 +91,7 @@ func _build_interact_prompt() -> void:
 
 	_prompt_title = Label.new()
 	_prompt_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_lbl(_prompt_title, 16, GameData.COLOR_CYBER_CYAN)
+	_style_display_lbl(_prompt_title, 16, GameData.COLOR_CYBER_CYAN)
 	vb.add_child(_prompt_title)
 
 	_prompt_sub = Label.new()
@@ -166,7 +102,7 @@ func _build_interact_prompt() -> void:
 
 
 func _build_inspector_panel() -> void:
-	_build_panel = PanelContainer.new()
+	_build_panel = UIKit.ChamferPanel.new(30, 24, GameData.COLOR_CYBER_CYAN)
 	_build_panel.anchor_left = 0.5
 	_build_panel.anchor_right = 0.5
 	_build_panel.anchor_top = 0.5
@@ -176,8 +112,6 @@ func _build_inspector_panel() -> void:
 	_build_panel.offset_top = -245
 	_build_panel.offset_bottom = 245
 	_build_panel.visible = false
-
-	_build_panel.add_theme_stylebox_override("panel", _make_9slice_panel(30.0, 24.0, Color(0.92, 0.97, 1.0, 0.96)))
 	add_child(_build_panel)
 
 	var vb := VBoxContainer.new()
@@ -185,8 +119,8 @@ func _build_inspector_panel() -> void:
 	_build_panel.add_child(vb)
 
 	var head := Label.new()
-	head.text = "局内构筑 · 实时属性 [B 关闭]"
-	_style_display_lbl(head, 18, GameData.COLOR_CYBER_CYAN)
+	head.text = "局内构筑档案 [B 关闭]"
+	_style_display_lbl(head, 19, GameData.COLOR_CYBER_CYAN)
 	vb.add_child(head)
 
 	_build_stats_lbl = Label.new()
@@ -197,7 +131,7 @@ func _build_inspector_panel() -> void:
 	vb.add_child(HSeparator.new())
 
 	var sub_h := Label.new()
-	sub_h.text = "已装载芯片与古神契约："
+	sub_h.text = "已装载芯片与古神契约"
 	_style_lbl(sub_h, 13, GameData.COLOR_GOLD)
 	vb.add_child(sub_h)
 
@@ -212,21 +146,10 @@ func _build_inspector_panel() -> void:
 
 
 func _build_dev_panel() -> void:
-	_dev_panel = PanelContainer.new()
-	_dev_panel.position = Vector2(14, 178)
-	_dev_panel.custom_minimum_size = Vector2(278, 0)
+	_dev_panel = UIKit.ChamferPanel.new(14, 12, GameData.COLOR_GOLD)
+	_dev_panel.position = Vector2(18, 166)
+	_dev_panel.custom_minimum_size = Vector2(286, 0)
 	_dev_panel.visible = false
-
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.03, 0.025, 0.055, 0.92)
-	sb.border_color = GameData.COLOR_GOLD
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(6)
-	sb.content_margin_left = 10
-	sb.content_margin_right = 10
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 8
-	_dev_panel.add_theme_stylebox_override("panel", sb)
 	add_child(_dev_panel)
 
 	var vb := VBoxContainer.new()
@@ -234,8 +157,8 @@ func _build_dev_panel() -> void:
 	_dev_panel.add_child(vb)
 
 	var hdr := Label.new()
-	hdr.text = "≡ 零九区调试工具 [F1 开关]"
-	_style_display_lbl(hdr, 15, GameData.COLOR_GOLD)
+	hdr.text = "零九区调试工具 [F1]"
+	_style_display_lbl(hdr, 14, GameData.COLOR_GOLD)
 	vb.add_child(hdr)
 
 	var row1 := HBoxContainer.new()
@@ -312,13 +235,10 @@ func update_interact_prompt(is_visible: bool, title: String, subtitle: String, c
 	_prompt_panel.visible = is_visible
 	if not is_visible:
 		return
-	_prompt_title.text = title
+	_prompt_title.text = title.replace(" // ", " · ")
 	_prompt_sub.text = subtitle
-	_style_lbl(_prompt_title, 16, color)
-	if _prompt_tex_sb != null:
-		_prompt_tex_sb.modulate_color = Color.WHITE.lerp(color, 0.34)
-	if _prompt_sb != null:
-		_prompt_sb.border_color = color
+	_style_display_lbl(_prompt_title, 16, color)
+	_prompt_panel.set_accent(color)
 
 
 func show_build_inspector(summary: Dictionary) -> void:

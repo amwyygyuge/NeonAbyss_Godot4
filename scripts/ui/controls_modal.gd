@@ -48,7 +48,7 @@ func _ready() -> void:
 	card.add_child(vbox)
 
 	var hdr := Label.new()
-	hdr.text = "操作说明 // 纯键盘 · 手柄兼容"
+	hdr.text = "操作指南"
 	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	host._style_display_label(hdr, 24, GameData.COLOR_CYBER_CYAN, 3)
 	vbox.add_child(hdr)

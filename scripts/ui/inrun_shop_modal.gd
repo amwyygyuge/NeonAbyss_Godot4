@@ -150,15 +150,15 @@ func _refresh() -> void:
 	header.add_theme_constant_override("separation", 12)
 	content.add_child(header)
 
-	var title := _label("局内黑市 // 义体商栈", 22, GameData.COLOR_GOLD, false)
+	var title := _label("黑市商栈", 22, GameData.COLOR_GOLD, false)
 	host._style_display_label(title, 24, GameData.COLOR_GOLD, 3)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 
-	var credits_lbl := _label("¢ 深渊币  %d" % shop_mgr.abyss_credits, 22, GameData.COLOR_CYBER_CYAN, false)
+	var credits_lbl := _label("¢ %d" % shop_mgr.abyss_credits, 22, GameData.COLOR_CYBER_CYAN, false)
 	header.add_child(credits_lbl)
 
-	var refresh_btn := host._make_button("→ 刷新 [R] (¢%d)" % shop_mgr.refresh_cost, GameData.COLOR_GOLD, Vector2(186, 40), 13)
+	var refresh_btn := host._make_button("刷新 [R] · ¢%d" % shop_mgr.refresh_cost, GameData.COLOR_GOLD, Vector2(176, 38), 13)
 	refresh_btn.disabled = shop_mgr.abyss_credits < shop_mgr.refresh_cost
 	refresh_btn.focus_mode = Control.FOCUS_ALL
 	_refresh_btn = refresh_btn
@@ -259,10 +259,15 @@ func _add_offer_card(grid: GridContainer, index: int, offer: Dictionary) -> void
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.022, 0.038, 0.064, 0.96)
+	style.bg_color = Color(0.032, 0.044, 0.072, 0.96)
 	style.border_color = GameData.COLOR_GOLD if (sale and not sold) else accent
-	style.set_border_width_all(2 if (sale and not sold) else 1)
-	style.set_corner_radius_all(6)
+	style.border_width_left = 4
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.corner_radius_top_left = 8
+	style.corner_radius_bottom_right = 8
+	style.corner_detail = 1
 	style.content_margin_left = 14
 	style.content_margin_right = 14
 	style.content_margin_top = 10

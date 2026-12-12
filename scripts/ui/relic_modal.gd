@@ -91,7 +91,7 @@ func _refresh() -> void:
 	header.add_theme_constant_override("separation", 12)
 	content.add_child(header)
 
-	var title := _label("古神遗物 // 旧日支配者", 22, GameData.COLOR_CYBER_CYAN, false)
+	var title := _label("古神遗物", 22, GameData.COLOR_CYBER_CYAN, false)
 	host._style_display_label(title, 24, GameData.COLOR_CYBER_CYAN, 3)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
@@ -133,12 +133,17 @@ func _make_card(list: VBoxContainer, border_col: Color) -> VBoxContainer:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.022, 0.038, 0.064, 0.96)
+	st.bg_color = Color(0.032, 0.044, 0.072, 0.96)
 	st.border_color = border_col
-	st.set_border_width_all(2 if border_col == GameData.COLOR_GOLD else 1)
-	st.set_corner_radius_all(5)
-	st.content_margin_left = 10
-	st.content_margin_right = 10
+	st.border_width_left = 4
+	st.border_width_top = 2
+	st.border_width_right = 2
+	st.border_width_bottom = 2
+	st.corner_radius_top_left = 8
+	st.corner_radius_bottom_right = 8
+	st.corner_detail = 1
+	st.content_margin_left = 12
+	st.content_margin_right = 12
 	st.content_margin_top = 8
 	st.content_margin_bottom = 8
 	card.add_theme_stylebox_override("panel", st)

@@ -91,7 +91,7 @@ func _refresh() -> void:
 	header.add_theme_constant_override("separation", 12)
 	content.add_child(header)
 
-	var title := _label("古神协议 // 难度词条", 22, GameData.COLOR_ABYSS_CRIMSON, false)
+	var title := _label("古神协议", 22, GameData.COLOR_ABYSS_CRIMSON, false)
 	host._style_display_label(title, 24, GameData.COLOR_ABYSS_CRIMSON, 3)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
@@ -135,12 +135,17 @@ func _add_row(list: VBoxContainer, protocol_id: String, unlocked: bool) -> void:
 
 	var row := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.031, 0.043, 0.070, 0.96) if not active else Color(0.10, 0.035, 0.048, 0.96)
+	sb.bg_color = Color(0.032, 0.044, 0.072, 0.96) if not active else Color(0.11, 0.034, 0.048, 0.96)
 	sb.border_color = accent
-	sb.set_border_width_all(2 if active else 1)
-	sb.set_corner_radius_all(5)
-	sb.content_margin_left = 10
-	sb.content_margin_right = 10
+	sb.border_width_left = 4
+	sb.border_width_top = 2
+	sb.border_width_right = 2
+	sb.border_width_bottom = 2
+	sb.corner_radius_top_left = 8
+	sb.corner_radius_bottom_right = 8
+	sb.corner_detail = 1
+	sb.content_margin_left = 12
+	sb.content_margin_right = 12
 	sb.content_margin_top = 6
 	sb.content_margin_bottom = 6
 	row.add_theme_stylebox_override("panel", sb)
