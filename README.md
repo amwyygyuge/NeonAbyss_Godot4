@@ -5,7 +5,13 @@
 ## 运行
 
 - 需要 Godot **4.7.2**（项目按 Forward+ 开发；Web 导出使用 GL Compatibility）。
-- 编辑器打开本目录，或命令行：
+- 首次克隆后先导入资产、生成全局类缓存（`.godot/` 不入库）：
+
+```bash
+godot --headless --path . --import
+```
+
+- 之后用编辑器打开本目录，或命令行启动：
 
 ```bash
 godot --path .
