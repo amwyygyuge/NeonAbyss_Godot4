@@ -269,6 +269,12 @@ const DRONE_FALLBACK_RADIUS: float = 0.11
 const DRONE_FALLBACK_HEIGHT: float = 0.18
 const DRONE_GLB_SCALE: float = 1.0
 
+var _anim_banks: Dictionary = {
+	"liminal": {},
+	"cyber": {},
+	"abyss": {},
+}
+var _active_visual_form: String = "liminal"
 var _anim_bank: Dictionary = {}
 var _anim_state: AnimState = AnimState.IDLE
 var _current_tex: Texture2D = null
@@ -289,10 +295,10 @@ func _ready() -> void:
 	reset_for_run()
 
 
-func _load_animation_bank() -> void:
-	var target_h_m: float = 1.48
-	for state_key in GameData.PLAYER_ANIM_SHEETS.keys():
-		var cfg: Dictionary = GameData.PLAYER_ANIM_SHEETS[state_key]
+func _load_sheet_set(sheet_defs: Dictionary, target_h_m: float) -> Dictionary:
+	var bank: Dictionary = {}
+	for state_key in sheet_defs.keys():
+		var cfg: Dictionary = sheet_defs[state_key]
 		var path: String = str(cfg["path"])
 		if ResourceLoader.exists(path):
 			var tex := load(path) as Texture2D
@@ -302,7 +308,7 @@ func _load_animation_bank() -> void:
 				var cell_h: float = float(tex.get_height()) / float(maxi(rows, 1))
 				var norm_path: String = path.replace(".png", "_normal.png")
 				var em_path: String = path.replace(".png", "_emission.png")
-				_anim_bank[state_key] = {
+				bank[state_key] = {
 					"texture": tex,
 					"normal": load(norm_path) as Texture2D if ResourceLoader.exists(norm_path) else null,
 					"emission": load(em_path) as Texture2D if ResourceLoader.exists(em_path) else null,
@@ -314,15 +320,65 @@ func _load_animation_bank() -> void:
 					"pixel_size": target_h_m / maxf(cell_h, 1.0),
 					"base_y": target_h_m * 0.43,
 				}
-	if _anim_bank.is_empty() and ResourceLoader.exists("res://assets/sprites/player_sheet.png"):
+	return bank
+
+
+func _load_animation_bank() -> void:
+	var target_h_m: float = 1.48
+	_anim_banks["liminal"] = _load_sheet_set(GameData.PLAYER_ANIM_SHEETS, target_h_m)
+	_anim_banks["cyber"] = _load_sheet_set(GameData.PLAYER_ANIM_SHEETS_CYBER, target_h_m)
+	_anim_banks["abyss"] = _load_sheet_set(GameData.PLAYER_ANIM_SHEETS_ABYSS, target_h_m)
+	if (_anim_banks["liminal"] as Dictionary).is_empty() and ResourceLoader.exists("res://assets/sprites/player_sheet.png"):
 		var tex := load("res://assets/sprites/player_sheet.png") as Texture2D
 		if tex != null:
-			_anim_bank["run"] = {
+			_anim_banks["liminal"]["run"] = {
 				"texture": tex, "cols": 4, "rows": 3, "frames": 12,
 				"fps": 18.0, "loop": true,
 				"pixel_size": target_h_m / (float(tex.get_height()) / 3.0),
 				"base_y": target_h_m * 0.43,
 			}
+	_active_visual_form = "liminal"
+	_anim_bank = _anim_banks["liminal"]
+
+
+func _resolve_visual_form() -> String:
+	if is_cyber_sync() and not (_anim_banks.get("cyber", {}) as Dictionary).is_empty():
+		return "cyber"
+	if is_abyss_frenzy() and not (_anim_banks.get("abyss", {}) as Dictionary).is_empty():
+		return "abyss"
+	return "liminal"
+
+
+func get_visual_form() -> String:
+	return _active_visual_form
+
+
+func get_loaded_visual_forms() -> Dictionary:
+	return {
+		"liminal": (_anim_banks.get("liminal", {}) as Dictionary).size(),
+		"cyber": (_anim_banks.get("cyber", {}) as Dictionary).size(),
+		"abyss": (_anim_banks.get("abyss", {}) as Dictionary).size(),
+	}
+
+
+func _sync_visual_form(preserve_frame: bool = true) -> void:
+	var desired: String = _resolve_visual_form()
+	if desired == _active_visual_form and not _anim_bank.is_empty():
+		return
+	_active_visual_form = desired
+	var target_bank: Dictionary = _anim_banks.get(desired, {})
+	if target_bank.is_empty():
+		target_bank = _anim_banks.get("liminal", {})
+	_anim_bank = target_bank
+	var saved_frame_f: float = _anim_frame_f
+	_apply_anim_state(_anim_state, true)
+	if preserve_frame and _sprite != null:
+		var key: String = _state_to_key(_anim_state)
+		var entry: Dictionary = _anim_bank.get(key, _anim_bank.get("run", {}))
+		if not entry.is_empty():
+			var frames: int = maxi(int(entry["frames"]), 1)
+			_anim_frame_f = fmod(saved_frame_f, float(frames)) if bool(entry["loop"]) else minf(saved_frame_f, float(frames - 1))
+			_sprite.frame = clampi(int(_anim_frame_f), 0, frames - 1)
 
 
 func _build_3d_visuals() -> void:
@@ -591,6 +647,7 @@ func reset_for_run() -> void:
 	san = 60.0
 	_san_route = SanRoute.LIMINAL
 	_cyber_firewall_cd = 0.0
+	_sync_visual_form(false)
 	xp = 0
 	xp_next = 75
 	level = 1
@@ -1239,12 +1296,15 @@ func modify_san(delta_san: float, bypass_firewall: bool = false) -> void:
 	if new_route != _last_san_tier:
 		_last_san_tier = new_route
 		_recompute_upgrade_stats()
+		_sync_visual_form(true)
 		if new_route == SanRoute.CYBER_SYNC:
 			AudioSfx.play("level_up", 0.05, -2.5)
 			san_route_changed.emit("◆ 精密义体 // 蓝芯片满效 · 紫芯片休眠", GameData.COLOR_CYBER_CYAN, true)
 		elif new_route == SanRoute.ABYSS_FRENZY:
 			AudioSfx.play("overdrive", 0.04, -1.0)
 			san_route_changed.emit("◇ 深渊狂化 // 紫芯片满效 · 蓝芯片休眠", GameData.COLOR_ABYSS_PURPLE, false)
+	else:
+		_sync_visual_form(true)
 	san_changed.emit(san, max_san, get_san_state_label())
 
 
@@ -1638,7 +1698,12 @@ func _spawn_footstep_fx(arena: Node, move_vec: Vector2) -> void:
 	var vfx = arena.get("vfx")
 	if vfx == null:
 		return
-	vfx.spawn_footprint(pos2d, move_vec.normalized(), _footprint_right)
+	var norm_m: Vector2 = move_vec.normalized()
+	vfx.spawn_footprint(pos2d, norm_m, _footprint_right)
+	if is_cyber_sync():
+		vfx.spawn_directional_sparks(pos2d, -norm_m, GameData.COLOR_CYBER_CYAN, 2, 0.35, 30.0, 75.0)
+	elif is_abyss_frenzy():
+		vfx.spawn_directional_sparks(pos2d, -norm_m, GameData.COLOR_ABYSS_CRIMSON if is_abyss_overdrive() else GameData.COLOR_ABYSS_PURPLE, 3, 0.48, 45.0, 125.0)
 	var stage_ref = arena.get("stage")
 	if stage_ref != null and bool(stage_ref.call("is_raining")):
 		vfx.spawn_water_splash(pos2d, 0.7)
@@ -1972,6 +2037,7 @@ func step_player(delta: float, arena: Node) -> void:
 			_overdrive_ring.scale = Vector3(s_od, 0.14, s_od)
 
 	_update_riposte_visuals(delta, arena)
+	_sync_visual_form(true)
 	if _hero_light != null:
 		var base_col: Color = GameData.COLOR_CYBER_CYAN if is_cyber_sync() else (GameData.COLOR_ABYSS_PURPLE if is_abyss_frenzy() else Color(0.28, 0.88, 1.0))
 		_hero_light.light_color = GameData.COLOR_GOLD if parry_counter_timer > 0.0 else _hero_light_color.lerp(base_col, 0.35)
@@ -2037,6 +2103,7 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 	aim_dir = dir
 	facing_angle = dir.angle()
 
+	var exec_after_col: Color = GameData.COLOR_ABYSS_CRIMSON if is_abyss_frenzy() else GameData.COLOR_CYBER_CYAN
 	for step_i in range(4):
 		var interp: Vector2 = start_pos.lerp(t_pos, float(step_i) / 4.0)
 		if arena.has_method("spawn_player_afterimage_3d"):
@@ -2048,7 +2115,8 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 				_sprite.frame if _sprite != null else 0,
 				_current_hframes,
 				_current_vframes,
-				_sprite_pixel_size
+				_sprite_pixel_size,
+				exec_after_col
 			)
 
 	var raw_dest: Vector2 = t_pos + dir * 48.0
@@ -2101,8 +2169,13 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 		arena.call("resolve_flash_execution", start_pos, t_pos, dest, target, _exec_chain_count)
 
 
-func _emit_afterimage(arena: Node, _col: Color) -> void:
-	if arena.has_method("spawn_player_afterimage_3d"):
+func _emit_afterimage(arena: Node, col: Color) -> void:
+	if arena != null and arena.has_method("spawn_player_afterimage_3d"):
+		var eff_col: Color = col
+		if is_abyss_frenzy():
+			eff_col = GameData.COLOR_ABYSS_CRIMSON if is_abyss_overdrive() else GameData.COLOR_ABYSS_PURPLE
+		elif is_cyber_sync():
+			eff_col = GameData.COLOR_CYBER_CYAN
 		arena.call(
 			"spawn_player_afterimage_3d",
 			pos2d,
@@ -2111,13 +2184,15 @@ func _emit_afterimage(arena: Node, _col: Color) -> void:
 			_sprite.frame if _sprite != null else 0,
 			_current_hframes,
 			_current_vframes,
-			_sprite_pixel_size
+			_sprite_pixel_size,
+			eff_col
 		)
 
 
 func _step_animation(delta: float) -> void:
 	if _sprite == null:
 		return
+	_sync_visual_form(true)
 	var key: String = _state_to_key(_anim_state)
 	var entry: Dictionary = _anim_bank.get(key, _anim_bank.get("run", {}))
 	if not entry.is_empty():
@@ -2161,12 +2236,12 @@ func _step_animation(delta: float) -> void:
 		_sprite.modulate = Color(1.8, 1.55, 0.85, 1.0)
 	elif parry_counter_timer > 0.0:
 		_sprite.modulate = Color(2.2, 1.7, 0.55, 1.0)
-	elif is_overdrive():
-		_sprite.modulate = Color(1.45, 0.82, 1.65, 1.0)
+	elif is_hyperclock():
+		_sprite.modulate = Color(0.88, 1.38, 1.55, 1.0)
+	elif is_abyss_overdrive():
+		_sprite.modulate = Color(1.48, 0.68, 1.38, 1.0)
 	elif invuln_timer > 0.0 and int(floor(_time * 24.0)) % 2 == 0:
 		_sprite.modulate = Color(0.55, 1.45, 1.75, 0.72)
-	elif san < 30.0:
-		_sprite.modulate = Color(1.32, 0.72, 1.48, 1.0)
 	else:
 		_sprite.modulate = Color(1.05, 1.06, 1.10, 1.0)
 
@@ -2280,6 +2355,7 @@ func apply_san_calibration(target_san: float) -> bool:
 	var new_route: int = get_san_route()
 	_last_san_tier = new_route
 	_recompute_upgrade_stats()
+	_sync_visual_form(true)
 	san_changed.emit(san, max_san, get_san_state_label())
 	if new_route == SanRoute.CYBER_SYNC:
 		san_route_changed.emit("◆ 精密义体协议校准 // 蓝芯片满效 · 紫芯片休眠", GameData.COLOR_CYBER_CYAN, true)

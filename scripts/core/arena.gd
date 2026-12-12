@@ -2091,8 +2091,8 @@ func on_player_weapon_switched(pos: Vector2, weapon_name: String, col: Color) ->
 	vfx.spawn_text(pos, weapon_name, col, false)
 
 
-func spawn_player_afterimage_3d(pos: Vector2, tex: Texture2D, flip_h: bool, frame_idx: int, hframes: int, vframes: int, pixel_sz: float) -> void:
-	vfx.spawn_afterimage(pos, 0.0, GameData.COLOR_CYBER_CYAN, tex, flip_h, frame_idx, hframes, vframes, pixel_sz)
+func spawn_player_afterimage_3d(pos: Vector2, tex: Texture2D, flip_h: bool, frame_idx: int, hframes: int, vframes: int, pixel_sz: float, tint_col: Color = GameData.COLOR_CYBER_CYAN) -> void:
+	vfx.spawn_afterimage(pos, 0.0, tint_col, tex, flip_h, frame_idx, hframes, vframes, pixel_sz)
 
 
 func perform_melee_slash(

@@ -283,6 +283,26 @@ func _run() -> void:
 	player.modify_san(-75.0, true) # -> ABYSS_FRENZY
 	check(is_equal_approx(player.max_sidearm_ammo, base_ammo_cap - 22.0) and is_equal_approx(player.fire_rate_mult, 1.15), "round-trip SAN switching restores exact stats with zero drift")
 
+	# --- 11. Tri-Form Hand-Drawn Sprite Sheet Switching (Liminal / High-SAN Cyber / Low-SAN Abyss) ---
+	clean_combat()
+	var loaded_forms: Dictionary = player.get_loaded_visual_forms()
+	check(int(loaded_forms.get("liminal", 0)) == 7, "liminal base hero sprite bank loads all 7 animations")
+	check(int(loaded_forms.get("cyber", 0)) == 7, "high-SAN cyber hero sprite bank loads all 7 animations")
+	check(int(loaded_forms.get("abyss", 0)) == 7, "low-SAN abyss hero sprite bank loads all 7 animations")
+	check(player.get_visual_form() == "liminal", "LIMINAL route uses liminal hand-drawn sprite set")
+	check("player_cyber_" not in player._current_tex.resource_path and "player_abyss_" not in player._current_tex.resource_path, "LIMINAL binds original base sprite texture")
+
+	player.modify_san(20.0, true) # 80 -> CYBER_SYNC
+	check(player.get_visual_form() == "cyber", "CYBER_SYNC seamlessly switches hero sprite form to cyber")
+	check("player_cyber_" in player._current_tex.resource_path, "CYBER_SYNC binds player_cyber_* hand-drawn sprite sheet")
+
+	player.modify_san(-60.0, true) # 20 -> ABYSS_FRENZY
+	check(player.get_visual_form() == "abyss", "ABYSS_FRENZY seamlessly switches hero sprite form to abyss")
+	check("player_abyss_" in player._current_tex.resource_path, "ABYSS_FRENZY binds player_abyss_* hand-drawn sprite sheet")
+
+	player.modify_san(40.0, true) # 60 -> LIMINAL
+	check(player.get_visual_form() == "liminal", "returning to LIMINAL restores original base hero sprite sheet")
+
 	game.queue_free()
 	await get_tree().process_frame
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE))

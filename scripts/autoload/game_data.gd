@@ -81,6 +81,124 @@ const PLAYER_ANIM_SHEETS: Dictionary = {
 	},
 }
 
+const PLAYER_ANIM_SHEETS_CYBER: Dictionary = {
+	"idle": {
+		"path": "res://assets/sprites/player_cyber_idle_sheet.png",
+		"cols": 4,
+		"rows": 2,
+		"frames": 8,
+		"fps": 8.0,
+		"loop": true,
+	},
+	"run": {
+		"path": "res://assets/sprites/player_cyber_run_sheet.png",
+		"cols": 4,
+		"rows": 3,
+		"frames": 12,
+		"fps": 18.0,
+		"loop": true,
+	},
+	"dash": {
+		"path": "res://assets/sprites/player_cyber_dash_sheet.png",
+		"cols": 3,
+		"rows": 2,
+		"frames": 6,
+		"fps": 26.0,
+		"loop": true,
+	},
+	"hit": {
+		"path": "res://assets/sprites/player_cyber_hit_sheet.png",
+		"cols": 4,
+		"rows": 1,
+		"frames": 4,
+		"fps": 18.0,
+		"loop": false,
+	},
+	"death": {
+		"path": "res://assets/sprites/player_cyber_death_sheet.png",
+		"cols": 4,
+		"rows": 2,
+		"frames": 8,
+		"fps": 10.0,
+		"loop": false,
+	},
+	"brace": {
+		"path": "res://assets/sprites/player_cyber_brace_sheet.png",
+		"cols": 4,
+		"rows": 2,
+		"frames": 8,
+		"fps": 18.0,
+		"loop": true,
+	},
+	"slash": {
+		"path": "res://assets/sprites/player_cyber_slash_sheet.png",
+		"cols": 3,
+		"rows": 2,
+		"frames": 6,
+		"fps": 26.0,
+		"loop": false,
+	},
+}
+
+const PLAYER_ANIM_SHEETS_ABYSS: Dictionary = {
+	"idle": {
+		"path": "res://assets/sprites/player_abyss_idle_sheet.png",
+		"cols": 4,
+		"rows": 2,
+		"frames": 8,
+		"fps": 9.5,
+		"loop": true,
+	},
+	"run": {
+		"path": "res://assets/sprites/player_abyss_run_sheet.png",
+		"cols": 4,
+		"rows": 3,
+		"frames": 12,
+		"fps": 20.0,
+		"loop": true,
+	},
+	"dash": {
+		"path": "res://assets/sprites/player_abyss_dash_sheet.png",
+		"cols": 3,
+		"rows": 2,
+		"frames": 6,
+		"fps": 28.0,
+		"loop": true,
+	},
+	"hit": {
+		"path": "res://assets/sprites/player_abyss_hit_sheet.png",
+		"cols": 4,
+		"rows": 1,
+		"frames": 4,
+		"fps": 18.0,
+		"loop": false,
+	},
+	"death": {
+		"path": "res://assets/sprites/player_abyss_death_sheet.png",
+		"cols": 4,
+		"rows": 2,
+		"frames": 8,
+		"fps": 10.0,
+		"loop": false,
+	},
+	"brace": {
+		"path": "res://assets/sprites/player_abyss_brace_sheet.png",
+		"cols": 4,
+		"rows": 2,
+		"frames": 8,
+		"fps": 20.0,
+		"loop": true,
+	},
+	"slash": {
+		"path": "res://assets/sprites/player_abyss_slash_sheet.png",
+		"cols": 3,
+		"rows": 2,
+		"frames": 6,
+		"fps": 28.0,
+		"loop": false,
+	},
+}
+
 const CYBER_HAND_TEXTURE := "res://assets/weapons/cyber_grip_hand.png"
 
 ## Gun-Blade Integrated Combat Arsenal:
