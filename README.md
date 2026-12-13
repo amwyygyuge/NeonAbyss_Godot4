@@ -6,7 +6,7 @@
 
 <https://amwyygyuge.github.io/NeonAbyss_Godot4/>
 
-GitHub Pages 托管桌面 Web 版（Chrome/Edge，键盘/手柄）。推送到 `main` 后由 `.github/workflows/deploy-pages.yml` 自动导出并发布；本地预览用下方的 `tools/serve_web.sh`。
+GitHub Pages 托管桌面 Web 版（Chrome/Edge，键盘/手柄）。推送到 `main` 后由 `.github/workflows/deploy-pages.yml` 自动导出并发布；每次部署会把版本号提升为 `0.1.<Actions run number>`（标题页右下角显示）。本地预览用下方的 `tools/serve_web.sh`。
 
 ## 运行
 

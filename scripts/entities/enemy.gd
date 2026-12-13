@@ -184,7 +184,7 @@ func setup(id: String, spawn_pos: Vector2, difficulty_scale: float = 1.0) -> voi
 	ai_type = str(cfg["ai"])
 	front_armor_ratio = float(cfg.get("front_armor_ratio", 0.0))
 	is_boss = bool(cfg.get("is_boss", false))
-	max_hp = float(cfg["hp"]) * (1.0 if is_boss else difficulty_scale)
+	max_hp = float(cfg["hp"])
 	hp = max_hp
 	max_stagger = float(cfg.get("stagger_max", 60.0)) * (1.0 if is_boss else (0.85 + 0.15 * difficulty_scale))
 	stagger = 0.0
@@ -215,6 +215,15 @@ func setup(id: String, spawn_pos: Vector2, difficulty_scale: float = 1.0) -> voi
 	_has_attack_token = false
 	_parry_flash_triggered = false
 	_build_3d_visuals(cfg)
+
+
+## 波次血量倍率在出生后统一施加：只改 HP，不动难度已经算好的移速/伤害/失衡。
+## 首领血量由 `ENEMIES` 基础值与 `boss_hp_mult` 决定，不吃波次倍率。
+func apply_wave_hp_scale(scale: float) -> void:
+	if is_boss or scale <= 1.0:
+		return
+	max_hp *= scale
+	hp = max_hp
 
 
 func _build_3d_visuals(cfg: Dictionary) -> void:

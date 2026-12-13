@@ -21,6 +21,10 @@ var enter_timer: float = 0.0
 var current_wave_title: String = ""
 var current_wave_is_elite: bool = false
 
+## 普通波次的血量曲线：只放大 HP，不动移速/伤害/失衡。
+## 首领波没有普通波血量，刷新援军按最后一波（×2.0）结算。
+const HP_SCALE_PER_WAVE: float = 0.20
+
 
 func start_stage(p_stage_id: String = RoomLibrary.DEFAULT_STAGE_ID) -> RoomData:
 	stage_id = p_stage_id
@@ -35,6 +39,16 @@ func get_wave_difficulty() -> float:
 	if current_stage == null:
 		return 1.0
 	return current_stage.difficulty_base + float(maxi(wave_number - 1, 0)) * current_stage.difficulty_per_wave
+
+
+## 波次越靠后杂兵血量越高：第 1 波 ×1.0，之后每波 +20%，第 6 波 ×2.0；
+## 首领波及援军封顶在最后一波，避免 Boss 波杂兵反超首领血量曲线。
+func get_wave_hp_scale() -> float:
+	if current_stage == null:
+		return 1.0
+	var last_normal_wave: int = maxi(total_waves - 1, 1)
+	var scaled_wave: int = clampi(wave_number, 1, last_normal_wave)
+	return 1.0 + float(scaled_wave - 1) * HP_SCALE_PER_WAVE
 
 
 func get_header_text() -> String:

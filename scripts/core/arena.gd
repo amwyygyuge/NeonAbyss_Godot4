@@ -1362,6 +1362,7 @@ func _pick_spawn_position() -> Vector2:
 func _spawn_enemy(eid: String, pos: Vector2, diff_scale: float) -> EnemyActor:
 	var e: EnemyActor = EnemyActorFactory.create(eid)
 	e.setup(eid, pos, diff_scale)
+	e.apply_wave_hp_scale(director.get_wave_hp_scale())
 	_apply_run_modifiers(e)
 	_entity_root.add_child(e)
 	_enemies.append(e)
