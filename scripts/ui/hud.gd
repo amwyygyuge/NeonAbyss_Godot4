@@ -63,6 +63,11 @@ var _banner_panel: UIKit.ChamferPanel = null
 var _banner_label: Label = null
 var _banner_timer: float = 0.0
 
+var _tutorial_panel: PanelContainer = null
+var _tutorial_step_label: Label = null
+var _tutorial_title_label: Label = null
+var _tutorial_prompt_label: Label = null
+
 ## 情境教学提示：一次触发，淡入后自动淡出，不接输入。
 const COACH_HOLD := 4.2
 const COACH_FADE_IN := 6.0
@@ -573,6 +578,47 @@ func _build_ui() -> void:
 	_style_display_label(_banner_label, 20, GameData.COLOR_CYBER_CYAN, 3)
 	_banner_panel.add_child(_banner_label)
 
+	# === TUTORIAL OBJECTIVE CARD (persistent, above the arena) ===
+	var tutorial_center := CenterContainer.new()
+	tutorial_center.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	tutorial_center.offset_left = 18
+	tutorial_center.offset_right = 458
+	tutorial_center.offset_top = 206
+	tutorial_center.offset_bottom = 346
+	tutorial_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(tutorial_center)
+
+	_tutorial_panel = PanelContainer.new()
+	_tutorial_panel.custom_minimum_size = Vector2(430, 0)
+	_tutorial_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tutorial_panel.add_theme_stylebox_override(
+		"panel",
+		_make_metal_panel_style(26.0, 16.0, GameData.COLOR_CYBER_CYAN)
+	)
+	_tutorial_panel.visible = false
+	tutorial_center.add_child(_tutorial_panel)
+
+	var tutorial_vb := VBoxContainer.new()
+	tutorial_vb.add_theme_constant_override("separation", 5)
+	tutorial_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tutorial_panel.add_child(tutorial_vb)
+
+	_tutorial_step_label = Label.new()
+	_tutorial_step_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(_tutorial_step_label, 11, GameData.COLOR_CYBER_CYAN, 2)
+	tutorial_vb.add_child(_tutorial_step_label)
+
+	_tutorial_title_label = Label.new()
+	_tutorial_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_display_label(_tutorial_title_label, 19, GameData.COLOR_GOLD, 3)
+	tutorial_vb.add_child(_tutorial_title_label)
+
+	_tutorial_prompt_label = Label.new()
+	_tutorial_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tutorial_prompt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_style_label(_tutorial_prompt_label, 13, Color(0.92, 0.96, 1.0), 2)
+	tutorial_vb.add_child(_tutorial_prompt_label)
+
 	# === BOTTOM-LEFT: Compact Frameless Tactical Meters (AMMO [I] / GUARD [L] / OVERDRIVE [O]) ===
 	# Leaves entire bottom-center battlefield completely unobstructed!
 	var bl_wrap := VBoxContainer.new()
@@ -783,7 +829,7 @@ func _build_title_screen() -> void:
 	left_col.add_child(start_btn)
 
 	_first_run_hint = Label.new()
-	_first_run_hint.text = "首次游玩？按 [H] 看操作指南 · 先熟悉 J 连斩 / K 闪避 / L 弹反"
+	_first_run_hint.text = "首次游玩会先进入战斗训练 · 按 [H] 查看操作指南"
 	_first_run_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_first_run_hint.custom_minimum_size = Vector2(0, 14)
 	_style_label(_first_run_hint, 11, Color(0.64, 0.82, 0.94, 0.88), 2)
@@ -1234,6 +1280,7 @@ func _release_focus() -> void:
 func show_title() -> void:
 	_refresh_title_meta()
 	_release_focus()
+	hide_tutorial_step()
 	_title_panel.visible = true
 	_hud_root.visible = false
 	_upgrade_panel.visible = false
@@ -1266,11 +1313,12 @@ func _refresh_title_meta() -> void:
 			_continue_btn.text = "继续第 %d 波" % int(SaveManager.run_checkpoint.get("wave", 1))
 			_continue_btn.queue_redraw()
 	if _first_run_hint != null:
-		_first_run_hint.visible = SaveManager.tutorial_seen.is_empty()
+		_first_run_hint.visible = not SaveManager.combat_tutorial_completed
 
 
 func show_gameplay() -> void:
 	_release_focus()
+	hide_tutorial_step()
 	_title_panel.visible = false
 	if _audio_modal != null:
 		_audio_modal.visible = false
@@ -1659,6 +1707,20 @@ func show_banner(text: String, color: Color) -> void:
 		_banner_panel.modulate.a = 1.0
 		_banner_panel.visible = true
 	_banner_timer = 2.6
+
+
+func show_tutorial_step(step: int, total: int, title: String, prompt: String) -> void:
+	if _tutorial_panel == null:
+		return
+	_tutorial_step_label.text = "战斗训练  %02d / %02d" % [step, total]
+	_tutorial_title_label.text = title
+	_tutorial_prompt_label.text = prompt
+	_tutorial_panel.visible = true
+
+
+func hide_tutorial_step() -> void:
+	if _tutorial_panel != null:
+		_tutorial_panel.visible = false
 
 
 func set_pause_build_summary(summary: Dictionary) -> void:

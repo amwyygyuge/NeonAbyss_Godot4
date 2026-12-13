@@ -42,6 +42,7 @@ func clean_combat() -> void:
 
 func _run() -> void:
 	SaveManager.profile_path = TEST_SAVE
+	SaveManager.combat_tutorial_completed = true
 	SaveManager.active_protocols.clear()
 	SaveManager.assist_mode = false
 

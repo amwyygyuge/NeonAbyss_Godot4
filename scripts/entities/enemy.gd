@@ -10,6 +10,8 @@ extends Node3D
 signal boss_phase_changed(phase: int)
 ## 章节首领的幕推进广播（普通敌人从不发射）；`def` 是幕数据，含横幅文案。
 signal boss_act_changed(act: int, def: Dictionary)
+## 训练机偶专用：每次实际吃伤害时上报，教程只按命中次数推进。
+signal hit_received(amount: float)
 
 const S: float = Arena3DStage.WORLD_SCALE
 
@@ -61,6 +63,8 @@ var pos2d: Vector2 = Vector2.ZERO
 var enemy_id: String = "cyber_husk"
 var display_name: String = ""
 var ai_type: String = "chaser"
+## 训练关当前课目：passive / parry / dodge / execute；普通敌人始终为空。
+var training_lesson: String = ""
 var is_boss: bool = false
 var is_phantom: bool = false
 var _phantom_life: float = 0.0
@@ -639,6 +643,48 @@ func apply_stun(duration: float = 2.2) -> void:
 	_refresh_bars()
 
 
+## 教程专用复位：同一只机偶在四节课间复用，避免反复生成/销毁。
+func setup_training(lesson: String, spawn_pos: Vector2, hp_value: float, stagger_value: float) -> void:
+	training_lesson = lesson
+	pos2d = spawn_pos
+	position = Arena3DStage.to_world(pos2d, 0.0)
+	max_hp = maxf(hp_value, 1.0)
+	hp = max_hp
+	max_stagger = maxf(stagger_value, 1.0)
+	stagger = 0.0
+	staggered_timer = 0.0
+	stun_timer = 0.0
+	telegraph_timer = 0.0
+	telegraph_kind = ""
+	telegraph_ranged = false
+	lunge_timer = 0.0
+	lunge_hit_done = true
+	_hitstun_timer = 0.0
+	_knockback = Vector2.ZERO
+	_hp_trail_ratio = 1.0
+	_hp_trail_delay = 0.0
+	_parry_flash_triggered = false
+	_has_attack_token = false
+	_melee_cd = 0.85
+	_attack_cycle = 0
+	attack_damage = 0.0
+	contact_damage = 0.0
+	_refresh_bars()
+
+
+func set_training_passive() -> void:
+	training_lesson = "passive"
+	telegraph_timer = 0.0
+	telegraph_kind = ""
+	lunge_timer = 0.0
+	lunge_hit_done = true
+	_parry_flash_triggered = false
+
+
+func is_training_threat_active() -> bool:
+	return telegraph_timer > 0.0 or lunge_timer > 0.0
+
+
 func is_attacking_parryable() -> bool:
 	return (lunge_timer > 0.0 and not lunge_hit_done and lunge_parryable) or (telegraph_timer > 0.0 and telegraph_kind == "parryable" and telegraph_timer <= 0.15)
 
@@ -732,6 +778,7 @@ func take_damage(
 	var stagger_hit_mult: float = ((1.10 if is_boss else 1.28) if staggered_timer > 0.0 else 1.0)
 	var final_dmg: float = amount * armor_mult * stagger_hit_mult
 	hp -= final_dmg
+	hit_received.emit(amount)
 	_hp_trail_delay = 0.14
 	last_hit_interrupted = false
 
@@ -1025,6 +1072,8 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 				_begin_telegraph(0.54, "parryable", dir, arena)
 		"boss":
 			_step_boss(delta, player_pos, dir, dist, arena)
+		"training":
+			_step_training(delta, dir, dist, arena)
 
 	if _knockback.length() > 1.0:
 		pos2d += _knockback * delta
@@ -1032,6 +1081,21 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 
 	_clamp_and_sync_visuals(delta, dir, arena)
 	return true
+
+
+## 训练机偶：不追伤害，只按课目摆出可读动作；攻击伤害在 setup_training 里归零。
+func _step_training(delta: float, dir: Vector2, dist: float, arena: Node) -> void:
+	if training_lesson != "parry" and training_lesson != "dodge":
+		return
+	var desired_dist: float = 150.0 if training_lesson == "parry" else 190.0
+	if dist > desired_dist:
+		pos2d += dir * get_move_speed() * 0.72 * delta
+		return
+	if _melee_cd > 0.0 or not _try_request_token(arena, false):
+		return
+	var kind: String = "parryable" if training_lesson == "parry" else "unblockable"
+	_begin_telegraph(0.78, kind, dir, arena)
+	_melee_cd = 2.35
 
 
 func _try_request_token(arena: Node, is_ranged: bool) -> bool:
@@ -1068,6 +1132,11 @@ func _begin_telegraph(dur: float, kind: String, dir: Vector2, arena: Node = null
 func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node) -> void:
 	var kind: String = telegraph_kind
 	match ai_type:
+		"training":
+			lunge_timer = 0.24
+			lunge_hit_done = false
+			lunge_parryable = (kind == "parryable")
+			lunge_dir = dir.normalized()
 		"deep_one":
 			lunge_timer = 0.22
 			lunge_hit_done = false

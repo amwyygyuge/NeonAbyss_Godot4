@@ -29,7 +29,7 @@ godot --path .
 ./tools/run_suites.sh
 ```
 
-脚本依次跑 `m1`、`m2`、`combat_feel`、`boss_acts`、`protocols`、`coach` 六套无头回归，任意失败即退出非零。可用 `GODOT_BIN=/Applications/Godot.app/Contents/MacOS/Godot` 指定引擎。
+脚本依次跑 `m1`、`m2`、`combat_feel`、`boss_acts`、`protocols`、`coach`、`tutorial` 七套无头回归，任意失败即退出非零。可用 `GODOT_BIN=/Applications/Godot.app/Contents/MacOS/Godot` 指定引擎。
 
 ## 本地 Web 发布
 
@@ -61,6 +61,7 @@ godot --path .
 ## Demo 功能
 
 - **画质档位（低/中/高）**：默认高档；暂停页切换并持久化。低档关闭 SSAO/SSIL/SSR/体积雾、MSAA，并以 0.85 渲染 3D，用于 720p 60fps。
+- **首次战斗训练舱**：首次进入任意模式前先进入独立训练关，依次完成「J 连斩 ×3 / L 精准弹反 / K 闪避红光 / 失衡 U 处决」四课；通过后写入存档并自动进入所选模式。训练机偶使用专用 `training` AI，不造成实伤。
 - **辅助模式**：受击 -30%、弹反窗 +0.03 秒，只降低难度，不改变敌人行为。
 - **今日挑战**：按日期取固定种子，本地记录当日最高分，无后端。
 - **Boss 挑战**：标题页直接带一套固定构筑进入 Boss 战；不计入最高分与首通解锁。
@@ -76,7 +77,7 @@ scripts/ui/         HUD、黑市、遗物、协议、操作说明弹窗
 scripts/stages/     场地机关与章节 Boss 行为（注册表挂接）
 scripts/systems/    黑市经济、协议规则、评价、教练提示、预热
 scripts/autoload/   GameData / 音频 / 存档
-tests/              六套无头回归套件
+tests/              七套无头回归套件
 tools/              Web 服务、性能探针、套件门禁、字体子集脚本
 docs/               关卡/敌人/Boss/美术/性能与扩展文档
 ```

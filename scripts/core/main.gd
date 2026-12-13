@@ -27,7 +27,9 @@ const RUN_MODE_STANDARD: String = "standard"
 const RUN_MODE_DAILY: String = "daily"
 const RUN_MODE_BOSS: String = "boss"
 const RUN_MODE_CONTINUE: String = "continue"
+const RUN_MODE_TUTORIAL: String = "tutorial"
 var _run_mode: String = RUN_MODE_STANDARD
+var _tutorial_next_mode: String = RUN_MODE_STANDARD
 
 ## Web 启动进度（0..1）：这些阶段都在加载遮罩之下，用户看到的是进度条而不是卡死。
 const WEB_PROGRESS_HUD: float = 0.06
@@ -264,6 +266,8 @@ func _connect_signals() -> void:
 	arena.radar_layout_updated.connect(hud.update_radar_layout)
 	arena.room_reward_triggered.connect(_on_room_reward_triggered)
 	arena.coach_hint_requested.connect(hud.show_coach_hint)
+	arena.tutorial_step_changed.connect(hud.show_tutorial_step)
+	arena.tutorial_completed.connect(_on_tutorial_completed)
 	arena.interact_prompt_changed.connect(overlay.update_interact_prompt)
 	arena.room_transition_updated.connect(overlay.set_transition_alpha)
 	arena.san_route_flashed.connect(_on_san_route_flash)
@@ -484,7 +488,11 @@ func _on_dev_action(action: String, arg: Variant) -> void:
 			hud.show_coach_hint("情境教学已重置：下次遇到会重新提示")
 
 
-func _start_run(run_mode: String = RUN_MODE_STANDARD) -> void:
+func _start_run(run_mode: String = RUN_MODE_STANDARD, skip_tutorial: bool = false) -> void:
+	if run_mode != RUN_MODE_TUTORIAL and not skip_tutorial and not SaveManager.combat_tutorial_completed:
+		_tutorial_next_mode = run_mode
+		_start_tutorial()
+		return
 	if hud.shop_modal != null and hud.shop_modal.is_open():
 		hud.shop_modal.close()
 	AudioSfx.play("ui_click", 0.04)
@@ -503,6 +511,11 @@ func _start_run(run_mode: String = RUN_MODE_STANDARD) -> void:
 	get_tree().paused = false
 	state = GameState.PLAYING
 	hud.show_gameplay()
+	if run_mode == RUN_MODE_TUTORIAL:
+		arena.start_tutorial()
+		hud.update_credits(arena.shop_mgr.abyss_credits)
+		hud.update_weapons(arena.player.weapon_levels)
+		return
 	if run_mode == RUN_MODE_STANDARD:
 		SaveManager.clear_run_checkpoint()
 	arena.checkpoints_enabled = run_mode == RUN_MODE_STANDARD or run_mode == RUN_MODE_CONTINUE
@@ -516,6 +529,20 @@ func _start_run(run_mode: String = RUN_MODE_STANDARD) -> void:
 		arena.force_spawn_boss()
 	hud.update_credits(arena.shop_mgr.abyss_credits)
 	hud.update_weapons(arena.player.weapon_levels)
+
+
+func _start_tutorial() -> void:
+	_start_run(RUN_MODE_TUTORIAL)
+
+
+func _on_tutorial_completed() -> void:
+	SaveManager.complete_combat_tutorial()
+	hud.hide_tutorial_step()
+	hud.show_banner("训练通过 · 进入零九收容井", GameData.COLOR_GOLD)
+	AudioSfx.play("victory", 0.02, -4.0)
+	await get_tree().create_timer(1.5).timeout
+	if state != GameState.TITLE and _run_mode == RUN_MODE_TUTORIAL:
+		_start_run(_tutorial_next_mode, true)
 
 
 func _daily_seed() -> int:
@@ -591,6 +618,7 @@ func _return_to_title() -> void:
 	if hud.controls_modal != null and hud.controls_modal.is_open():
 		hud.controls_modal.close()
 	hud.set_pause_visible(false)
+	hud.hide_tutorial_step()
 	arena.stop_run()
 	arena.return_to_title()
 	state = GameState.TITLE
@@ -733,6 +761,7 @@ func _end_run(victory: bool) -> void:
 	if state == GameState.GAME_OVER:
 		return
 	state = GameState.GAME_OVER
+	hud.hide_tutorial_step()
 	arena.stop_run()
 	overlay.hide_build_inspector()
 	var wave_reached: int = arena.waves_reached()

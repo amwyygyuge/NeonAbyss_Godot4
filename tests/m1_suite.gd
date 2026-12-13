@@ -36,6 +36,8 @@ func reset_save() -> void:
 	SaveManager.total_kills = 0
 	SaveManager.total_parries = 0
 	SaveManager.total_executions = 0
+	# 回归直接测正式局：跳过首次训练舱，训练流程由 tutorial_suite 单独覆盖。
+	SaveManager.combat_tutorial_completed = true
 
 
 func get_upgrade(id: String) -> Dictionary:

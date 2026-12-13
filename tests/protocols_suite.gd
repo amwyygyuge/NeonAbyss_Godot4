@@ -24,6 +24,7 @@ func check(condition: bool, description: String) -> void:
 
 func reset_save(is_cleared: bool) -> void:
 	SaveManager.profile_path = TEST_SAVE
+	SaveManager.combat_tutorial_completed = true
 	SaveManager.stage_cleared.clear()
 	if is_cleared:
 		SaveManager.stage_cleared["stage_ch1_cthulhu"] = true

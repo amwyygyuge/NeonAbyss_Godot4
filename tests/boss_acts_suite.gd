@@ -25,6 +25,7 @@ func check(ok: bool, label: String) -> void:
 
 func _run() -> void:
 	SaveManager.profile_path = SAVE
+	SaveManager.combat_tutorial_completed = true
 	SaveManager.stage_cleared.clear()
 	game = load("res://scenes/main.tscn").instantiate()
 	add_child(game)

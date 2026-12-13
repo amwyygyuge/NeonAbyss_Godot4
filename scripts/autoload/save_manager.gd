@@ -14,6 +14,7 @@ const HORIZONTAL_FIELDS := [
 	"equipped_relic",
 	"active_protocols",
 	"tutorial_seen",
+	"combat_tutorial_completed",
 	"reduce_flash",
 	"graphics_quality",
 	"assist_mode",
@@ -47,6 +48,8 @@ var equipped_relic: String = ""
 var active_protocols: Array[String] = []
 ## 情境教学已读表：每条提示只出现一次，`F1` 面板可整表重置。
 var tutorial_seen: Dictionary = {}
+## 首次进入战斗前必须先完成一次训练舱基础战斗关。
+var combat_tutorial_completed: bool = false
 var reduce_flash: bool = false
 var last_run_summary: Dictionary = {}
 var graphics_quality: int = GraphicsQuality.DEFAULT_LEVEL
@@ -168,6 +171,13 @@ func reset_tutorial_seen() -> void:
 	if tutorial_seen.is_empty():
 		return
 	tutorial_seen.clear()
+	_commit()
+
+
+func complete_combat_tutorial() -> void:
+	if combat_tutorial_completed:
+		return
+	combat_tutorial_completed = true
 	_commit()
 
 func get_protocol_heat() -> int:

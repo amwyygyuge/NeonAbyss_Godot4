@@ -32,6 +32,7 @@ func _ready() -> void:
 
 func run_suite() -> void:
 	SaveManager.profile_path = "user://combat_feel_isolated.cfg"
+	SaveManager.combat_tutorial_completed = true
 	SaveManager.equipped_melee = "cyber_katana"
 	game = load("res://scenes/main.tscn").instantiate()
 	add_child(game)

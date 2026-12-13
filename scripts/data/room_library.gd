@@ -7,6 +7,28 @@ extends RefCounted
 ## - Built-in SAN Reactive Floor Shader & reserved SAN Reactive Component Hooks
 
 const DEFAULT_STAGE_ID: String = "stage_sector09_helipad"
+const TRAINING_STAGE_ID: String = "stage_training_sim"
+static var _training_stage: RoomData = null
+
+## 训练关复用停机坪的灯光/地台/机位，只清空波次与机关；
+## 这样教程和首局之间不出现场景重建，也不会把教学怪混进正式波次。
+static func get_training_stage() -> RoomData:
+	if _training_stage != null:
+		return _training_stage
+	var blueprint: Dictionary = (STAGE_BLUEPRINTS[DEFAULT_STAGE_ID] as Dictionary).duplicate(true)
+	blueprint["id"] = TRAINING_STAGE_ID
+	blueprint["display_name"] = "零九训练舱 · 基础战斗模拟"
+	blueprint["subtitle"] = "收容井停机坪模拟沙盘 · 无实弹训练机偶"
+	blueprint["gimmick_id"] = "none"
+	blueprint["gimmick_name"] = "无战场机关"
+	blueprint["gimmick_desc"] = "安全训练场：只出现训练机偶，完成连斩、弹反、闪避与处决后通过。"
+	blueprint["difficulty_base"] = 1.0
+	blueprint["difficulty_per_wave"] = 0.0
+	blueprint["waves"] = []
+	blueprint["boss_adds"] = []
+	blueprint["boss_title_override"] = ""
+	_training_stage = RoomData.from_dict(blueprint)
+	return _training_stage
 
 ## --- 1. Visual Biome Theme (Desktop Forward+ & WebGL2 Compatibility-safe palette) ---
 const THEMES: Dictionary = {

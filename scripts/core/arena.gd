@@ -26,6 +26,8 @@ signal interact_prompt_changed(is_visible: bool, title: String, subtitle: String
 signal room_transition_updated(alpha: float)
 signal coach_hint_requested(text: String)
 signal san_route_flashed(is_cyber: bool)
+signal tutorial_step_changed(step: int, total: int, title: String, prompt: String)
+signal tutorial_completed()
 
 ## 近战触发漫画冲击帧的刀种与强度；普通命中/终段重击仍只走对比度冲击。
 const MELEE_IMPACT_FRAME_STRENGTH: Dictionary = {
@@ -49,6 +51,7 @@ const EXEC_BOSS_DAMAGE_RATIO: float = 0.05
 const EXEC_STAGGER_BREAK_DMG_RATIO: float = 0.28
 const EXEC_STAGGER_BREAK_STUN_SEC: float = 2.2
 const EXEC_BOSS_STUN_SEC: float = 1.5
+const TRAINING_HEADER: String = "零九训练舱 · 基础战斗"
 
 var stage: Arena3DStage = null
 var _stage_preview_ready: bool = false
@@ -59,6 +62,7 @@ var shop_mgr: InRunShopManager = InRunShopManager.new()
 var mechanics: StageMechanicsRegistry = null
 var protocols: ProtocolRules = ProtocolRules.new()
 var coach: CoachDirector = null
+var tutorial: CombatTutorial = null
 
 var _enemies: Array[EnemyActor] = []
 var _projectiles: Array[Projectile] = []
@@ -147,7 +151,10 @@ func _ready() -> void:
 
 	coach = CoachDirector.new()
 	coach.bind_seen(SaveManager.tutorial_seen)
-	coach.hint_requested.connect(func(text: String) -> void: coach_hint_requested.emit(text))
+	coach.hint_requested.connect(func(text: String) -> void:
+		if tutorial == null or not tutorial.is_active():
+			coach_hint_requested.emit(text)
+	)
 	add_child(coach)
 
 
@@ -190,9 +197,7 @@ func warmup_root() -> Node3D:
 	return _warmup_root
 
 
-func start_new_run(stage_id: String = "", record_start: bool = true) -> void:
-	if stage_id != "":
-		selected_stage_id = stage_id
+func _reset_run_state() -> void:
 	_clear_entities()
 	mechanics.activate_stage(RoomLibrary.resolve_blueprint_id(selected_stage_id))
 	vfx.clear_all()
@@ -233,14 +238,72 @@ func start_new_run(stage_id: String = "", record_start: bool = true) -> void:
 	_last_style_action = ""
 	_current_style_id = "D"
 	_phantom_spawn_timer = 5.5
-	active = true
-	if record_start:
-		SaveManager.record_run_start()
 	AudioSfx.set_menu_duck(false)
 	chain_updated.emit(0, 0.0)
 	_emit_style_rank()
 	room_transition_updated.emit(0.0)
 	interact_prompt_changed.emit(false, "", "", GameData.COLOR_CYBER_CYAN)
+
+
+func _end_tutorial() -> void:
+	if tutorial == null:
+		return
+	tutorial.abort()
+	tutorial.queue_free()
+	tutorial = null
+
+
+## 首次进入正式局前的独立训练舱：无波次、无机关，只保留指定 AI 的训练机偶。
+func start_tutorial() -> void:
+	selected_stage_id = RoomLibrary.TRAINING_STAGE_ID
+	_end_tutorial()
+	_reset_run_state()
+	protocols = ProtocolRules.new()
+	player.protocols = protocols
+	active = true
+	checkpoints_enabled = false
+	var st_data: RoomData = RoomLibrary.get_training_stage()
+	director.current_stage = st_data
+	director.stage_id = st_data.id
+	director.wave_number = 1
+	director.total_waves = 1
+	director.state = RunDirector.StageState.COMBAT
+	_stage_preview_ready = false
+	stage.load_room(st_data)
+	AudioSfx.start_bgm("battle")
+	AudioSfx.start_ambience(false)
+	stage.set_stage_intensity(0)
+	var safe_spawn: Vector2 = stage.resolve_obstacle_push(st_data.player_spawn, player.radius)
+	player.set_room_spawn(safe_spawn)
+	stage.reset_camera(safe_spawn)
+	stage.nav.update_flow_to(safe_spawn, true)
+	var dummy_pos: Vector2 = stage.resolve_obstacle_push(safe_spawn + CombatTutorial.DUMMY_AHEAD, 24.0)
+	var dummy: EnemyActor = _spawn_enemy("training_husk", dummy_pos, 1.0)
+	tutorial = CombatTutorial.new()
+	add_child(tutorial)
+	tutorial.step_changed.connect(func(step: int, total: int, title: String, prompt: String) -> void:
+		tutorial_step_changed.emit(step, total, title, prompt)
+	)
+	tutorial.completed.connect(func() -> void:
+		tutorial_completed.emit()
+	)
+	tutorial.begin(self, dummy)
+	if coach != null:
+		coach.notice_run_start()
+	wave_updated.emit(TRAINING_HEADER, 0.0, 0, 0)
+	AudioSfx.play_ui("wave_banner", 0.03, 0.0)
+	banner_requested.emit("战斗训练 · 先学会活下来", GameData.COLOR_CYBER_CYAN)
+	_emit_radar_layout()
+
+
+func start_new_run(stage_id: String = "", record_start: bool = true) -> void:
+	if stage_id != "":
+		selected_stage_id = stage_id
+	_end_tutorial()
+	_reset_run_state()
+	active = true
+	if record_start:
+		SaveManager.record_run_start()
 
 	var st_data: RoomData = director.start_stage(selected_stage_id)
 	var reuse_preview_stage: bool = _stage_preview_ready and stage.current_stage_id == st_data.id
@@ -432,6 +495,7 @@ func _emit_radar_layout() -> void:
 
 func stop_run() -> void:
 	active = false
+	_end_tutorial()
 	interact_prompt_changed.emit(false, "", "", GameData.COLOR_CYBER_CYAN)
 	AudioSfx.stop_bgm(0.65)
 
@@ -440,6 +504,7 @@ func stop_run() -> void:
 ## 避免回标题后残留敌人、终端、Boss 或死亡姿势。
 func return_to_title() -> void:
 	active = false
+	_end_tutorial()
 	_boss_ref = null
 	_boss_triggered = false
 	_clear_entities()
@@ -587,7 +652,8 @@ func _process(delta: float) -> void:
 		else:
 			chain_updated.emit(_combo_count, clampf(_combo_timer / 2.8, 0.0, 1.0))
 
-	var in_combat: bool = (director.state == RunDirector.StageState.COMBAT or director.state == RunDirector.StageState.BOSS_FIGHT)
+	var tutorial_pending: bool = tutorial != null
+	var in_combat: bool = tutorial_pending or director.state == RunDirector.StageState.COMBAT or director.state == RunDirector.StageState.BOSS_FIGHT
 	if in_combat:
 		if _style_decay_delay > 0.0:
 			_style_decay_delay -= delta
@@ -629,7 +695,7 @@ func _process(delta: float) -> void:
 	AudioSfx.set_madness(madness)
 
 	# Low-SAN Abyss Frenzy: periodic Sanity Phantom ambush during combat
-	if in_combat and player.is_abyss_frenzy() and not player.is_dead():
+	if in_combat and not tutorial_pending and player.is_abyss_frenzy() and not player.is_dead():
 		_phantom_spawn_timer -= world_dt
 		if _phantom_spawn_timer <= 0.0:
 			_phantom_spawn_timer = 8.5
@@ -647,11 +713,12 @@ func _process(delta: float) -> void:
 		stage.nav.update_flow_to(player.pos2d)
 
 	# 2. Boutique Arena Wave Director + Map-Specific Battlefield Gimmick!
-	_step_director(world_dt)
-	if in_combat:
+	if tutorial_pending:
+		tutorial.step(world_dt)
+	else:
+		_step_director(world_dt)
+	if in_combat and not tutorial_pending:
 		_step_map_gimmick(world_dt)
-
-	if in_combat:
 		mechanics.step(world_dt, self)
 
 	# 3. Step Enemies & contact checks
@@ -796,7 +863,8 @@ func _process(delta: float) -> void:
 		try_interact()
 
 	# 8. Emit HUD & Tactical Minimap radar data
-	wave_updated.emit(director.get_header_text(), elapsed, kills, score)
+	var header_text: String = TRAINING_HEADER if tutorial_pending else director.get_header_text()
+	wave_updated.emit(header_text, elapsed, kills, score)
 
 	_radar_timer -= delta
 	if _radar_timer <= 0.0:
@@ -1620,6 +1688,8 @@ func _reflect_projectile_by_parry(pr: Projectile, p_pos: Vector2) -> void:
 
 func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> void:
 	coach.notice_success("parry")
+	if tutorial != null:
+		tutorial.notify_parried()
 	parries += 1
 	score += 100
 	shop_mgr.add_credits(4)
@@ -1704,6 +1774,8 @@ func resolve_enemy_melee_attack(attacker: EnemyActor, dmg: float, hit_dir: Vecto
 
 func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: Vector2, target: Node3D, chain_idx: int) -> void:
 	coach.notice_success("execute")
+	if tutorial != null:
+		tutorial.notify_executed()
 	executions += 1
 	score += 150 + chain_idx * 60
 	shop_mgr.add_credits(5)
@@ -2060,6 +2132,8 @@ func on_player_shot(muzzle_pos: Vector2, dir: Vector2, col: Color, scale_mult: f
 
 func on_player_dash_start(pos: Vector2, dir: Vector2) -> void:
 	coach.notice_success("dodge")
+	if tutorial != null:
+		tutorial.notify_dodged()
 	vfx.spawn_ring(pos, 8.0, 66.0, GameData.COLOR_CYBER_CYAN, 0.24, 3.5)
 	vfx.spawn_directional_sparks(pos, -dir, GameData.COLOR_CYBER_CYAN, 12, 0.55, 140.0, 360.0)
 	vfx.spawn_glow(pos, GameData.COLOR_CYBER_CYAN, 110.0, 0.24, 0.72)

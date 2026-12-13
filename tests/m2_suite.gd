@@ -43,6 +43,7 @@ func clean() -> void:
 func _run() -> void:
 	seed(2204)
 	SaveManager.profile_path = SAVE
+	SaveManager.combat_tutorial_completed = true
 	SaveManager.unlocked_weapons = {"cyber_katana": true, "pulse_rifle": true, "neon_shotgun": true, "rail_cannon": true}
 	SaveManager.equipped_melee = "cyber_katana"
 	SaveManager.equipped_relic = ""
