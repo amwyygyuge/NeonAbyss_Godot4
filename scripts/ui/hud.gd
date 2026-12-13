@@ -67,6 +67,7 @@ var _banner_timer: float = 0.0
 const COACH_HOLD := 4.2
 const COACH_FADE_IN := 6.0
 const COACH_FADE_OUT := 2.2
+const VERSION_FALLBACK := "dev"
 var _coach_label: Label = null
 var _coach_timer: float = 0.0
 var _coach_fade: float = 0.0
@@ -822,6 +823,20 @@ func _build_title_screen() -> void:
 		var quit_btn := UIKit.TitleNavButton.new("退出游戏", Color(0.62, 0.56, 0.68), _ui_font, false, "")
 		quit_btn.pressed.connect(func() -> void: quit_requested.emit())
 		left_col.add_child(quit_btn)
+
+	var version_lbl := Label.new()
+	version_lbl.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	version_lbl.offset_left = -240
+	version_lbl.offset_top = -44
+	version_lbl.offset_right = -28
+	version_lbl.offset_bottom = -20
+	version_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var version_text := "v%s" % str(ProjectSettings.get_setting("application/config/version", VERSION_FALLBACK))
+	if OS.has_feature("web"):
+		version_text += " · WEB"
+	version_lbl.text = version_text
+	_style_label(version_lbl, 11, Color(0.52, 0.68, 0.80, 0.88), 2)
+	_title_panel.add_child(version_lbl)
 
 	_build_title_audio_modal()
 
