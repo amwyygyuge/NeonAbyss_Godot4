@@ -142,6 +142,13 @@ body {
 	color: #6fa7bb;
 }
 
+#status-hint {
+	margin-top: 7px;
+	font-size: 11px;
+	letter-spacing: 0.06em;
+	color: #4f7f92;
+}
+
 #status-notice {
 	display: none;
 	position: relative;
@@ -203,7 +210,8 @@ body {
 				<div id="status-track">
 					<progress id="status-progress"></progress>
 				</div>
-				<div id="status-percent">资源解压中，请稍候</div>
+				<div id="status-percent">资源加载中，请稍候</div>
+				<div id="status-hint"></div>
 			</div>
 			<div id="status-notice"></div>
 		</div>
@@ -218,7 +226,12 @@ const engine = new Engine(GODOT_CONFIG);
 	const statusOverlay = document.getElementById('status');
 	const statusProgress = document.getElementById('status-progress');
 	const statusPercent = document.getElementById('status-percent');
+	const statusHint = document.getElementById('status-hint');
 	const statusNotice = document.getElementById('status-notice');
+	const packBytes = (GODOT_CONFIG.fileSizes && GODOT_CONFIG.fileSizes['index.pck']) || 0;
+	if (packBytes > 0) {
+		statusHint.textContent = '首次加载约 ' + Math.ceil(packBytes / 1048576) + ' MB，完成后自动缓存';
+	}
 
 	let initializing = true;
 	let statusMode = '';
@@ -259,6 +272,7 @@ const engine = new Engine(GODOT_CONFIG);
 				return;
 			}
 			setStatusMode('progress');
+			statusHint.textContent = '';
 			if (typeof text === 'string' && text.length > 0) {
 				statusPercent.textContent = text;
 			}
@@ -334,7 +348,11 @@ const engine = new Engine(GODOT_CONFIG);
 					if (current > 0 && total > 0) {
 						statusProgress.value = current;
 						statusProgress.max = total;
-						statusPercent.textContent = '资源解压中 ' + Math.round(current / total * 100) + '%';
+						if (current >= total) {
+							statusPercent.textContent = '资源就绪 · 正在解压启动…';
+						} else {
+							statusPercent.textContent = '资源加载中 ' + Math.round(current / total * 100) + '%';
+						}
 					} else {
 						statusProgress.removeAttribute('value');
 						statusProgress.removeAttribute('max');
@@ -350,6 +368,7 @@ const engine = new Engine(GODOT_CONFIG);
 				statusProgress.removeAttribute('value');
 				statusProgress.removeAttribute('max');
 				statusPercent.textContent = '战场预热中…';
+				statusHint.textContent = '';
 				warmupFailsafe = setTimeout(function () {
 					if (window.__neonLoadingActive) {
 						window.__neonLoading.finish();
