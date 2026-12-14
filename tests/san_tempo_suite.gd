@@ -327,6 +327,18 @@ func _run() -> void:
 	exec_t.force_stagger()
 	player._perform_flash_execute(exec_t, arena)
 	check(is_equal_approx(player.san, san_low_0 - 5.0), "flash execution in ABYSS_FRENZY drains -5 SAN to deepen frenzy")
+
+	# Hyperclock 只提供战斗收益，不应在深渊路线把处决/弹反变成回 SAN 引擎。
+	player.overdrive_mode = PlayerActor.OverdriveMode.HYPERCLOCK
+	player.overdrive_timer = 5.5
+	var san_abyss_hyper: float = player.san
+	player.on_parry_success()
+	check(is_equal_approx(player.san, san_abyss_hyper), "HYPERCLOCK parry in ABYSS_FRENZY does not raise SAN")
+	player._exec_cd_timer = 0.0
+	var exec_hyper: EnemyActor = arena._spawn_enemy("cyber_husk", Vector2(95, 0), 1.0)
+	exec_hyper.force_stagger()
+	player._perform_flash_execute(exec_hyper, arena)
+	check(is_equal_approx(player.san, san_abyss_hyper - 5.0), "HYPERCLOCK execution in ABYSS_FRENZY still drains SAN")
 	# High-SAN continuous gaze tick is halved and does NOT burn the 8s discrete Firewall CD
 	clean_combat()
 	player.modify_san(20.0, true) # 80 -> CYBER_SYNC

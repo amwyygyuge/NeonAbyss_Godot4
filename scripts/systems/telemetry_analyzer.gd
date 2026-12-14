@@ -43,7 +43,7 @@ static func summarize(records: Array[Dictionary]) -> Dictionary:
 		if bool(summary.get("abandoned", false)):
 			abandoned += 1
 		durations.append(float(summary.get("elapsed", record.get("duration_sec", 0.0))))
-		waves.append(float(summary.get("wave", 0)))
+		waves.append(float(summary.get("wave", summary.get("wave_reached", 0))))
 		var mode: String = str(record.get("mode", "unknown"))
 		modes[mode] = int(modes.get(mode, 0)) + 1
 		var route: String = str(summary.get("route", "unknown"))

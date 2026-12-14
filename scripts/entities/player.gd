@@ -963,6 +963,11 @@ func is_cyber_sync() -> bool:
 	return get_san_route() == SanRoute.CYBER_SYNC or is_hyperclock()
 
 
+## SAN 增益只看真实路线: 超频不应把边缘/深渊路线执行处决变成回 SAN 引擎。
+func is_cyber_route() -> bool:
+	return get_san_route() == SanRoute.CYBER_SYNC
+
+
 func is_abyss_frenzy() -> bool:
 	return get_san_route() == SanRoute.ABYSS_FRENZY or is_abyss_overdrive()
 
@@ -1320,6 +1325,7 @@ func on_parry_success() -> void:
 	add_overdrive(16.0)
 	if cyber_mode:
 		add_neural_mark(1 + parry_mark_bonus)
+	if is_cyber_route():
 		modify_san(5.0)
 	elif not is_abyss_frenzy():
 		modify_san(3.0)
@@ -2239,10 +2245,11 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 	add_guard_energy(34.0)
 	add_overdrive(20.0)
 	extend_overdrive(0.85)
-	if is_cyber_sync():
+	if is_cyber_route():
 		modify_san(5.0)
 	elif is_abyss_frenzy():
-		modify_san(-5.0)
+		# 深渊路线的处决侵蚀必须绕过超频/神经防火墙,否则超频会把低 SAN 锁在安全区。
+		modify_san(-5.0, true)
 	_dash_cd_timer = 0.0
 
 	if arena.has_method("resolve_flash_execution"):

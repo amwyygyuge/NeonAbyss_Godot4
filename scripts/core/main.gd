@@ -831,6 +831,10 @@ func _end_run(victory: bool) -> void:
 	run_summary["run_mode"] = _run_mode
 	run_summary["victory"] = victory
 	run_summary["wave_reached"] = wave_reached
+	run_summary["wave"] = wave_reached
+	run_summary["kills"] = arena.kills
+	run_summary["parries"] = arena.parries
+	run_summary["executions"] = arena.executions
 	run_summary["mode"] = _run_mode
 	run_summary["elapsed"] = arena.elapsed
 	run_summary["route"] = arena.player.get_san_state_label()
