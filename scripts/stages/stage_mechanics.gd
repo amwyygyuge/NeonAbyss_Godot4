@@ -73,11 +73,6 @@ func on_boss_act_changed(act: int, def: Dictionary, boss: EnemyActor, arena: Com
 	pass
 
 
-## 深渊路线成功弹反章节 Boss 后的专属交互。
-func on_abyss_boss_parry(boss: EnemyActor, arena: CombatArena) -> void:
-	pass
-
-
 ## True while a chapter object (egg sac, tumor...) still owes resolution: the
 ## wave cannot be cleared before it is dealt with.
 func is_wave_clear_blocked() -> bool:

@@ -17,9 +17,6 @@ const EYE_GLB_SCALE: float = 0.44
 const EYE_HEIGHT: float = 2.35
 const EGG_SAC_GLB_PATH: String = "res://assets/models/prop_egg_sac.glb"
 const EGG_SAC_GLB_SCALE: float = 1.0
-const ABYSS_BOSS_RIFT_REQUIRED: int = 3
-const ABYSS_BOSS_RIFT_EYE_DAMAGE: float = 140.0
-const ABYSS_BOSS_RIFT_STAGGER: float = 90.0
 
 
 var tide_cooldown: float = 14.8
@@ -45,7 +42,6 @@ var _time: float = 0.0
 var _tide_interval: float = Ch1BossActs.tide_interval_for_ratio(1.0)
 ## 第三幕关闭沉眠之眼后永久退役，旧的三阶段钩子不得把它重新打开。
 var _eye_retired: bool = false
-var abyss_boss_rift_stacks: int = 0
 
 
 func plugin_id() -> String:
@@ -80,7 +76,6 @@ func reset() -> void:
 	eye_reopen_timer = 0.0
 	_eye_boss_ref = null
 	_san_drain_accum = 0.0
-	abyss_boss_rift_stacks = 0
 
 
 ## 预热三件首次生成才 load 的机关 GLB（罐体/卵囊/沉眠之眼）。
@@ -234,26 +229,6 @@ func on_boss_act_changed(act: int, def: Dictionary, boss: EnemyActor, arena: Com
 		_open_slumbering_eye(boss, arena)
 	elif act >= Ch1BossActs.ACT_COUNT:
 		_retire_eye()
-
-
-func on_abyss_boss_parry(boss: EnemyActor, arena: CombatArena) -> void:
-	if arena.player == null or not arena.player.is_abyss_frenzy() or not is_instance_valid(boss) or boss.hp <= 0.0:
-		return
-	abyss_boss_rift_stacks += 1
-	var current_text: String = "深渊裂痕 %d/%d" % [abyss_boss_rift_stacks, ABYSS_BOSS_RIFT_REQUIRED]
-	arena.vfx.spawn_text(arena.player.pos2d + Vector2(0, -58), current_text, GameData.COLOR_ABYSS_PURPLE, false)
-	if eye_active:
-		damage_slumbering_eye(ABYSS_BOSS_RIFT_EYE_DAMAGE, arena)
-		if not eye_active:
-			abyss_boss_rift_stacks = 0
-			arena.banner_requested.emit("✦ 深渊裂痕贯穿沉眠之眼！", GameData.COLOR_ABYSS_GREEN)
-		return
-	if abyss_boss_rift_stacks < ABYSS_BOSS_RIFT_REQUIRED:
-		return
-	abyss_boss_rift_stacks = 0
-	boss.add_stagger(ABYSS_BOSS_RIFT_STAGGER)
-	arena.vfx.spawn_ring(boss.pos2d, 12.0, 156.0, GameData.COLOR_ABYSS_PURPLE, 0.34, 4.0)
-	arena.banner_requested.emit("✦ 深渊裂痕撕开首领破绽！", GameData.COLOR_ABYSS_PURPLE)
 
 
 func _open_slumbering_eye(boss: EnemyActor, arena: CombatArena) -> void:

@@ -207,34 +207,6 @@ func run_suite() -> void:
 	tough_mob.step_enemy(0.25, player.pos2d, 0.0, arena)
 	check(tough_mob.pos2d.distance_to(stunned_pos0) < 0.5 and tough_mob.is_stunned(), "stunned enemy cannot move or attack during stun duration")
 
-	# 深渊印记：低 SAN 重击三次转化目标，处决后产生范围血爆。
-	fresh()
-	player.modify_san(-35.0, true)
-	player.snap_chip_efficiency_to_route()
-	var marked_mob: EnemyActor = target()
-	var blood_peer: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(70, 0), 1.0)
-	for _i in range(3):
-		arena._apply_damage_to_enemy(marked_mob, 1.0, Vector2.RIGHT, false, GameData.COLOR_ABYSS_PURPLE, 0.0, -1.0, 0.0, true)
-	check(marked_mob.is_abyss_transformed(), "abyss heavy hits transform a three-mark target")
-	player._perform_flash_execute(marked_mob, arena)
-	check(marked_mob.is_queued_for_deletion(), "transformed target can be harvested before 20% HP")
-	check(blood_peer.hp < blood_peer.max_hp, "transformed execution creates an area blood burst")
-
-	# 深渊 Boss 裂痕：三次成功弹反击破沉眠之眼，并制造 Boss 失衡窗口。
-	fresh()
-	player.modify_san(-35.0, true)
-	player.snap_chip_efficiency_to_route()
-	var rift_boss: EnemyActor = arena._spawn_enemy("boss_cthulhu_os", player.pos2d + Vector2(120, 0), 1.0)
-	var chapter_mechanics: Ch1CthulhuMechanics = arena.mechanics.find_plugin("ch1_cthulhu") as Ch1CthulhuMechanics
-	chapter_mechanics.eye_active = true
-	chapter_mechanics.eye_hp = 420.0
-	chapter_mechanics.eye_pos2d = rift_boss.pos2d
-	chapter_mechanics._eye_boss_ref = weakref(rift_boss)
-	for _i in range(3):
-		chapter_mechanics.on_abyss_boss_parry(rift_boss, arena)
-	check(not chapter_mechanics.eye_active and is_equal_approx(rift_boss.hp, rift_boss.max_hp * 0.90), "three abyss boss rifts break the sleeping eye")
-	check(rift_boss.is_staggered(), "breaking the abyss eye staggers the boss")
-
 	# 首领处决锁：一次处决后即使重新失衡，也不能在锁定期内被 [U] 连点续杀。
 	fresh()
 	var boss_mob: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(120.0, 0.0), 1.0)

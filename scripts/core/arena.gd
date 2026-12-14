@@ -53,9 +53,6 @@ const EXEC_STAGGER_BREAK_STUN_SEC: float = 2.2
 const EXEC_BOSS_STUN_SEC: float = 1.5
 const EXEC_BOSS_LOCK_SEC: float = 1.8
 const ABYSS_BOSS_STAGGER_MULT: float = 1.25
-const ABYSS_MARK_BURST_RADIUS: float = 150.0
-const ABYSS_MARK_BURST_DAMAGE: float = 24.0
-const ABYSS_MARK_BURST_STAGGER: float = 36.0
 const TRAINING_HEADER: String = "零九训练舱 · 基础战斗"
 
 var stage: Arena3DStage = null
@@ -1805,10 +1802,6 @@ func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> 
 			e.lunge_timer = 0.0
 			e.telegraph_timer = 0.0
 			e.take_damage(0.0, push_dir, 320.0, stag_hit, 0.72, true)
-			if player.is_abyss_frenzy():
-				_apply_abyss_mark(e)
-				if e.is_boss and mechanics != null:
-					mechanics.on_abyss_boss_parry(e, self)
 			if not was_staggered and e.is_staggered():
 				AudioSfx.play("stagger_break", 0.05, 0.0)
 				vfx.spawn_ring(e.pos2d, 8.0, e.radius * 3.0, GameData.COLOR_GOLD, 0.28, 4.0)
@@ -1861,11 +1854,8 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 	request_impact_frame(ImpactFrameRequest.new(0.95, target_pos, GameData.COLOR_GOLD))
 
 	var is_lethal: bool = false
-	var is_abyss_transformed: bool = false
 	if target != null and is_instance_valid(target) and target is EnemyActor:
-		var target_enemy := target as EnemyActor
-		is_abyss_transformed = player.is_abyss_frenzy() and target_enemy.is_abyss_transformed()
-		is_lethal = target_enemy.can_lethal_execute() or is_abyss_transformed
+		is_lethal = (target as EnemyActor).can_lethal_execute()
 
 	var slash_dir: Vector2 = (end_pos - start_pos).normalized() if start_pos.distance_squared_to(end_pos) > 4.0 else player.aim_dir
 	var exec_col: Color = (GameData.COLOR_CYBER_MAGENTA if chain_idx >= 2 else GameData.COLOR_ABYSS_CRIMSON) if is_lethal else GameData.COLOR_GOLD
@@ -1888,10 +1878,7 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 	# >20% HP staggered (or Boss): heavy damage + real stun + reset stagger bar!
 	if target != null and is_instance_valid(target) and target is EnemyActor:
 		var e := target as EnemyActor
-		if e.can_lethal_execute() or is_abyss_transformed:
-			if is_abyss_transformed:
-				e.consume_abyss_transformation()
-				_resolve_abyss_blood_burst(e.pos2d, e)
+		if e.can_lethal_execute():
 			_on_enemy_killed(e, slash_dir, true)
 		else:
 			release_attack_token(e)
@@ -2020,8 +2007,6 @@ func _apply_damage_to_enemy(
 		effective_stagger *= ABYSS_BOSS_STAGGER_MULT
 	var died_now: bool = e.take_damage(final_amount, shot_dir, kb_val, effective_stagger, hitstun_dur, is_heavy_melee, ignores_armor)
 	player.on_attack_hit_enemy()
-	if is_heavy_melee:
-		_apply_abyss_mark(e)
 
 	vfx.spawn_directional_sparks(e.pos2d, shot_dir, hit_color, 13 if (is_crit or is_heavy_melee) else 7, 0.72, 190.0, 500.0 if (is_crit or is_heavy_melee) else 360.0)
 	vfx.spawn_glow(e.pos2d, GameData.COLOR_GOLD if is_crit else hit_color, 76.0 if is_crit else 48.0, 0.14, 0.68 if is_crit else 0.38)
@@ -2061,28 +2046,6 @@ func _apply_damage_to_enemy(
 
 	if died_now:
 		_on_enemy_killed(e, shot_dir, false)
-
-
-func _apply_abyss_mark(e: EnemyActor) -> void:
-	if player == null or not player.is_abyss_frenzy() or not is_instance_valid(e) or e.hp <= 0.0:
-		return
-	var previous_stacks: int = e.abyss_mark_stacks
-	e.add_abyss_mark()
-	if e.is_abyss_transformed():
-		vfx.spawn_text(e.pos2d + Vector2(0, -54), "深渊转化！[U] 收割", GameData.COLOR_ABYSS_CRIMSON, true)
-	elif e.abyss_mark_stacks != previous_stacks:
-		vfx.spawn_text(e.pos2d + Vector2(0, -42), "深渊印记 %d/3" % e.abyss_mark_stacks, GameData.COLOR_ABYSS_PURPLE, false)
-
-
-func _resolve_abyss_blood_burst(origin: Vector2, target: EnemyActor) -> void:
-	vfx.spawn_ring(origin, 12.0, ABYSS_MARK_BURST_RADIUS, GameData.COLOR_ABYSS_CRIMSON, 0.34, 4.5)
-	vfx.spawn_text(origin + Vector2(0, -46), "血印爆裂！", GameData.COLOR_ABYSS_CRIMSON, true)
-	for other in _enemies:
-		if not is_instance_valid(other) or other == target or other.hp <= 0.0:
-			continue
-		if other.pos2d.distance_to(origin) <= ABYSS_MARK_BURST_RADIUS + other.radius:
-			var push_dir: Vector2 = (other.pos2d - origin).normalized() if other.pos2d.distance_squared_to(origin) > 1.0 else Vector2.RIGHT
-			_apply_damage_to_enemy(other, ABYSS_MARK_BURST_DAMAGE, push_dir, false, GameData.COLOR_ABYSS_CRIMSON, ABYSS_MARK_BURST_STAGGER, 180.0, 0.12, true)
 
 
 func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_executed: bool = false) -> void:

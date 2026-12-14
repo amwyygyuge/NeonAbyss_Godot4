@@ -41,11 +41,6 @@ const REAPER_RING_DMG_MULT: float = 0.70
 const RANGED_TELEGRAPH_AI: Array[String] = ["shooter", "hazard_caster", "brood_caster"]
 ## 血量 <=20% 才触发一击斩杀；高于 20% 但架势打空时触发破防重创 + 晕眩 + 重置架势条。
 const EXEC_LOW_HP_RATIO: float = 0.20
-## 深渊印记只在低 SAN 路线由重击/弹反施加，三层转化成短暂处决窗口。
-const ABYSS_MARK_MAX_STACKS: int = 3
-const ABYSS_MARK_DURATION: float = 2.8
-const ABYSS_TRANSFORM_DURATION: float = 2.4
-const ABYSS_TRANSFORM_STAGGER_SEC: float = 1.8
 ## 金招最后 0.14 秒爆白闪，锚定按 [L] 弹反的精准拍点。
 const PARRY_FLASH_LEAD: float = 0.14
 ## 未拿到攻击令牌的近战怪在外围环伺游走，不贴脸堆叠。
@@ -91,9 +86,6 @@ var stagger: float = 0.0
 var staggered_timer: float = 0.0
 ## 首领被处决后短暂不可再次处决：允许继续输出/削韧，但不允许 [U] 连点锁死首领。
 var execution_lock_timer: float = 0.0
-var abyss_mark_stacks: int = 0
-var abyss_mark_timer: float = 0.0
-var abyss_transformed_timer: float = 0.0
 var stun_timer: float = 0.0
 var speed: float = 152.0
 var radius: float = 17.0
@@ -204,9 +196,6 @@ func setup(id: String, spawn_pos: Vector2, difficulty_scale: float = 1.0) -> voi
 	staggered_timer = 0.0
 	stun_timer = 0.0
 	execution_lock_timer = 0.0
-	abyss_mark_stacks = 0
-	abyss_mark_timer = 0.0
-	abyss_transformed_timer = 0.0
 	speed = float(cfg["speed"]) * (1.0 + (difficulty_scale - 1.0) * 0.16)
 	radius = float(cfg["radius"])
 	var diff_span: float = difficulty_scale - 1.0
@@ -646,26 +635,6 @@ func is_executable() -> bool:
 		return true
 	return can_lethal_execute()
 
-func is_abyss_transformed() -> bool:
-	return abyss_transformed_timer > 0.0
-
-func add_abyss_mark() -> int:
-	if hp <= 0.0 or is_boss or is_phantom or is_launched_bomb or is_abyss_transformed():
-		return abyss_mark_stacks
-	abyss_mark_timer = ABYSS_MARK_DURATION
-	abyss_mark_stacks = mini(ABYSS_MARK_MAX_STACKS, abyss_mark_stacks + 1)
-	if abyss_mark_stacks >= ABYSS_MARK_MAX_STACKS:
-		abyss_mark_stacks = 0
-		abyss_mark_timer = 0.0
-		abyss_transformed_timer = ABYSS_TRANSFORM_DURATION
-		force_stagger(ABYSS_TRANSFORM_STAGGER_SEC)
-	return ABYSS_MARK_MAX_STACKS
-
-func consume_abyss_transformation() -> bool:
-	if not is_abyss_transformed():
-		return false
-	abyss_transformed_timer = 0.0
-	return true
 
 func is_stunned() -> bool:
 	return stun_timer > 0.0
@@ -924,12 +893,6 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 		_contact_cd = maxf(0.0, _contact_cd - delta)
 	if execution_lock_timer > 0.0:
 		execution_lock_timer = maxf(0.0, execution_lock_timer - delta)
-	if abyss_mark_timer > 0.0:
-		abyss_mark_timer = maxf(0.0, abyss_mark_timer - delta)
-		if abyss_mark_timer <= 0.0:
-			abyss_mark_stacks = 0
-	if abyss_transformed_timer > 0.0:
-		abyss_transformed_timer = maxf(0.0, abyss_transformed_timer - delta)
 	if cryo_timer > 0.0:
 		cryo_timer = maxf(0.0, cryo_timer - delta)
 	if drone_slow_timer > 0.0:
