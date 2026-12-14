@@ -47,10 +47,12 @@ const EXEC_CHAIN_SHOCKWAVE_RADIUS: float = 280.0
 const EXEC_CHAIN_SHOCKWAVE_DAMAGE: float = 12.0
 const EXEC_CHAIN_SHOCKWAVE_STAGGER: float = 18.0
 ## Boss 处决扣最大生命比例；非 Boss 高于 20% 血量破防处决造成高额伤害 + 晕眩 + 重置架势条。
-const EXEC_BOSS_DAMAGE_RATIO: float = 0.05
+const EXEC_BOSS_DAMAGE_RATIO: float = 0.04
 const EXEC_STAGGER_BREAK_DMG_RATIO: float = 0.28
 const EXEC_STAGGER_BREAK_STUN_SEC: float = 2.2
 const EXEC_BOSS_STUN_SEC: float = 1.5
+const EXEC_BOSS_LOCK_SEC: float = 1.8
+const ABYSS_BOSS_STAGGER_MULT: float = 1.25
 const TRAINING_HEADER: String = "零九训练舱 · 基础战斗"
 
 var stage: Arena3DStage = null
@@ -739,6 +741,8 @@ func _process(delta: float) -> void:
 	# 3. Step Enemies & contact checks
 	var p_pos: Vector2 = player.pos2d
 	for i in range(_enemies.size() - 1, -1, -1):
+		if i >= _enemies.size():
+			continue
 		var e: EnemyActor = _enemies[i]
 		if not is_instance_valid(e):
 			_enemies.remove_at(i)
@@ -1888,6 +1892,8 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 			_apply_damage_to_enemy(e, break_dmg, slash_dir, true, GameData.COLOR_GOLD, 0.0, 220.0, 0.0, false, true)
 			if is_instance_valid(e) and e.hp > 0.0:
 				e.apply_stun(EXEC_BOSS_STUN_SEC if e.is_boss else EXEC_STAGGER_BREAK_STUN_SEC)
+				if e.is_boss:
+					e.lock_execution(EXEC_BOSS_LOCK_SEC)
 
 	# Execution Shockwave: primes weakened enemies for Chain Execute without
 	# auto-staggering full-health packs into an infinite invuln loop!
@@ -1996,7 +2002,10 @@ func _apply_damage_to_enemy(
 		final_amount *= (1.0 + player.staggered_dmg_bonus)
 	var shot_dir: Vector2 = kb_dir.normalized() if kb_dir.length_squared() > 0.01 else Vector2.RIGHT
 	var kb_val: float = kb_override if kb_override >= 0.0 else (190.0 if is_crit else 108.0)
-	var died_now: bool = e.take_damage(final_amount, shot_dir, kb_val, stagger_dmg, hitstun_dur, is_heavy_melee, ignores_armor)
+	var effective_stagger: float = stagger_dmg
+	if e.is_boss and stagger_dmg > 0.0 and player.is_abyss_frenzy():
+		effective_stagger *= ABYSS_BOSS_STAGGER_MULT
+	var died_now: bool = e.take_damage(final_amount, shot_dir, kb_val, effective_stagger, hitstun_dur, is_heavy_melee, ignores_armor)
 	player.on_attack_hit_enemy()
 
 	vfx.spawn_directional_sparks(e.pos2d, shot_dir, hit_color, 13 if (is_crit or is_heavy_melee) else 7, 0.72, 190.0, 500.0 if (is_crit or is_heavy_melee) else 360.0)

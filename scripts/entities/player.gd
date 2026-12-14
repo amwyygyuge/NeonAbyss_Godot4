@@ -221,7 +221,12 @@ var _guard_break_timer: float = 0.0
 # Flash Execution & Chain Execution
 const EXEC_RANGE_BASE: float = 250.0
 const EXEC_RANGE_CHAIN: float = 540.0
-const EXEC_BASE_COOLDOWN: float = 0.85
+const EXEC_BASE_COOLDOWN: float = 1.15
+const EXEC_INVULN_SEC: float = 0.24
+## 深渊 Boss 战补偿：低 SAN 没有精密义体的防火墙/弹反窗，靠更密的嗜血与更强的削韧打血偿。
+const ABYSS_BOSS_LIFESTEAL_BONUS: float = 2.0
+const ABYSS_BOSS_LIFESTEAL_CD_MULT: float = 0.75
+const ABYSS_BOSS_EXEC_HEAL_BONUS: float = 8.0
 const PARRY_WHIFF_STUN_DUR: float = 0.12
 var _exec_anim_timer: float = 0.0
 var _exec_cd_timer: float = 0.0
@@ -1083,9 +1088,13 @@ func on_attack_hit_enemy() -> void:
 func try_frenzy_lifesteal(arena: Node) -> void:
 	if not is_abyss_frenzy() or _frenzy_lifesteal_cd > 0.0 or hp >= max_hp:
 		return
+	var in_boss_fight: bool = arena != null and arena.get("director") != null and arena.director.state == RunDirector.StageState.BOSS_FIGHT
 	var base_cd: float = 1.50 if is_abyss_overdrive() else 2.60
-	_frenzy_lifesteal_cd = maxf(0.85, base_cd - frenzy_lifesteal_cd_reduction)
 	var amt: float = 3.5 if is_abyss_overdrive() else 3.0
+	if in_boss_fight:
+		base_cd *= ABYSS_BOSS_LIFESTEAL_CD_MULT
+		amt += ABYSS_BOSS_LIFESTEAL_BONUS
+	_frenzy_lifesteal_cd = maxf(0.85, base_cd - frenzy_lifesteal_cd_reduction)
 	heal(amt)
 	if arena != null and arena.get("vfx") != null:
 		arena.get("vfx").spawn_text(pos2d + Vector2(0, -16), "+%d 嗜血" % int(round(amt)), Color(1.0, 0.28, 0.56, 1.0), false)
@@ -2216,7 +2225,7 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 	pos2d = dest
 	position = Arena3DStage.to_world(pos2d, 0.0)
 
-	invuln_timer = maxf(invuln_timer, 0.34)
+	invuln_timer = maxf(invuln_timer, EXEC_INVULN_SEC)
 	_exec_anim_timer = 0.14
 	_exec_cd_timer = EXEC_BASE_COOLDOWN
 	_slash_anim_timer = 0.24
@@ -2234,7 +2243,10 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 	# Balanced Resource Fountain: HP heal obeys 6.5s cooldown!
 	var is_boss_target: bool = bool(target.get("is_boss"))
 	if is_boss_target:
-		heal(10.0 + exec_heal_bonus)
+		var boss_heal: float = 10.0 + exec_heal_bonus
+		if is_abyss_frenzy():
+			boss_heal += ABYSS_BOSS_EXEC_HEAL_BONUS
+		heal(boss_heal)
 	elif _exec_heal_cd_timer <= 0.0:
 		var heal_amt: float = 5.0 + exec_heal_bonus
 		heal(heal_amt)

@@ -201,10 +201,26 @@ func run_suite() -> void:
 	check(is_instance_valid(tough_mob) and tough_mob.hp > 0.0 and tough_mob.hp < 400.0, "staggered >20% HP [U] deals heavy damage without instant kill")
 	check(is_equal_approx(tough_mob.stagger, 0.0) and not tough_mob.is_staggered(), "non-lethal stagger break resets stagger bar to 0")
 	check(tough_mob.is_stunned(), "non-lethal stagger break applies real stun")
+
 	var stunned_pos0: Vector2 = tough_mob.pos2d
 	tough_mob._knockback = Vector2.ZERO
 	tough_mob.step_enemy(0.25, player.pos2d, 0.0, arena)
 	check(tough_mob.pos2d.distance_to(stunned_pos0) < 0.5 and tough_mob.is_stunned(), "stunned enemy cannot move or attack during stun duration")
+
+	# 首领处决锁：一次处决后即使重新失衡，也不能在锁定期内被 [U] 连点续杀。
+	fresh()
+	var boss_mob: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(120.0, 0.0), 1.0)
+	boss_mob.is_boss = true
+	boss_mob.max_hp = 1000.0
+	boss_mob.hp = 1000.0
+	boss_mob.force_stagger()
+	player._exec_cd_timer = 0.0
+	player._perform_flash_execute(boss_mob, arena)
+	check(boss_mob.execution_lock_timer > 0.0, "boss execution arms a re-execution lock")
+	boss_mob.force_stagger()
+	check(not boss_mob.is_executable(), "re-staggered boss is not executable during the lock")
+	boss_mob.execution_lock_timer = 0.0
+	check(boss_mob.is_executable(), "expired lock restores boss executable state")
 
 	# AI 攻击令牌池限制同时近战前摇数量并强制错峰。
 	fresh()

@@ -328,6 +328,32 @@ func _run() -> void:
 	player._perform_flash_execute(exec_t, arena)
 	check(is_equal_approx(player.san, san_low_0 - 5.0), "flash execution in ABYSS_FRENZY drains -5 SAN to deepen frenzy")
 
+	# 深渊 Boss 战：提高嗜血频率/治疗量，并让 Boss 处决额外回血。
+	clean_combat()
+	player.san = 25.0
+	player.max_hp = 100.0
+	player.hp = 50.0
+	player._frenzy_lifesteal_cd = 0.0
+	arena.director.state = RunDirector.StageState.BOSS_FIGHT
+	player.try_frenzy_lifesteal(arena)
+	check(is_equal_approx(player.hp, 55.0), "ABYSS boss-fight lifesteal heals 5")
+	check(player._frenzy_lifesteal_cd > 1.8 and player._frenzy_lifesteal_cd < 2.1, "ABYSS boss-fight lifesteal shortens cooldown")
+	var boss_exec: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(100.0, 0.0), 1.0)
+	boss_exec.is_boss = true
+	boss_exec.max_hp = 1000.0
+	boss_exec.hp = 1000.0
+	boss_exec.force_stagger()
+	player._exec_cd_timer = 0.0
+	player.hp = 50.0
+	player._perform_flash_execute(boss_exec, arena)
+	check(is_equal_approx(player.hp, 68.0), "ABYSS boss execution heals 18")
+	var stagger_boss: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(120.0, 0.0), 1.0)
+	stagger_boss.is_boss = true
+	stagger_boss.max_stagger = 100.0
+	stagger_boss.hp = 1000.0
+	arena._apply_damage_to_enemy(stagger_boss, 1.0, Vector2.RIGHT, false, Color.WHITE, 10.0)
+	check(is_equal_approx(stagger_boss.stagger, 12.5), "ABYSS boss-fight stagger is multiplied by 1.25")
+
 	# Hyperclock 只提供战斗收益，不应在深渊路线把处决/弹反变成回 SAN 引擎。
 	player.overdrive_mode = PlayerActor.OverdriveMode.HYPERCLOCK
 	player.overdrive_timer = 5.5

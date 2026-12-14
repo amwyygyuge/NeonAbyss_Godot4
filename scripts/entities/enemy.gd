@@ -84,6 +84,8 @@ var hp: float = 88.0
 var max_stagger: float = 60.0
 var stagger: float = 0.0
 var staggered_timer: float = 0.0
+## 首领被处决后短暂不可再次处决：允许继续输出/削韧，但不允许 [U] 连点锁死首领。
+var execution_lock_timer: float = 0.0
 var stun_timer: float = 0.0
 var speed: float = 152.0
 var radius: float = 17.0
@@ -193,6 +195,7 @@ func setup(id: String, spawn_pos: Vector2, difficulty_scale: float = 1.0) -> voi
 	stagger = 0.0
 	staggered_timer = 0.0
 	stun_timer = 0.0
+	execution_lock_timer = 0.0
 	speed = float(cfg["speed"]) * (1.0 + (difficulty_scale - 1.0) * 0.16)
 	radius = float(cfg["radius"])
 	var diff_span: float = difficulty_scale - 1.0
@@ -626,7 +629,7 @@ func can_lethal_execute() -> bool:
 
 
 func is_executable() -> bool:
-	if hp <= 0.0 or is_launched_bomb:
+	if hp <= 0.0 or is_launched_bomb or execution_lock_timer > 0.0:
 		return false
 	if staggered_timer > 0.0:
 		return true
@@ -641,6 +644,10 @@ func reset_stagger() -> void:
 	stagger = 0.0
 	staggered_timer = 0.0
 	_refresh_bars()
+
+
+func lock_execution(duration: float) -> void:
+	execution_lock_timer = maxf(execution_lock_timer, duration)
 
 
 func apply_stun(duration: float = 2.2) -> void:
@@ -884,6 +891,8 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 		_melee_cd -= cadence_delta(delta)
 	if _contact_cd > 0.0:
 		_contact_cd = maxf(0.0, _contact_cd - delta)
+	if execution_lock_timer > 0.0:
+		execution_lock_timer = maxf(0.0, execution_lock_timer - delta)
 	if cryo_timer > 0.0:
 		cryo_timer = maxf(0.0, cryo_timer - delta)
 	if drone_slow_timer > 0.0:
