@@ -158,8 +158,11 @@ func run_suite() -> void:
 	var hp_pre_touch: float = player.hp
 	var touch_mob: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d + Vector2(10.0, 0.0), 1.0)
 	touch_mob._melee_cd = 5.0
+	var san_pre_touch: float = player.san
+	var style_pre_touch: float = arena._style_pts
 	arena._process(0.016)
-	check(is_equal_approx(player.hp, hp_pre_touch), "normal enemy contact pushes apart instead of chip-damaging")
+	check(player.hp < hp_pre_touch and player.hp > hp_pre_touch - 10.0, "normal enemy contact applies a light chip tax")
+	check(is_equal_approx(player.san, san_pre_touch) and is_equal_approx(arena._style_pts, style_pre_touch), "contact tax does not drain SAN or style")
 	check(touch_mob.pos2d.distance_to(player.pos2d) > 10.0, "overlapping enemy and player are physically separated")
 
 	# 路线1：金招最后 0.14s 拍点闪白窗口内可提前弹反并打断起手。

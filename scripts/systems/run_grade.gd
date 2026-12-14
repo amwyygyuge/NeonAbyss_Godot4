@@ -9,9 +9,9 @@ const EXECUTION_WEIGHT: int = 55
 const VICTORY_BONUS: int = 3500
 
 const TIERS: Array[Dictionary] = [
-	{"id": "S", "label": "S · 深渊主宰", "min_points": 120000},
-	{"id": "A", "label": "A · 神经同调", "min_points": 60000},
-	{"id": "B", "label": "B · 收容有效", "min_points": 25000},
+	{"id": "S", "label": "S · 深渊主宰", "min_points": 100000},
+	{"id": "A", "label": "A · 神经同调", "min_points": 45000},
+	{"id": "B", "label": "B · 收容有效", "min_points": 20000},
 	{"id": "C", "label": "C · 勉强生还", "min_points": 0},
 ]
 const FALLBACK_TIER: Dictionary = {"id": "C", "label": "C · 勉强生还", "min_points": 0}

@@ -36,6 +36,10 @@ const BASE_MAX_HP: float = 140.0
 const BASE_MAX_SIDEARM_AMMO: float = 80.0
 ## 受击无敌帧：挨打后必须留出一步脱身窗口，否则同屏杂兵会把掉血变成无法打断的连拍。
 const HIT_INVULN: float = 0.60
+## 接触税：只做轻量走位压力，不触发受击硬直/SAN/风格，且不致死。
+const CONTACT_DAMAGE_SCALE: float = 0.5
+const CONTACT_HIT_INVULN: float = 0.35
+const CONTACT_MIN_HP: float = 1.0
 ## 举盾格挡只给短保护，避免格挡变成无限硬直。
 const GUARD_CHIP_INVULN: float = 0.24
 ## 顿帧期间由 arena 锁存、解冻首帧回放的动作键（J 另有独立一格缓冲）。
@@ -51,6 +55,12 @@ const SAN_CYBER_EXIT: float = 62.0
 const SAN_ABYSS_ENTER: float = 35.0
 const SAN_ABYSS_EXIT: float = 42.0
 const CYBER_FIREWALL_CD: float = 8.0
+## 路线切换时芯片效率的神经重构时间：避免 1 点 SAN 直接腰斩整套构筑。
+const CHIP_EFF_TRANSITION_SEC: float = 1.5
+const CHIP_EFF_RECOMPUTE_STEP: float = 0.02
+const ABYSS_DAMAGE_TAKEN_MULT: float = 1.15
+const CYBER_GUARD_REGEN_MULT: float = 1.25
+const ABYSS_GUARD_REGEN_MULT: float = 0.70
 ## 方案 B 全局节奏流速：高 SAN 常驻轻度战术时缓，战术超频强子弹时间，低 SAN 战场微提速。
 const WORLD_SCALE_CYBER: float = 0.88
 const WORLD_SCALE_HYPERCLOCK: float = 0.45
@@ -63,6 +73,8 @@ var max_san: float = 100.0
 var san: float = 60.0
 var _san_route: int = SanRoute.LIMINAL
 var _cyber_firewall_cd: float = 0.0
+var _chip_eff_cyber: float = 0.5
+var _chip_eff_eldritch: float = 0.5
 var xp: int = 0
 var xp_next: int = 75
 var level: int = 1
@@ -233,6 +245,7 @@ var _death_timer: float = 0.0
 var _death_signal_sent: bool = false
 
 var invuln_timer: float = 0.0
+var contact_invuln_timer: float = 0.0
 var _hit_flash: float = 0.0
 var _drone_timer: float = 0.0
 var _drone_orbit_angle: float = 0.0
@@ -262,6 +275,7 @@ var _hero_light: OmniLight3D = null
 var _hero_light_boost: float = 0.0
 var _hero_light_color: Color = Color(0.28, 0.88, 1.0, 1.0)
 var _drone_nodes: Array[Node3D] = []
+var _drone_synced_level: int = -1
 
 ## 浮游炮美术资产；缺失时回退自发光球体。
 const DRONE_MODEL_PATH: String = "res://assets/models/drone_arc_unit.glb"
@@ -647,6 +661,8 @@ func reset_for_run() -> void:
 	san = 60.0
 	_san_route = SanRoute.LIMINAL
 	_cyber_firewall_cd = 0.0
+	_chip_eff_cyber = 0.5
+	_chip_eff_eldritch = 0.5
 	_sync_visual_form(false)
 	xp = 0
 	xp_next = 75
@@ -744,6 +760,7 @@ func reset_for_run() -> void:
 	_death_timer = 0.0
 	_death_signal_sent = false
 	invuln_timer = 0.0
+	contact_invuln_timer = 0.0
 	_hit_flash = 0.0
 	_drone_timer = 0.0
 	_laser_timer = 1.1
@@ -765,6 +782,7 @@ func reset_for_run() -> void:
 	}
 	upgrade_stacks.clear()
 	chassis_levels.clear()
+	_drone_synced_level = -1
 	unlocked_run_actions.clear()
 	guard_chassis_regen = 1.0
 	san = 60.0
@@ -960,6 +978,10 @@ func get_san_world_scale() -> float:
 
 
 func get_faction_chip_efficiency(faction: String) -> float:
+	return _chip_eff_cyber if faction == "cyber" else _chip_eff_eldritch
+
+
+func _target_chip_efficiency(faction: String) -> float:
 	var route: int = get_san_route()
 	if faction == "cyber":
 		if route == SanRoute.CYBER_SYNC:
@@ -967,21 +989,45 @@ func get_faction_chip_efficiency(faction: String) -> float:
 		elif route == SanRoute.LIMINAL:
 			return 0.5
 		return 0.0
-	else:
-		if route == SanRoute.ABYSS_FRENZY:
-			return 1.0
-		elif route == SanRoute.LIMINAL:
-			return 0.5
-		return 0.0
+	if route == SanRoute.ABYSS_FRENZY:
+		return 1.0
+	elif route == SanRoute.LIMINAL:
+		return 0.5
+	return 0.0
+
+
+## 显式校准/测试用：立即把芯片效率对齐当前路线。
+func snap_chip_efficiency_to_route() -> void:
+	_chip_eff_cyber = _target_chip_efficiency("cyber")
+	_chip_eff_eldritch = _target_chip_efficiency("eldritch")
+	_recompute_upgrade_stats()
+
+
+func _step_chip_efficiency(delta: float) -> void:
+	var target_cyber: float = _target_chip_efficiency("cyber")
+	var target_eldritch: float = _target_chip_efficiency("eldritch")
+	var before_cyber: float = _chip_eff_cyber
+	var before_eldritch: float = _chip_eff_eldritch
+	var step: float = delta / CHIP_EFF_TRANSITION_SEC
+	_chip_eff_cyber = move_toward(_chip_eff_cyber, target_cyber, step)
+	_chip_eff_eldritch = move_toward(_chip_eff_eldritch, target_eldritch, step)
+	var changed: bool = absf(_chip_eff_cyber - before_cyber) >= CHIP_EFF_RECOMPUTE_STEP
+	changed = changed or absf(_chip_eff_eldritch - before_eldritch) >= CHIP_EFF_RECOMPUTE_STEP
+	changed = changed or (is_equal_approx(_chip_eff_cyber, target_cyber) and not is_equal_approx(before_cyber, target_cyber))
+	changed = changed or (is_equal_approx(_chip_eff_eldritch, target_eldritch) and not is_equal_approx(before_eldritch, target_eldritch))
+	if changed:
+		_recompute_upgrade_stats()
 
 
 func get_faction_chip_status_text(faction: String) -> String:
 	var eff: float = get_faction_chip_efficiency(faction)
 	if eff >= 0.99:
 		return "激活"
-	elif eff > 0.0:
+	if eff <= 0.01:
+		return "休眠"
+	if absf(eff - 0.5) <= 0.02:
 		return "半激活50%"
-	return "休眠"
+	return "重构中 %d%%" % int(round(eff * 100.0))
 
 
 func get_faction_bias() -> int:
@@ -1133,6 +1179,16 @@ func get_effective_crit_chance() -> float:
 
 func get_effective_crit_mult() -> float:
 	return crit_mult + (quickdraw_crit_mult_bonus if _quickdraw_timer > 0.0 else 0.0)
+
+
+## 统一承伤倍率：深渊狂化、芯片代价、协议、辅助模式。格挡削减伤害单独结算。
+func get_effective_damage_taken_mult() -> float:
+	var mult: float = ABYSS_DAMAGE_TAKEN_MULT if is_abyss_frenzy() else 1.0
+	mult *= 1.0 + chip_dmg_taken_add
+	mult *= protocols.damage_taken_mult()
+	if assist_mode:
+		mult *= ASSIST_DAMAGE_MULT
+	return mult
 
 
 func get_parry_window() -> float:
@@ -1370,9 +1426,7 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 		return true
 
 	# 3. Direct Hit! (Dual-Route Real Risk: Abyss Frenzy takes +20% damage + chip tradeoff; Cyber Sync loses -4 SAN, cushioned by Firewall!)
-	var dmg_taken: float = amount * (1.20 if is_abyss_frenzy() else 1.0) * (1.0 + chip_dmg_taken_add) * protocols.damage_taken_mult()
-	if assist_mode:
-		dmg_taken *= ASSIST_DAMAGE_MULT
+	var dmg_taken: float = amount * get_effective_damage_taken_mult()
 	var was_cyber_sync: bool = (get_san_route() == SanRoute.CYBER_SYNC)
 	hp = maxf(hp - dmg_taken, 0.0)
 	invuln_timer = HIT_INVULN + invuln_bonus
@@ -1419,6 +1473,27 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 	else:
 		AudioSfx.play("hurt", 0.06, 4.5)
 		_apply_anim_state(AnimState.HIT, true)
+	return true
+
+
+## 轻量接触税：不触发受击硬直、不扣 SAN/风格、不致死（最低留 1 HP）。
+## 与直接受击分开结算，避免站怪堆里被连续打断。
+func take_contact_damage(amount: float, source: Node, arena: Node) -> bool:
+	if _is_dead or god_mode or invuln_timer > 0.0 or contact_invuln_timer > 0.0 or is_dashing():
+		return false
+	var dmg_taken: float = amount * CONTACT_DAMAGE_SCALE * get_effective_damage_taken_mult()
+	hp = maxf(hp - dmg_taken, CONTACT_MIN_HP)
+	contact_invuln_timer = CONTACT_HIT_INVULN
+	_hit_flash = maxf(_hit_flash, 0.10)
+	hp_changed.emit(hp, max_hp)
+	if arena != null and arena.get("vfx") != null:
+		var vfx: Vfx3DLayer = arena.get("vfx")
+		vfx.spawn_text(pos2d + Vector2(0, -26), "接触 -%d" % int(ceil(dmg_taken)), GameData.COLOR_ABYSS_CRIMSON, false)
+		vfx.spawn_directional_sparks(pos2d, (pos2d - source.pos2d).normalized() if source is EnemyActor else aim_dir, GameData.COLOR_ABYSS_CRIMSON, 5, 0.4, 40.0, 130.0)
+	if arena != null and arena.has_method("add_shake"):
+		arena.call("add_shake", 2.4)
+	if arena != null and arena.has_method("on_player_contact_damage"):
+		arena.call("on_player_contact_damage", dmg_taken)
 	return true
 
 
@@ -1640,11 +1715,14 @@ func apply_upgrade(upg: Dictionary) -> void:
 
 
 func _sync_drone_meshes() -> void:
+	var drone_lv: int = int(weapon_levels.get("arc_drone", 0))
+	if drone_lv == _drone_synced_level:
+		return
+	_drone_synced_level = drone_lv
 	for n in _drone_nodes:
 		if is_instance_valid(n):
 			n.queue_free()
 	_drone_nodes.clear()
-	var drone_lv: int = int(weapon_levels.get("arc_drone", 0))
 	if drone_lv <= 0:
 		return
 	var drone_count: int = int(GameData.WEAPONS["arc_drone"]["base_count"]) + (drone_lv - 1)
@@ -1733,6 +1811,8 @@ func step_player(delta: float, arena: Node) -> void:
 	_quick_reload_timer = maxf(0.0, _quick_reload_timer - delta)
 	# Tick timers & lean passive regen
 	if invuln_timer > 0.0: invuln_timer -= delta
+	if contact_invuln_timer > 0.0: contact_invuln_timer -= delta
+	_step_chip_efficiency(delta)
 	if _hit_flash > 0.0: _hit_flash -= delta
 	if _hit_anim_timer > 0.0: _hit_anim_timer -= delta
 	if _brace_timer > 0.0: _brace_timer -= delta
@@ -1787,7 +1867,7 @@ func step_player(delta: float, arena: Node) -> void:
 			overdrive_mode = OverdriveMode.NONE
 			san_changed.emit(san, max_san, get_san_state_label())
 
-	var guard_regen_mult: float = 1.25 if is_cyber_sync() else (0.60 if is_abyss_frenzy() else 1.0)
+	var guard_regen_mult: float = CYBER_GUARD_REGEN_MULT if is_cyber_sync() else (ABYSS_GUARD_REGEN_MULT if is_abyss_frenzy() else 1.0)
 	_guard_freeze_timer = maxf(0.0, _guard_freeze_timer - delta)
 	if not _is_guarding and _parry_window_timer <= 0.0 and _guard_freeze_timer <= 0.0:
 		add_guard_energy(delta * (16.0 if _guard_break_timer <= 0.0 else 12.0) * guard_regen_mult * guard_chassis_regen)
@@ -2354,7 +2434,7 @@ func apply_san_calibration(target_san: float) -> bool:
 	_san_route = _resolve_san_route(SanRoute.LIMINAL, san)
 	var new_route: int = get_san_route()
 	_last_san_tier = new_route
-	_recompute_upgrade_stats()
+	snap_chip_efficiency_to_route()
 	_sync_visual_form(true)
 	san_changed.emit(san, max_san, get_san_state_label())
 	if new_route == SanRoute.CYBER_SYNC:
@@ -2371,7 +2451,7 @@ func on_sidearm_fired() -> void:
 func on_melee_hit(arena: Node) -> void:
 	if has_run_action("act_quick_reload") and _quick_reload_timer > 0.0:
 		_quick_reload_timer = 0.0
-		add_sidearm_ammo(8.0)
+		add_sidearm_ammo(18.0)
 		if weapon_mount != null:
 			weapon_mount.sidearm_cooldown = 0.0
 		if arena.get("vfx") != null:

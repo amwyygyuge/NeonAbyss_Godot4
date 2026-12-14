@@ -611,12 +611,12 @@ const CHASSIS_UPGRADES: Dictionary = {
 	"revive_core": {"name": "紧急备用义心", "prices": [140], "desc": "一次免死：回复 40% 生命 / 1.4 秒无敌"},
 }
 const ACTION_UNLOCKS: Dictionary = {
-	"act_double_dash": {"name": "二段相位冲刺", "cost": 65, "desc": "冲刺后 0.45 秒内可再冲刺，耗 14 护盾"},
+	"act_double_dash": {"name": "二段相位冲刺", "cost": 65, "desc": "冲刺后 0.63 秒内可再冲刺，耗 14 护盾"},
 	"act_dash_thrust": {"name": "闪避突刺斩", "cost": 75, "desc": "冲刺后 0.35 秒内 [J]：120 像素穿刺 / ×1.35"},
 	"act_quick_reload": {"name": "枪刀瞬切装填", "cost": 85, "desc": "[I] 后 0.45 秒内 [J] 命中：+18 弹药 / 清枪械冷却"},
 	"act_riposte_wave": {"name": "金光反击大剑气", "cost": 105, "desc": "弹反后 [J] 释放 ×1.2 穿透剑气"},
 	"act_chain_exec": {"name": "链式瞬闪三连斩", "cost": 115, "desc": "[U] 后 1.1 秒内 540 像素连锁，至多 3 链"},
-	"act_san_preset": {"name": "理智神经校准仪", "cost": 90, "desc": "商店解锁三档随时切换：60 均衡 / 80 精密 / 25 狂化"},
+	"act_san_preset": {"name": "理智神经校准仪", "cost": 90, "desc": "黑市解锁后可在黑市切换：60 均衡 / 80 精密 / 25 狂化"},
 }
 const SHOP_SUPPLIES: Dictionary = {
 	"supply_medkit": {"name": "纳米急救凝胶", "cost": 35, "desc": "+35 生命"},
@@ -726,7 +726,7 @@ const UPGRADES: Array[Dictionary] = [
 		"icon_path": "res://assets/ui/icon_cyber_san_firewall.png",
 		"san_delta": 24.0,
 		"max_stacks": 3,
-		"effect": {"ammo_cost_reduction": 0.20, "melee_ammo_bonus": 4.0, "heal": 18.0},
+		"effect": {"ammo_cost_reduction": 0.15, "melee_ammo_bonus": 3.0, "heal": 12.0},
 	},
 	{
 		"id": "cyber_unlock_drone",

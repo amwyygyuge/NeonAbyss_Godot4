@@ -151,6 +151,9 @@ func _run() -> void:
 	var liminal_ranged_cap: int = arena._get_attack_token_cap(true)
 
 	player.modify_san(12.0, true) # 60 -> 72 (enter CYBER_SYNC >= 70)
+	player.snap_chip_efficiency_to_route()
+
+	player.snap_chip_efficiency_to_route()
 	check(player.is_cyber_sync() and is_equal_approx(player.get_san_world_scale(), 0.88), "SAN 72 enters CYBER_SYNC with 0.88x world_scale")
 	check(is_equal_approx(player.get_effective_attack_speed(), 0.92), "CYBER_SYNC uses 0.92x deliberate attack tempo")
 	check(is_equal_approx(player.get_effective_stagger_mult(), 1.30), "CYBER_SYNC grants 1.30x stagger")
@@ -160,28 +163,53 @@ func _run() -> void:
 
 	# Hysteresis check on CYBER_SYNC: drop to 65 stays CYBER_SYNC; drop to 61 exits to LIMINAL
 	player.modify_san(-7.0, true) # 72 -> 65
+	player.snap_chip_efficiency_to_route()
 	check(player.is_cyber_sync(), "CYBER_SYNC hysteresis holds at SAN 65 (>= 62)")
 	player.modify_san(-4.0, true) # 65 -> 61
+	player.snap_chip_efficiency_to_route()
 	check(player.get_san_route() == PlayerActor.SanRoute.LIMINAL, "CYBER_SYNC exits to LIMINAL below 62")
 
 	# Enter ABYSS_FRENZY (<= 35) & Hysteresis check
 	player.modify_san(-26.0, true) # 61 -> 35
+	player.snap_chip_efficiency_to_route()
 	check(player.is_abyss_frenzy() and is_equal_approx(player.get_san_world_scale(), 1.06), "SAN 35 enters ABYSS_FRENZY with 1.06x world_scale")
 	check(is_equal_approx(player.get_effective_attack_speed(), 1.22), "ABYSS_FRENZY boosts attack speed to 1.22x")
 	check(is_equal_approx(player.get_effective_speed(), player.move_speed * 1.18), "ABYSS_FRENZY boosts move speed to 1.18x")
 	check(is_equal_approx(player.get_effective_dash_cooldown(), player.dash_cooldown * 0.80), "ABYSS_FRENZY reduces dash CD by 20%")
 	check(arena._get_attack_token_cap(false) == liminal_melee_cap + 1, "ABYSS_FRENZY raises melee token cap")
 	player.modify_san(5.0, true) # 35 -> 40
+	player.snap_chip_efficiency_to_route()
 	check(player.is_abyss_frenzy(), "ABYSS_FRENZY hysteresis holds at SAN 40 (<= 42)")
 	player.modify_san(3.0, true) # 40 -> 43
+	player.snap_chip_efficiency_to_route()
 	check(player.get_san_route() == PlayerActor.SanRoute.LIMINAL, "ABYSS_FRENZY exits to LIMINAL above 42")
+
+	# --- 3b. SAN chip efficiency transitions over 1.5s instead of snapping ---
+	clean_combat()
+	player.san = 65.0
+	player._san_route = PlayerActor.SanRoute.CYBER_SYNC
+	player._last_san_tier = PlayerActor.SanRoute.CYBER_SYNC
+	player._chip_eff_cyber = 1.0
+	player._chip_eff_eldritch = 0.0
+	player.modify_san(-4.0, true) # 61 -> LIMINAL
+	check(player.get_san_route() == PlayerActor.SanRoute.LIMINAL, "SAN 61 exits CYBER to LIMINAL")
+	check(player.get_faction_chip_efficiency("cyber") > 0.95, "chip efficiency starts from the old route, not an instant cliff")
+	player._step_chip_efficiency(0.375)
+	check(absf(player.get_faction_chip_efficiency("cyber") - 0.75) < 0.05, "Cyber efficiency fades through the transition")
+	check(absf(player.get_faction_chip_efficiency("eldritch") - 0.25) < 0.05, "Eldritch efficiency rises through the transition")
+	player._step_chip_efficiency(0.375)
+	check(is_equal_approx(player.get_faction_chip_efficiency("cyber"), 0.5), "Cyber efficiency settles at 50% after 1.5s")
+	check(is_equal_approx(player.get_faction_chip_efficiency("eldritch"), 0.5), "Eldritch efficiency settles at 50% after 1.5s")
 
 	# --- 4. Cyber Neural Firewall & Hyperclock (0.45x world_scale, no attack speed bonus) ---
 	clean_combat()
 	player.modify_san(20.0, true) # 80
+	player.snap_chip_efficiency_to_route()
 	player.modify_san(-6.0) # blocked by firewall!
+	player.snap_chip_efficiency_to_route()
 	check(is_equal_approx(player.san, 80.0), "Neural Firewall absorbs first SAN loss in CYBER_SYNC")
 	player.modify_san(-6.0) # firewall on CD now
+	player.snap_chip_efficiency_to_route()
 	check(is_equal_approx(player.san, 74.0), "subsequent SAN loss applies while Firewall is on cooldown")
 
 	player.overdrive_mode = PlayerActor.OverdriveMode.HYPERCLOCK
@@ -192,6 +220,7 @@ func _run() -> void:
 	# --- 5. Neural Marks (cap 2 -> 3 with prism), Parry slowmo extension & Heavy stagger mark ---
 	clean_combat()
 	player.modify_san(20.0, true) # 80
+	player.snap_chip_efficiency_to_route()
 	player.apply_upgrade(get_upgrade("cyber_parry_arc"))
 	player.apply_upgrade(get_upgrade("cyber_parry_prism"))
 	check(player.neural_mark_max == 3, "cyber_parry_prism expands neural mark cap to 3")
@@ -215,6 +244,8 @@ func _run() -> void:
 	# --- 6. New Eldritch cards (Shadow Thruster & Frenzy Synapse) & Trade-offs in ABYSS_FRENZY ---
 	clean_combat()
 	player.modify_san(-35.0, true) # 25 -> ABYSS_FRENZY (100% eldritch chip activation)
+	player.snap_chip_efficiency_to_route()
+	player.snap_chip_efficiency_to_route()
 	var base_spd: float = player.move_speed
 	var base_dash: float = player.dash_cooldown
 	player.apply_upgrade(get_upgrade("eldritch_shadow_thruster"))
@@ -226,6 +257,7 @@ func _run() -> void:
 
 	clean_combat()
 	player.modify_san(-35.0, true) # 25 -> ABYSS_FRENZY
+	player.snap_chip_efficiency_to_route()
 	player.apply_upgrade(get_upgrade("eldritch_frenzy_synapse"))
 	check(is_equal_approx(player.fire_rate_mult, 1.15), "eldritch_frenzy_synapse grants +15% fire rate in ABYSS_FRENZY")
 	check(is_equal_approx(player.max_sidearm_ammo, PlayerActor.BASE_MAX_SIDEARM_AMMO - 12.0), "eldritch_frenzy_synapse trade-off reduces max_sidearm_ammo by 12")
@@ -237,6 +269,7 @@ func _run() -> void:
 	# --- 7. Sanity Phantom 3-way counter (Parry / Slash / Dash) ---
 	clean_combat()
 	player.modify_san(-35.0, true) # 25 -> ABYSS_FRENZY
+	player.snap_chip_efficiency_to_route()
 	player.hp = 80.0
 	var ph1 := EnemyActor.new()
 	ph1.setup_as_phantom(Vector2(50, 0))
@@ -250,8 +283,8 @@ func _run() -> void:
 	# --- 8. Drone nerfed support role & mid-SAN [O] preference & cyber supply parity ---
 	var slow_e: EnemyActor = arena._spawn_enemy("cyber_husk", Vector2(120, 0), 1.0)
 	var spd_normal: float = slow_e.get_move_speed()
-	slow_e.apply_drone_slow(1.2)
-	check(is_equal_approx(slow_e.get_move_speed(), spd_normal * 0.88), "drone slow reduces enemy speed by 12%")
+	slow_e.apply_drone_slow(1.8)
+	check(is_equal_approx(slow_e.get_move_speed(), spd_normal * 0.82), "drone slow reduces enemy speed by 18%")
 	check(int(GameData.WEAPONS["arc_drone"]["base_count"]) == 1 and float(GameData.WEAPONS["arc_drone"]["base_damage"]) <= 6.0, "arc_drone nerfed to 1-unit low-damage support")
 
 	clean_combat()
@@ -283,6 +316,7 @@ func _run() -> void:
 	# Low-SAN combat actions keep player in low-SAN (no upward drift from parry/slice/execute)
 	clean_combat()
 	player.modify_san(-35.0, true) # 25 -> ABYSS_FRENZY
+	player.snap_chip_efficiency_to_route()
 	var san_low_0: float = player.san
 	player.on_parry_success()
 	check(is_equal_approx(player.san, san_low_0), "parry in ABYSS_FRENZY does not raise SAN")
@@ -296,9 +330,12 @@ func _run() -> void:
 	# High-SAN continuous gaze tick is halved and does NOT burn the 8s discrete Firewall CD
 	clean_combat()
 	player.modify_san(20.0, true) # 80 -> CYBER_SYNC
+	player.snap_chip_efficiency_to_route()
 	player.modify_san(-0.14) # simulated Boss gaze tick
+	player.snap_chip_efficiency_to_route()
 	check(is_equal_approx(player.san, 79.93) and is_equal_approx(player._cyber_firewall_cd, 0.0), "continuous gaze tick halved in CYBER_SYNC without burning Firewall CD")
 	player.modify_san(-4.0) # discrete hit still blocked by Firewall!
+	player.snap_chip_efficiency_to_route()
 	check(is_equal_approx(player.san, 79.93) and player._cyber_firewall_cd > 0.0, "Firewall still blocks discrete SAN hit after gaze tick")
 
 	# --- 10. Plan A State-Activated Soft Mutual Exclusion, Unlocked SAN Range & Chip Trade-offs ---
@@ -306,11 +343,14 @@ func _run() -> void:
 	# SAN range is NOT locked: repeated hits can push a Cyber build all the way to 0 SAN (dormant cyber chips!)
 	player.apply_upgrade(get_upgrade("cyber_gunblade_core")) # +30% sidearm, -5% move speed
 	player.apply_upgrade(get_upgrade("cyber_resonance_blade")) # +28% stagger, -5% fire rate
+	player.snap_chip_efficiency_to_route()
 	check(player.is_cyber_sync() and is_equal_approx(player.move_speed, 318.0 * 0.95), "Cyber chip move_speed -5% trade-off active in CYBER_SYNC")
 	check(is_equal_approx(player.fire_rate_mult, 0.95), "cyber_resonance_blade fire_rate -5% trade-off active in CYBER_SYNC")
 	player._cyber_firewall_cd = 8.0
 	for _h in range(25):
 		player.modify_san(-6.0)
+		player.snap_chip_efficiency_to_route()
+		player.snap_chip_efficiency_to_route()
 	check(is_equal_approx(player.san, 0.0) and player.is_abyss_frenzy(), "SAN is NOT locked: sustained loss drops Cyber build all the way to 0")
 	check(is_equal_approx(player.get_faction_chip_efficiency("cyber"), 0.0), "Cyber chips go dormant (0%) in ABYSS_FRENZY")
 	check(is_equal_approx(player.sidearm_dmg_mult, 1.0) and is_equal_approx(player.move_speed, 318.0), "Dormant Cyber chips suspend both bonuses and trade-offs cleanly")
@@ -318,6 +358,7 @@ func _run() -> void:
 	# Eldritch chip stolen in high SAN goes dormant (cannot steal haste/speed into slow Cyber build!)
 	clean_combat()
 	player.modify_san(-35.0, true) # 25 -> ABYSS_FRENZY
+	player.snap_chip_efficiency_to_route()
 	player.apply_upgrade(get_upgrade("eldritch_frenzy_synapse")) # +15% fire_rate, -12 max ammo
 	player.apply_upgrade(get_upgrade("eldritch_blood_lens")) # +10% crit, -10 max ammo
 	player.apply_upgrade(get_upgrade("eldritch_whisper_frenzy")) # +8% dmg_taken
@@ -326,14 +367,18 @@ func _run() -> void:
 	check(is_equal_approx(player.chip_dmg_taken_add, 0.08), "eldritch_whisper_frenzy adds +8% damage taken trade-off in ABYSS_FRENZY")
 	# Pivot to LIMINAL (50% half activation)
 	player.modify_san(50.0, true) # -> LIMINAL (50%)
+	player.snap_chip_efficiency_to_route()
+	player.snap_chip_efficiency_to_route()
 	check(player.get_san_route() == PlayerActor.SanRoute.LIMINAL and is_equal_approx(player.get_faction_chip_efficiency("eldritch"), 0.5), "Eldritch chips run at 50% efficiency in LIMINAL")
 	check(is_equal_approx(player.max_sidearm_ammo, base_ammo_cap - 11.0) and is_equal_approx(player.fire_rate_mult, 1.075), "LIMINAL halves both bonuses and ammo cap trade-off")
 	# Pivot to CYBER_SYNC (0% dormant)
 	player.modify_san(35.0, true) # -> CYBER_SYNC
+	player.snap_chip_efficiency_to_route()
 	check(player.is_cyber_sync() and is_equal_approx(player.get_faction_chip_efficiency("eldritch"), 0.0), "Eldritch chips go dormant (0%) in CYBER_SYNC — cannot steal haste")
 	check(is_equal_approx(player.fire_rate_mult, 1.0) and is_equal_approx(player.max_sidearm_ammo, base_ammo_cap) and is_equal_approx(player.chip_dmg_taken_add, 0.0), "Dormant Eldritch chips fully restore base stats with zero drift")
 	# Pivot back to ABYSS_FRENZY -> exact same stats restored
 	player.modify_san(-75.0, true) # -> ABYSS_FRENZY
+	player.snap_chip_efficiency_to_route()
 	check(is_equal_approx(player.max_sidearm_ammo, base_ammo_cap - 22.0) and is_equal_approx(player.fire_rate_mult, 1.15), "round-trip SAN switching restores exact stats with zero drift")
 
 	# --- 11. Tri-Form Hand-Drawn Sprite Sheet Switching (Liminal / High-SAN Cyber / Low-SAN Abyss) ---
@@ -346,14 +391,17 @@ func _run() -> void:
 	check("player_cyber_" not in player._current_tex.resource_path and "player_abyss_" not in player._current_tex.resource_path, "LIMINAL binds original base sprite texture")
 
 	player.modify_san(20.0, true) # 80 -> CYBER_SYNC
+	player.snap_chip_efficiency_to_route()
 	check(player.get_visual_form() == "cyber", "CYBER_SYNC seamlessly switches hero sprite form to cyber")
 	check("player_cyber_" in player._current_tex.resource_path, "CYBER_SYNC binds player_cyber_* hand-drawn sprite sheet")
 
 	player.modify_san(-60.0, true) # 20 -> ABYSS_FRENZY
+	player.snap_chip_efficiency_to_route()
 	check(player.get_visual_form() == "abyss", "ABYSS_FRENZY seamlessly switches hero sprite form to abyss")
 	check("player_abyss_" in player._current_tex.resource_path, "ABYSS_FRENZY binds player_abyss_* hand-drawn sprite sheet")
 
 	player.modify_san(40.0, true) # 60 -> LIMINAL
+	player.snap_chip_efficiency_to_route()
 	check(player.get_visual_form() == "liminal", "returning to LIMINAL restores original base hero sprite sheet")
 
 	game.queue_free()

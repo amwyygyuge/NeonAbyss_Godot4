@@ -6,7 +6,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 GODOT_BIN="${GODOT_BIN:-godot}"
-SUITES="m1 m2 combat_feel boss_acts protocols coach tutorial"
+SUITES="m1 m2 combat_feel boss_acts protocols san_tempo coach tutorial balance"
 
 if ! command -v "$GODOT_BIN" >/dev/null 2>&1; then
 	echo "找不到 Godot：$GODOT_BIN（用 GODOT_BIN=... 指定）" >&2

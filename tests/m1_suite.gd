@@ -341,9 +341,9 @@ func _run() -> void:
 	player.on_sidearm_fired()
 	player.weapon_mount.sidearm_cooldown = 0.5
 	arena.perform_melee_slash(Vector2.ZERO, Vector2.RIGHT, 96.0, 2.0, 1.0, 1.0, false, Color.CYAN, Color.MAGENTA, false)
-	check(is_equal_approx(player.sidearm_ammo, 13.5) and player.weapon_mount.sidearm_cooldown == 0.0, "quick reload adds +8 ammo + melee recovery & clears sidearm cooldown")
+	check(is_equal_approx(player.sidearm_ammo, 23.5) and player.weapon_mount.sidearm_cooldown == 0.0, "quick reload adds +18 ammo + melee recovery & clears sidearm cooldown")
 	arena.perform_melee_slash(Vector2.ZERO, Vector2.RIGHT, 96.0, 2.0, 1.0, 1.0, false, Color.CYAN, Color.MAGENTA, false)
-	check(is_equal_approx(player.sidearm_ammo, 19.0), "quick reload triggers only once per shot")
+	check(is_equal_approx(player.sidearm_ammo, 29.0), "quick reload triggers only once per shot")
 
 	arena._clear_entities()
 	player.pos2d = Vector2.ZERO

@@ -102,7 +102,15 @@ func _check_in_run() -> void:
 	for enemy in arena._enemies:
 		if is_instance_valid(enemy) and enemy.ai_type == "elite_reaper":
 			elite_count += 1
-	check(elite_count == 1, "elite surge adds exactly one elite on wave 1")
+	check(elite_count == 0, "elite surge does not spawn a wave-1 reaper")
+	arena._clear_entities()
+	arena.director.wave_number = 3
+	arena._spawn_protocol_elites()
+	elite_count = 0
+	for enemy in arena._enemies:
+		if is_instance_valid(enemy) and enemy.ai_type == "elite_reaper":
+			elite_count += 1
+	check(elite_count == 1, "elite surge starts adding one elite from wave 3")
 
 	var probe: EnemyActor = arena._spawn_enemy("cyber_husk", Vector2(260, 0), 1.0)
 	check(is_equal_approx(probe.attack_rate_mult, 1.18 * GameData.BASE_ENEMY_CADENCE), "spawned enemies tick cooldowns 18% faster on the global baseline")

@@ -19,7 +19,7 @@ signal chain_updated(chain_count: int, chain_ratio: float)
 signal style_updated(rank_id: String, rank_title: String, rank_color: Color, rank_ratio: float, parries: int, executions: int)
 signal radar_updated(player_pos: Vector2, player_angle: float, enemy_points: Array, hostiles_count: int)
 signal radar_layout_updated(half_size: Vector2, solid_walls: Array[Rect2], interactable_points: Array)
-signal room_reward_triggered(reward_type: String, pool_mode: String)
+signal room_reward_triggered(reward_type: String, pool_mode: String, card_picks: int)
 signal shop_requested()
 signal credits_updated(credits: int)
 signal interact_prompt_changed(is_visible: bool, title: String, subtitle: String, color: Color)
@@ -63,6 +63,8 @@ var mechanics: StageMechanicsRegistry = null
 var protocols: ProtocolRules = ProtocolRules.new()
 var coach: CoachDirector = null
 var tutorial: CombatTutorial = null
+## 平衡遥测：由 Main 在开局时注入；为空时所有记录自动跳过。
+var telemetry: RunTelemetry = null
 
 var _enemies: Array[EnemyActor] = []
 var _projectiles: Array[Projectile] = []
@@ -340,11 +342,23 @@ func waves_reached() -> int:
 func _on_wave_started() -> void:
 	mechanics.on_wave_start(director.wave_number, self)
 	_spawn_protocol_elites()
+	if telemetry != null:
+		telemetry.record("wave_start", {
+			"wave": director.wave_number,
+			"elite": director.current_wave_is_elite,
+			"difficulty": director.get_wave_difficulty(),
+			"hp_scale": director.get_wave_hp_scale(),
+			"hp": player.hp,
+			"san": player.san,
+			"route": player.get_san_state_label(),
+			"level": player.level,
+		})
 
 
 ## 眷属潮涌：每波额外多刷 1 名精英（首领波不叠，避免挤占 Boss 演出）。
 func _spawn_protocol_elites() -> void:
-	if protocols.extra_elites_per_wave() <= 0 or director.state == RunDirector.StageState.BOSS_FIGHT:
+	# 第 1 波没有构筑与商店资源；额外精英从第 3 波开始，避免 950 HP 收割者堵死开局。
+	if protocols.extra_elites_per_wave() <= 0 or director.state == RunDirector.StageState.BOSS_FIGHT or director.wave_number < 3:
 		return
 	for _i in range(protocols.extra_elites_per_wave()):
 		_spawn_enemy("abyss_reaper", _pick_spawn_position(), director.get_wave_difficulty())
@@ -369,7 +383,7 @@ func _spawn_inter_wave_terminals() -> void:
 			tdef.get("color", GameData.COLOR_CYBER_CYAN),
 			"[F] 选择：%s" % str(tdef.get("title", "核心终端")),
 			"%s · %s" % [str(tdef.get("tag", "")), str(tdef.get("desc", ""))],
-			{"terminal_id": str(ch["terminal_id"]), "pool_mode": str(tdef.get("pool_mode", "cyber"))},
+			{"terminal_id": str(ch["terminal_id"]), "pool_mode": str(tdef.get("pool_mode", "cyber")), "card_picks": int(ch.get("card_picks", 1))},
 			112.0
 		)
 		_entity_root.add_child(term)
@@ -442,6 +456,7 @@ func try_interact() -> bool:
 	if item.kind == "reward_terminal":
 		var term_id: String = str(item.payload.get("terminal_id", "cyber_chip"))
 		var pool_mode: String = str(item.payload.get("pool_mode", "cyber"))
+		var card_picks: int = int(item.payload.get("card_picks", 1))
 		# Consume all inter-wave choice terminals once player picks their route!
 		for it in _interactables:
 			if is_instance_valid(it):
@@ -476,7 +491,7 @@ func try_interact() -> bool:
 			vfx.spawn_text(player.pos2d + Vector2(0, -34), "-20 生命 · 血肉献祭 · 双深渊契约！", GameData.COLOR_ABYSS_PURPLE, true)
 
 		_emit_radar_layout()
-		room_reward_triggered.emit(term_id, pool_mode)
+		room_reward_triggered.emit(term_id, pool_mode, card_picks)
 		return true
 	return false
 
@@ -739,7 +754,7 @@ func _process(delta: float) -> void:
 			if p_pos.distance_to(e.pos2d) <= e.radius + player.radius + 26.0:
 				_resolve_phantom_counter(e, "闪避穿透反噬")
 				continue
-		# 取消普通敌人移动时的无前摇贴脸蹭血：改为物理推挤分离，所有掉血必须来自带前摇的招式或弹幕。
+		# 接触税与招式分离：身体重叠只结算轻量接触伤害，所有致命威胁仍来自带前摇的招式/弹幕。
 		if not e.is_launched_bomb:
 			var sep_vec: Vector2 = p_pos - e.pos2d
 			var min_contact_d: float = e.radius + player.radius
@@ -755,6 +770,7 @@ func _process(delta: float) -> void:
 				p_pos = player.pos2d
 				player.position = Arena3DStage.to_world(player.pos2d, 0.0)
 				e.position = Arena3DStage.to_world(e.pos2d, 0.0)
+				e.try_contact_hit(player, self)
 
 	_separate_enemies(world_dt)
 
@@ -824,7 +840,7 @@ func _process(delta: float) -> void:
 					else:
 						var impact_pos: Vector2 = e.pos2d
 						if pr.style == "drone_slow":
-							e.apply_drone_slow(1.2)
+							e.apply_drone_slow(1.8)
 						_apply_damage_to_enemy(e, pr.damage, pr.velocity, pr.is_crit, pr.color, pr.stagger_damage, -1.0, 0.0, false, pr.ignores_armor)
 						_apply_projectile_special(pr, impact_pos, eid)
 					if pr.pierce_left > 0:
@@ -1164,9 +1180,22 @@ func _on_wave_cleared() -> void:
 	add_zoom_punch(0.035)
 	AudioSfx.play_ui("level_up", 0.04, 1.0)
 	var pre_boss: bool = (director.wave_number == director.total_waves - 1)
-	var msg: String = "※ 终战整备：选择【补给舱】或【血肉献祭】 ※" if pre_boss else ("第 %d 波清除 // 中央终端已解锁 [F]" % director.wave_number)
+	var msg: String = "※ 终战整备：选择【精密核】/【补给舱】/【血肉献祭】 ※" if pre_boss else ("第 %d 波清除 // 中央终端已解锁 [F]" % director.wave_number)
 	banner_requested.emit(msg, GameData.COLOR_ABYSS_CRIMSON if pre_boss else GameData.COLOR_GOLD)
 	_spawn_inter_wave_terminals()
+	if telemetry != null:
+		telemetry.record("wave_clear", {
+			"wave": director.wave_number,
+			"elite": director.current_wave_is_elite,
+			"elapsed": elapsed,
+			"kills": kills,
+			"score": score,
+			"hp": player.hp,
+			"san": player.san,
+			"route": player.get_san_state_label(),
+			"level": player.level,
+			"credits": shop_mgr.abyss_credits,
+		})
 
 
 func _trigger_boss() -> void:
@@ -1183,6 +1212,16 @@ func _trigger_boss() -> void:
 	if hp_mult > 1.01:
 		_boss_ref.max_hp *= hp_mult
 		_boss_ref.hp = _boss_ref.max_hp
+	if telemetry != null:
+		telemetry.record("boss_start", {
+			"boss": boss_id,
+			"hp": _boss_ref.hp,
+			"max_hp": _boss_ref.max_hp,
+			"san": player.san,
+			"route": player.get_san_state_label(),
+			"level": player.level,
+			"elapsed": elapsed,
+		})
 	if st != null and st.boss_title_override != "":
 		_boss_ref.display_name = st.boss_title_override
 	_boss_ref.boss_phase_changed.connect(_on_boss_phase_changed)
@@ -1197,9 +1236,9 @@ func _trigger_boss() -> void:
 
 ## 标题页「Boss 挑战」的固定起始构筑：不写存档、只影响本局。
 const DEMO_CHALLENGE_ACTIONS: Array[String] = ["act_double_dash", "act_riposte_wave", "act_chain_exec"]
-const DEMO_CHALLENGE_CHASSIS: Dictionary = {"max_hp": 3, "max_guard": 2, "max_ammo": 2}
+const DEMO_CHALLENGE_CHASSIS: Dictionary = {"max_hp": 4, "max_guard": 3, "max_ammo": 3}
 const DEMO_CHALLENGE_CARDS: Array[String] = ["cyber_parry_arc", "cyber_resonance_blade", "cyber_ammo_capacitor", "eldritch_blood_lens"]
-const DEMO_CHALLENGE_CREDITS: int = 180
+const DEMO_CHALLENGE_CREDITS: int = 0
 
 
 func apply_demo_loadout() -> void:
@@ -1319,6 +1358,12 @@ func _restore_player_build(snapshot: Dictionary) -> void:
 
 
 func _on_boss_phase_changed(phase: int) -> void:
+	if telemetry != null:
+		telemetry.record("boss_phase", {
+			"phase": phase,
+			"hp_ratio": _boss_ref.hp / maxf(_boss_ref.max_hp, 1.0) if _boss_ref != null and is_instance_valid(_boss_ref) else 0.0,
+			"elapsed": elapsed,
+		})
 	AudioSfx.play("boss_alarm", 0.04, 3.5)
 	add_shake(20.0)
 	add_zoom_punch(0.06)
@@ -1334,6 +1379,15 @@ func _on_boss_phase_changed(phase: int) -> void:
 
 ## 幕推进演出：横幅与轻重打击感，具体机关开关交给章节插件。
 func _on_boss_act_changed(act: int, def: Dictionary) -> void:
+	if telemetry != null:
+		telemetry.record("boss_act", {
+			"act": act,
+			"name": str(def.get("name", "")),
+			"hp_ratio": _boss_ref.hp / maxf(_boss_ref.max_hp, 1.0) if _boss_ref != null and is_instance_valid(_boss_ref) else 0.0,
+			"elapsed": elapsed,
+			"san": player.san,
+			"route": player.get_san_state_label(),
+		})
 	add_shake(12.0)
 	add_zoom_punch(0.04)
 	trigger_hitstop("boss_act")
@@ -1486,6 +1540,14 @@ func find_executable_target(from_pos: Vector2, move_dir: Vector2, max_range: flo
 func _on_player_san_route_changed(route_name: String, route_color: Color, is_cyber: bool) -> void:
 	if not active or player == null:
 		return
+	if telemetry != null:
+		telemetry.record("san_route", {
+			"route": route_name,
+			"is_cyber": is_cyber,
+			"san": player.san,
+			"wave": director.wave_number,
+			"level": player.level,
+		})
 	banner_requested.emit(route_name, route_color)
 	san_route_flashed.emit(is_cyber)
 	if vfx == null:
@@ -1983,6 +2045,17 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 	release_attack_token(e)
 	var pos: Vector2 = e.pos2d
 	mechanics.on_enemy_killed(e, self)
+	if telemetry != null:
+		telemetry.record("kill", {
+			"enemy": e.enemy_id,
+			"elite": e.ai_type == "elite_reaper",
+			"boss": e.is_boss,
+			"phantom": e.is_phantom,
+			"executed": was_executed,
+			"wave": director.wave_number,
+			"hp": player.hp,
+			"san": player.san,
+		})
 	if e.is_phantom:
 		vfx.spawn_ring(pos, 6.0, 62.0, GameData.COLOR_ABYSS_PURPLE, 0.24, 2.8)
 		vfx.spawn_text(pos + Vector2(0, -28), "幻影消散", GameData.COLOR_ABYSS_PURPLE, false)
@@ -2143,6 +2216,14 @@ func on_player_dash_start(pos: Vector2, dir: Vector2) -> void:
 
 
 func on_player_damaged(amount: float, threat_dir: Vector2 = Vector2.ZERO) -> void:
+	if telemetry != null:
+		telemetry.record("player_hit", {
+			"amount": amount,
+			"hp": player.hp,
+			"san": player.san,
+			"wave": director.wave_number,
+			"route": player.get_san_state_label(),
+		})
 	# Taking a direct hit drops Style Rank!
 	_style_pts = maxf(0.0, _style_pts - 42.0)
 	_emit_style_rank()
@@ -2160,6 +2241,16 @@ func on_player_damaged(amount: float, threat_dir: Vector2 = Vector2.ZERO) -> voi
 	vfx.spawn_glitch_cubes(player.pos2d, GameData.COLOR_CYBER_MAGENTA, 10)
 	vfx.spawn_glow(player.pos2d, GameData.COLOR_ABYSS_CRIMSON, 136.0, 0.32, 0.95)
 	vfx.spawn_text(player.pos2d + Vector2(0, -18), "-" + str(int(round(amount))), GameData.COLOR_ABYSS_CRIMSON, true)
+
+
+func on_player_contact_damage(amount: float) -> void:
+	if telemetry != null:
+		telemetry.record("contact_hit", {
+			"amount": amount,
+			"hp": player.hp,
+			"san": player.san,
+			"wave": director.wave_number,
+		})
 
 
 func on_player_weapon_switched(pos: Vector2, weapon_name: String, col: Color) -> void:

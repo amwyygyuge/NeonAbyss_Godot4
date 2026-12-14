@@ -30,6 +30,7 @@ const RUN_MODE_CONTINUE: String = "continue"
 const RUN_MODE_TUTORIAL: String = "tutorial"
 var _run_mode: String = RUN_MODE_STANDARD
 var _tutorial_next_mode: String = RUN_MODE_STANDARD
+var _telemetry: RunTelemetry = null
 
 ## Web 启动进度（0..1）：这些阶段都在加载遮罩之下，用户看到的是进度条而不是卡死。
 const WEB_PROGRESS_HUD: float = 0.06
@@ -502,6 +503,23 @@ func _start_run(run_mode: String = RUN_MODE_STANDARD, skip_tutorial: bool = fals
 		if checkpoint.is_empty():
 			run_mode = RUN_MODE_STANDARD
 	_run_mode = run_mode
+	var run_seed: int = 0
+	if run_mode == RUN_MODE_DAILY:
+		run_seed = _daily_seed()
+		seed(run_seed)
+	_telemetry = null
+	if run_mode != RUN_MODE_TUTORIAL:
+		_telemetry = RunTelemetry.new()
+		_telemetry.begin_run({
+			"mode": run_mode,
+			"seed": run_seed,
+			"stage_id": RoomLibrary.DEFAULT_STAGE_ID,
+			"protocols": SaveManager.active_protocols,
+			"protocol_heat": SaveManager.get_protocol_heat(),
+			"assist": SaveManager.assist_mode,
+		})
+		_telemetry.clock = func() -> float: return arena.elapsed
+	arena.telemetry = _telemetry
 	_pending_reward_pools.clear()
 	_unlock_doors_after_modal = false
 	_current_choices.clear()
@@ -519,8 +537,6 @@ func _start_run(run_mode: String = RUN_MODE_STANDARD, skip_tutorial: bool = fals
 	if run_mode == RUN_MODE_STANDARD:
 		SaveManager.clear_run_checkpoint()
 	arena.checkpoints_enabled = run_mode == RUN_MODE_STANDARD or run_mode == RUN_MODE_CONTINUE
-	if run_mode == RUN_MODE_DAILY:
-		seed(_daily_seed())
 	arena.start_new_run(RoomLibrary.DEFAULT_STAGE_ID, run_mode != RUN_MODE_CONTINUE)
 	if run_mode == RUN_MODE_CONTINUE and not checkpoint.is_empty():
 		arena.restore_checkpoint(checkpoint)
@@ -603,6 +619,25 @@ func _apply_window_settings() -> void:
 func _return_to_title() -> void:
 	if state == GameState.TITLE:
 		return
+	if _telemetry != null and state != GameState.GAME_OVER:
+		_telemetry.record("abandon", {
+			"wave": arena.director.wave_number,
+			"elapsed": arena.elapsed,
+			"score": arena.score,
+			"hp": arena.player.hp,
+			"san": arena.player.san,
+			"route": arena.player.get_san_state_label(),
+		})
+		_telemetry.commit({
+			"victory": false,
+			"abandoned": true,
+			"wave": arena.director.wave_number,
+			"elapsed": arena.elapsed,
+			"score": arena.score,
+			"mode": _run_mode,
+		})
+		_telemetry = null
+		arena.telemetry = null
 	get_tree().paused = false
 	_pending_reward_pools.clear()
 	_unlock_doors_after_modal = false
@@ -661,20 +696,17 @@ func _on_neural_sync_level_up(lvl: int) -> void:
 		arena.vfx.spawn_text(arena.player.pos2d + Vector2(0, -40), "同步等级 %d！(+6 生命上限 / +3%% 伤害)" % lvl, GameData.COLOR_CYBER_CYAN, true)
 
 
-func _on_room_reward_triggered(_reward_type: String, pool_mode: String) -> void:
+func _on_room_reward_triggered(_reward_type: String, pool_mode: String, card_picks: int) -> void:
+	if _telemetry != null:
+		_telemetry.record("terminal", {
+			"terminal": _reward_type,
+			"pool_mode": pool_mode,
+			"card_picks": card_picks,
+			"wave": arena.director.wave_number,
+			"credits": arena.shop_mgr.abyss_credits,
+		})
 	_unlock_doors_after_modal = (arena.director.state == RunDirector.StageState.TERMINAL_CHOICE)
-	if pool_mode == "mixed_double":
-		_pending_reward_pools.append("mixed")
-		_pending_reward_pools.append("mixed")
-	elif pool_mode == "cyber_double":
-		_pending_reward_pools.append("cyber")
-		_pending_reward_pools.append("cyber")
-	elif pool_mode == "eldritch_double":
-		_pending_reward_pools.append("eldritch")
-		_pending_reward_pools.append("eldritch")
-	elif pool_mode == "supply":
-		_pending_reward_pools.append("mixed")
-	else:
+	for _pick in range(maxi(card_picks, 1)):
 		_pending_reward_pools.append(pool_mode)
 	if state == GameState.PLAYING:
 		_open_next_upgrade_modal()
@@ -737,6 +769,15 @@ func _open_next_upgrade_modal() -> void:
 
 
 func _on_upgrade_chosen(upg: Dictionary) -> void:
+	if _telemetry != null:
+		_telemetry.record("card", {
+			"id": str(upg.get("id", "")),
+			"faction": str(upg.get("faction", "")),
+			"stacks": int(arena.player.upgrade_stacks.get(str(upg.get("id", "")), 0)) + 1,
+			"san": arena.player.san,
+			"route": arena.player.get_san_state_label(),
+			"wave": arena.director.wave_number,
+		})
 	if state != GameState.LEVEL_UP or _levelup_lock_timer > 0.0:
 		return
 	var is_cyber: bool = str(upg.get("faction", "cyber")) == "cyber"
@@ -788,6 +829,31 @@ func _end_run(victory: bool) -> void:
 	run_summary["best_before"] = best_before
 	run_summary["new_best"] = counts_for_progress and final_score > best_before and final_score > 0
 	run_summary["run_mode"] = _run_mode
+	run_summary["victory"] = victory
+	run_summary["wave_reached"] = wave_reached
+	run_summary["mode"] = _run_mode
+	run_summary["elapsed"] = arena.elapsed
+	run_summary["route"] = arena.player.get_san_state_label()
+	run_summary["san"] = arena.player.san
+	run_summary["level"] = arena.player.level
+	run_summary["build"] = arena.player.get_build_summary()
+	run_summary["credits"] = arena.shop_mgr.abyss_credits
+	if _telemetry != null:
+		_telemetry.record("run_end", {
+			"victory": victory,
+			"wave": wave_reached,
+			"elapsed": arena.elapsed,
+			"score": arena.score,
+			"final_score": final_score,
+			"grade": str(run_summary.get("grade_id", "C")),
+			"hp": arena.player.hp,
+			"san": arena.player.san,
+			"route": arena.player.get_san_state_label(),
+			"level": arena.player.level,
+		})
+		_telemetry.commit(run_summary)
+		_telemetry = null
+		arena.telemetry = null
 	if _run_mode == RUN_MODE_DAILY:
 		run_summary["daily_new_best"] = SaveManager.record_daily_result(
 			SaveManager.today_key(),
@@ -828,7 +894,17 @@ func _open_black_market_shop() -> void:
 func _on_shop_buy_offer(index: int) -> void:
 	if state != GameState.SHOP:
 		return
+	var preview: Dictionary = arena.shop_mgr.shelf[index] if index >= 0 and index < arena.shop_mgr.shelf.size() else {}
 	var res: Dictionary = arena.shop_mgr.buy_offer(index, arena.player)
+	if _telemetry != null:
+		_telemetry.record("shop_buy", {
+			"category": str(preview.get("category", "")),
+			"id": str(preview.get("id", "")),
+			"price": int(preview.get("price", 0)),
+			"ok": bool(res.get("ok", false)),
+			"wave": arena.director.wave_number,
+			"credits": arena.shop_mgr.abyss_credits,
+		})
 	if bool(res.get("ok", false)):
 		var offer: Dictionary = res["offer"]
 		AudioSfx.play_ui("level_up", 0.04)
@@ -841,7 +917,16 @@ func _on_shop_buy_offer(index: int) -> void:
 func _on_shop_refresh() -> void:
 	if state != GameState.SHOP:
 		return
-	if arena.shop_mgr.refresh_stock(arena.player):
+	var cost_before: int = arena.shop_mgr.refresh_cost
+	var ok: bool = arena.shop_mgr.refresh_stock(arena.player)
+	if _telemetry != null:
+		_telemetry.record("shop_refresh", {
+			"cost": cost_before,
+			"ok": ok,
+			"wave": arena.director.wave_number,
+			"credits": arena.shop_mgr.abyss_credits,
+		})
+	if ok:
 		AudioSfx.play_ui("ui_click", 0.04)
 		hud.shop_modal.set_feedback("→ 货架已刷新！本波下次刷新费用 ¢%d" % arena.shop_mgr.refresh_cost, false)
 	else:
@@ -851,7 +936,14 @@ func _on_shop_refresh() -> void:
 func _on_shop_san_preset(value: float) -> void:
 	if state != GameState.SHOP:
 		return
-	if arena.player.apply_san_calibration(value):
+	var ok: bool = arena.player.apply_san_calibration(value)
+	if _telemetry != null:
+		_telemetry.record("san_preset", {
+			"value": value,
+			"ok": ok,
+			"wave": arena.director.wave_number,
+		})
+	if ok:
 		AudioSfx.play_ui("ui_click", 0.04)
 		hud.shop_modal.set_feedback("√ 理智已实时校准至 %d" % int(value), true)
 		hud.shop_modal._schedule_refresh()

@@ -28,6 +28,8 @@ const BOSS_PATTERN_TELEGRAPH_PHASE2: float = 0.48
 ## 两套伤害通道分开缩放：接触只做走位税，预警招式才是真实威胁。
 const DIFFICULTY_CONTACT_SCALE: float = 0.18
 const DIFFICULTY_ATTACK_SCALE: float = 0.22
+## 接触税节拍：同一敌人 0.75s 内只结算一次，玩家侧另有 0.35s 全局无敌。
+const CONTACT_HIT_INTERVAL: float = 0.75
 ## 红色不可格挡突进比金色可弹反突进更疼。
 const LUNGE_DMG_MULT_PARRYABLE: float = 1.0
 const LUNGE_DMG_MULT_UNBLOCKABLE: float = 1.25
@@ -114,6 +116,7 @@ var lunge_hit_done: bool = false
 var lunge_parryable: bool = true
 var _attack_cycle: int = 0
 var _melee_cd: float = 0.0
+var _contact_cd: float = 0.0
 
 # 本局的古神协议与攻击节奏：由 `CombatArena._apply_run_modifiers` 在出生时注入。
 var protocols: ProtocolRules = ProtocolRules.new()
@@ -760,7 +763,7 @@ func apply_cryo(duration: float = 4.0) -> void:
 	cryo_timer = maxf(cryo_timer, duration)
 
 
-func apply_drone_slow(duration: float = 1.2) -> void:
+func apply_drone_slow(duration: float = 1.8) -> void:
 	drone_slow_timer = maxf(drone_slow_timer, duration)
 
 
@@ -861,6 +864,16 @@ func _flank_approach(nav_dir: Vector2, dist: float) -> Vector2:
 	return nav_dir.rotated(_flank_angle)
 
 
+## 接触税入口：由竞技场在物理重叠时调用。玩家侧决定是否轻量受击。
+func try_contact_hit(player: PlayerActor, arena: Node) -> bool:
+	if _contact_cd > 0.0 or is_launched_bomb or contact_damage <= 0.0:
+		return false
+	if not player.take_contact_damage(contact_damage, self, arena):
+		return false
+	_contact_cd = CONTACT_HIT_INTERVAL
+	return true
+
+
 func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: Node) -> bool:
 	_time += delta
 	if _hit_flash > 0.0:
@@ -869,6 +882,8 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 		_hit_shake_timer = maxf(0.0, _hit_shake_timer - delta)
 	if _melee_cd > 0.0:
 		_melee_cd -= cadence_delta(delta)
+	if _contact_cd > 0.0:
+		_contact_cd = maxf(0.0, _contact_cd - delta)
 	if cryo_timer > 0.0:
 		cryo_timer = maxf(0.0, cryo_timer - delta)
 	if drone_slow_timer > 0.0:
@@ -1497,7 +1512,7 @@ func _fire_boss_pattern(pattern_idx: int, player_pos: Vector2, dir: Vector2, are
 
 
 func get_move_speed() -> float:
-	var mult: float = (0.65 if cryo_timer > 0.0 else 1.0) * (0.88 if drone_slow_timer > 0.0 else 1.0)
+	var mult: float = (0.65 if cryo_timer > 0.0 else 1.0) * (0.82 if drone_slow_timer > 0.0 else 1.0)
 	return speed * mult
 
 

@@ -148,10 +148,12 @@ func generate_inter_wave_terminals() -> Array[Dictionary]:
 		# Clean binary SAN Route tension: Cyber (SAN+) vs Eldritch (SAN-)
 		ids = ["cyber_chip", "eldritch_pact"]
 
+	var picks: int = 2 if current_wave_is_elite or wave_number == total_waves - 1 else 1
 	var out: Array[Dictionary] = []
 	for tid in ids:
 		out.append({
 			"terminal_id": tid,
 			"def": RoomLibrary.get_terminal_def(tid),
+			"card_picks": picks,
 		})
 	return out

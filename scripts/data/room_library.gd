@@ -56,7 +56,7 @@ const TERMINAL_DEFS: Dictionary = {
 		"title": "赛博义体芯片终端",
 		"short": "赛博芯片",
 		"tag": "理智+ 精密义体",
-		"desc": "三选一精密芯片 · 推高理智开启【战术超频】",
+		"desc": "赛博芯片三选一（精英/终战前 2 次） · 推高理智开启【战术超频】",
 		"color": Color(0.0, 0.94, 1.0, 1.0),
 		"pool_mode": "cyber",
 	},
@@ -65,7 +65,7 @@ const TERMINAL_DEFS: Dictionary = {
 		"title": "古神深渊契约碑",
 		"short": "深渊契约",
 		"tag": "理智- 深渊狂化",
-		"desc": "三选一深渊契约 · 压低理智唤醒【深渊狂化】",
+		"desc": "深渊契约三选一（精英/终战前 2 次） · 压低理智唤醒【深渊狂化】",
 		"color": Color(0.66, 0.24, 1.0, 1.0),
 		"pool_mode": "eldritch",
 	},
@@ -74,9 +74,9 @@ const TERMINAL_DEFS: Dictionary = {
 		"title": "纳米战地补给舱",
 		"short": "回复+强化",
 		"tag": "+45 生命 · 满弹药护盾",
-		"desc": "回复 +45 生命，补满弹药与护盾，附 1 次芯片三选一。",
+		"desc": "回复 +45 生命，补满弹药与护盾，附 1~2 次芯片三选一。",
 		"color": Color(0.24, 1.0, 0.56, 1.0),
-		"pool_mode": "supply",
+		"pool_mode": "mixed",
 	},
 	"elite_vault": {
 		"id": "elite_vault",
@@ -85,7 +85,7 @@ const TERMINAL_DEFS: Dictionary = {
 		"tag": "精英奖励 · 2 次三选一",
 		"desc": "连续 2 次芯片三选一，并充满超载。",
 		"color": Color(1.0, 0.80, 0.22, 1.0),
-		"pool_mode": "mixed_double",
+		"pool_mode": "mixed",
 	},
 	"cyber_overclock_vault": {
 		"id": "cyber_overclock_vault",
@@ -94,7 +94,7 @@ const TERMINAL_DEFS: Dictionary = {
 		"tag": "-20 生命 · 双赛博芯片",
 		"desc": "首领破封前超载神经 20 生命：2 次赛博芯片 + 理智拉升 + 满超载。",
 		"color": Color(0.0, 0.94, 1.0, 1.0),
-		"pool_mode": "cyber_double",
+		"pool_mode": "cyber",
 	},
 	"blood_sacrifice": {
 		"id": "blood_sacrifice",
@@ -103,7 +103,7 @@ const TERMINAL_DEFS: Dictionary = {
 		"tag": "-20 生命 · 双深渊契约",
 		"desc": "首领破封前献祭 20 生命：2 次深渊契约 + 满超载。",
 		"color": Color(1.0, 0.16, 0.42, 1.0),
-		"pool_mode": "eldritch_double",
+		"pool_mode": "eldritch",
 	},
 }
 

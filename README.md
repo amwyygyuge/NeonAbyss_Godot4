@@ -29,7 +29,7 @@ godot --path .
 ./tools/run_suites.sh
 ```
 
-脚本依次跑 `m1`、`m2`、`combat_feel`、`boss_acts`、`protocols`、`coach`、`tutorial` 七套无头回归，任意失败即退出非零。可用 `GODOT_BIN=/Applications/Godot.app/Contents/MacOS/Godot` 指定引擎。
+脚本依次跑 `m1`、`m2`、`combat_feel`、`boss_acts`、`protocols`、`san_tempo`、`coach`、`tutorial`、`balance` 九套无头回归，任意失败即退出非零。可用 `GODOT_BIN=/Applications/Godot.app/Contents/MacOS/Godot` 指定引擎。
 
 ## 本地 Web 发布
 
@@ -67,6 +67,7 @@ godot --path .
 - **Boss 挑战**：标题页直接带一套固定构筑进入 Boss 战；不计入最高分与首通解锁。
 - **波间断点续跑**：每波开始存快照（构筑/经济/统计/血量），标题页可继续；死亡、通关或开新标准局会清除。
 - **结算评价**：S/A/B/C 档位、新纪录差值；每日挑战另记今日纪录。
+- **平衡遥测**：每局写入 `user://balance_runs.jsonl`，可用 `TelemetryAnalyzer` 汇总胜率、时长、波次与 Boss TTK；静态基准见 `docs/BALANCE_REPORT.md`。
 
 ## 目录
 
@@ -77,7 +78,7 @@ scripts/ui/         HUD、黑市、遗物、协议、操作说明弹窗
 scripts/stages/     场地机关与章节 Boss 行为（注册表挂接）
 scripts/systems/    黑市经济、协议规则、评价、教练提示、预热
 scripts/autoload/   GameData / 音频 / 存档
-tests/              七套无头回归套件
+tests/              九套无头回归套件
 tools/              Web 服务、性能探针、套件门禁、字体子集脚本
 docs/               关卡/敌人/Boss/美术/性能与扩展文档
 ```
