@@ -95,6 +95,11 @@ func on_boss_act_changed(act: int, def: Dictionary, boss: EnemyActor, arena: Com
 		plugin.on_boss_act_changed(act, def, boss, arena)
 
 
+func on_abyss_boss_parry(boss: EnemyActor, arena: CombatArena) -> void:
+	for plugin in _active:
+		plugin.on_abyss_boss_parry(boss, arena)
+
+
 func is_wave_clear_blocked() -> bool:
 	for plugin in _active:
 		if plugin.is_wave_clear_blocked():
