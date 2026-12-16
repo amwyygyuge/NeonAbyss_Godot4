@@ -9,9 +9,9 @@ const SECTIONS: Array[Dictionary] = [
 		"rows": [
 			{"keys": "WASD / 左摇杆", "action": "移动"},
 			{"keys": "J / X", "action": "太刀三段斩（点按；命中回复副手弹药）"},
-			{"keys": "K / A", "action": "闪避；穿越红光与预警圈规避伤害"},
-			{"keys": "L（按住）/ LB", "action": "弧盾格挡；前摇金光时按下为精准弹反"},
-			{"keys": "F / A", "action": "与终端、黑市交互"},
+			{"keys": "K / A", "action": "迎击闪避，完美闪避后按 J / X 追击"},
+			{"keys": "L / LB", "action": "黄光转白时按下弹反，按住维持格挡"},
+			{"keys": "F / A", "action": "可先逛黑市，选择路线后结束整备"},
 		],
 	},
 	{
@@ -69,7 +69,7 @@ func _ready() -> void:
 	vbox.add_child(hdr)
 
 	var hint := Label.new()
-	hint.text = "战斗循环：J 连斩 → 黄光按 L 弹反 → 失衡按 U 斩杀 → F 进黑市补给\n键鼠与手柄可混用；L 需按住维持弧盾。"
+	hint.text = "J 连斩 → 黄光转白时按 L 弹反 → U 失衡重创或残血斩杀\n红光无法格挡，命中前按 K 闪避。"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	host._style_label(hint, 12, Color(0.66, 0.82, 0.94), 2)

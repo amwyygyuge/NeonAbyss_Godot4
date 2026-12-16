@@ -12,9 +12,11 @@ const TEST_SAVE := "user://balance_regression_isolated.cfg"
 const TEST_TELEMETRY := "user://balance_test_telemetry.jsonl"
 const BASELINE_JSON := "user://balance_baseline.json"
 const TEST_RUN_TELEMETRY := "user://balance_live_run.jsonl"
+const SuiteTelemetry = preload("res://tests/suite_telemetry.gd")
 
 
 func _ready() -> void:
+	SuiteTelemetry.isolate()
 	call_deferred("_run")
 
 
@@ -41,8 +43,10 @@ func _run() -> void:
 	arena.set_process(false)
 
 	check(arena.telemetry != null, "standard run creates a RunTelemetry session")
+	check(is_equal_approx(arena.combat_seconds, 0.0), "new run starts the unscaled combat clock at zero")
 
 	_test_telemetry_roundtrip()
+	_test_telemetry_semantics()
 	_test_contact_damage()
 
 	BalanceAnalyzer.make_reference_player(player)
@@ -95,14 +99,21 @@ func _test_telemetry_roundtrip() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_TELEMETRY))
 	var telemetry := RunTelemetry.new()
 	telemetry.write_path = TEST_TELEMETRY
+	telemetry.clock = func() -> float: return 40.0
+	telemetry.combat_clock = func() -> float: return 12.5
 	telemetry.begin_run({"mode": "test", "seed": 1, "stage_id": "stage_sector09_helipad", "protocols": [], "protocol_heat": 0, "assist": false})
+	check(telemetry.source == RunTelemetry.SOURCE_HUMAN, "run defaults to the human source")
 	telemetry.record("probe", {"value": 7})
 	var ok: bool = telemetry.commit({"victory": true, "wave": 7})
 	check(ok, "telemetry commit writes a JSONL record")
+	telemetry.mark_debug("test_skip")
+	check(telemetry.source == RunTelemetry.SOURCE_DEBUG, "debug hook flips the run source to debug")
+	check(telemetry.commit({"victory": false, "wave": 2}), "debug run still commits")
 	var file := FileAccess.open(TEST_TELEMETRY, FileAccess.READ)
 	check(file != null, "telemetry file exists")
 	if file != null:
 		var first: String = file.get_line()
+		var second: String = file.get_line()
 		file.close()
 		var parsed: Variant = JSON.parse_string(first)
 		check(parsed is Dictionary, "telemetry line parses as JSON object")
@@ -111,13 +122,153 @@ func _test_telemetry_roundtrip() -> void:
 			check(int(data.get("schema", 0)) == RunTelemetry.SCHEMA_VERSION, "telemetry schema version is recorded")
 			check(data.get("events", []) is Array and (data.get("events", []) as Array).size() == 1, "telemetry events are recorded")
 			check(bool((data.get("summary", {}) as Dictionary).get("victory", false)), "telemetry summary is recorded")
+			check(str(data.get("source", "")) == RunTelemetry.SOURCE_HUMAN, "finished record carries the run source")
+			check(not bool(data.get("continuation", true)), "standard run is not a continuation")
+			check(is_equal_approx(float(data.get("duration_sec", -1.0)), 40.0), "world clock elapsed is recorded as duration_sec")
+			check(is_equal_approx(float(data.get("combat_sec", -1.0)), 12.5), "unscaled combat clock is recorded separately")
+			var events: Array = data.get("events", [])
+			if events.size() == 1 and events[0] is Dictionary:
+				var probe: Dictionary = events[0]
+				check(is_equal_approx(float(probe.get("t", -1.0)), 40.0), "events keep the world-clock timestamp in t")
+				check(is_equal_approx(float(probe.get("c", -1.0)), 12.5), "events keep the combat-clock timestamp in c")
+		var debug_parsed: Variant = JSON.parse_string(second)
+		check(debug_parsed is Dictionary, "debug record appends as a second line")
+		if debug_parsed is Dictionary:
+			var debug_data: Dictionary = debug_parsed
+			check(str(debug_data.get("source", "")) == RunTelemetry.SOURCE_DEBUG, "debug run is re-tagged on commit")
+			var debug_kinds: Array[String] = []
+			for event in debug_data.get("events", []):
+				if event is Dictionary:
+					debug_kinds.append(str((event as Dictionary).get("kind", "")))
+			check(debug_kinds.has("debug"), "debug run records the hook that tainted it")
+	_test_telemetry_event_cap()
+
+
+func _test_telemetry_event_cap() -> void:
+	var telemetry := RunTelemetry.new()
+	telemetry.begin_run({"mode": "test"})
+	telemetry.clock = func() -> float: return 1.0
+	telemetry.combat_clock = func() -> float: return -1.0
+	for i in range(RunTelemetry.MAX_EVENTS + 5):
+		telemetry.record("kill", {"i": i})
+	telemetry.record("run_end", {"victory": false})
+	var record: Dictionary = telemetry.finalize({"victory": false})
+	var events: Array = record.get("events", [])
+	check(events.size() == RunTelemetry.MAX_EVENTS + 1, "settlement events bypass the event cap")
+	check(int(record.get("dropped_events", 0)) == 5, "overflowing events are counted as dropped")
+	check(str((events[events.size() - 1] as Dictionary).get("kind", "")) == "run_end", "run_end survives a flooded event buffer")
+	check(is_equal_approx(float(record.get("combat_sec", 0.0)), -1.0), "missing combat clock is unknown, not zero seconds")
+
+
+func _test_telemetry_semantics() -> void:
+	var victory: Dictionary = _fake_record(RunTelemetry.SOURCE_HUMAN, false, true, 600.0, 300.0, [
+		{"t": 500.0, "c": 240.0, "kind": "boss_start", "data": {}},
+		{"t": 580.0, "c": 280.0, "kind": "boss_kill", "data": {"boss": "boss_cthulhu_os"}},
+		{"t": 700.0, "c": 300.0, "kind": "run_end", "data": {"victory": true}},
+	])
+	var defeat: Dictionary = _fake_record(RunTelemetry.SOURCE_HUMAN, false, false, 420.0, 210.0, [
+		{"t": 300.0, "c": 150.0, "kind": "boss_start", "data": {}},
+		{"t": 400.0, "c": 200.0, "kind": "player_death", "data": {"survived": 180.0}},
+		{"t": 420.0, "c": 210.0, "kind": "run_end", "data": {"victory": false}},
+	])
+	var continuation: Dictionary = _fake_record(RunTelemetry.SOURCE_HUMAN, true, true, 500.0, 250.0, [
+		{"t": 500.0, "c": 250.0, "kind": "run_end", "data": {"victory": true}},
+	])
+	var bot: Dictionary = _fake_record(RunTelemetry.SOURCE_BOT, false, true, 900.0, 450.0, [
+		{"t": 100.0, "c": 50.0, "kind": "boss_start", "data": {}},
+		{"t": 400.0, "c": 200.0, "kind": "boss_kill", "data": {}},
+		{"t": 900.0, "c": 450.0, "kind": "run_end", "data": {"victory": true}},
+	])
+	var debug: Dictionary = _fake_record(RunTelemetry.SOURCE_DEBUG, false, false, 300.0, 90.0, [
+		{"t": 120.0, "c": 40.0, "kind": "player_death", "data": {"survived": 60.0}},
+		{"t": 300.0, "c": 90.0, "kind": "run_end", "data": {"victory": false}},
+	])
+	var legacy: Dictionary = {
+		"schema": 1,
+		"mode": "standard",
+		"duration_sec": 700.0,
+		"events": [
+			{"t": 500.0, "kind": "boss_start", "data": {}},
+			{"t": 700.0, "kind": "run_end", "data": {"victory": true}},
+		],
+		"summary": {"victory": true, "elapsed": 700.0, "wave": 7, "route": "cyber"},
+	}
+	var records: Array[Dictionary] = [victory, defeat, continuation, bot, debug, legacy]
+
+	var human: Dictionary = TelemetryAnalyzer.summarize(records)
+	check(int(human.get("runs", 0)) == 2, "default summary keeps only clean human runs")
+	check(int(human.get("victories", 0)) == 1 and int(human.get("defeats", 0)) == 1, "default summary splits victories and defeats")
+	check(is_equal_approx(float(human.get("win_rate", 0.0)), 0.5), "default win rate uses only clean human runs")
+	check(int(human.get("excluded", 0)) == 4, "bot/debug/continuation/unknown runs are reported as excluded")
+	var sources: Dictionary = human.get("sources", {})
+	check(int(sources.get(RunTelemetry.SOURCE_HUMAN, 0)) == 3, "source census counts every human record including continuations")
+	check(int(sources.get(RunTelemetry.SOURCE_BOT, 0)) == 1 and int(sources.get(RunTelemetry.SOURCE_DEBUG, 0)) == 1, "source census counts bot and debug runs")
+	check(int(sources.get(RunTelemetry.SOURCE_UNKNOWN, 0)) == 1, "legacy records without a source are counted as unknown")
+	check(int(human.get("continuation_runs", 0)) == 1, "continuation runs are reported separately")
+	check(is_equal_approx(float(human.get("avg_duration_sec", 0.0)), 510.0), "world duration averages the world clock")
+	check(is_equal_approx(float(human.get("avg_combat_sec", 0.0)), 255.0), "combat duration averages the unscaled clock")
+	check(int(human.get("combat_samples", 0)) == 2, "only runs with a combat clock feed the combat average")
+	check(int(human.get("boss_ttk_samples", 0)) == 1, "victory boss TTK needs a concrete boss kill")
+	check(is_equal_approx(float(human.get("boss_ttk_avg", 0.0)), 40.0), "victory boss TTK runs from boss_start to the kill frame")
+	check(not is_equal_approx(float(human.get("boss_ttk_avg", 0.0)), 200.0), "victory boss TTK does not borrow the run_end timestamp")
+	check(is_equal_approx(float(human.get("boss_ttk_world_avg", 0.0)), 80.0), "world-clock boss TTK is reported alongside the combat one")
+	check(int(human.get("boss_survival_samples", 0)) == 1, "defeat boss survival is counted separately from TTK")
+	check(is_equal_approx(float(human.get("boss_survival_avg", 0.0)), 50.0), "defeat boss survival ends at the player death clock")
+	check(int(human.get("survival_samples", 0)) == 1, "defeat survival has its own sample count")
+	check(is_equal_approx(float(human.get("avg_survival_sec", 0.0)), 180.0), "defeat survival uses the recorded survival seconds, not the run duration")
+	check(int(human.get("boss_ttk_legacy_samples", 0)) == 0, "legacy run_end TTK never leaks into the clean average")
+
+	var all_runs: Dictionary = TelemetryAnalyzer.summarize(records, TelemetryAnalyzer.FILTER_ALL)
+	check(int(all_runs.get("runs", 0)) == 6, "all filter keeps every record")
+	check(int(all_runs.get("boss_ttk_samples", 0)) == 2, "all filter includes bot boss kills")
+	check(is_equal_approx(float(all_runs.get("boss_ttk_avg", 0.0)), (40.0 + 150.0) * 0.5), "bot TTK is averaged only when explicitly requested")
+
+	var bot_only: Dictionary = TelemetryAnalyzer.summarize(records, RunTelemetry.SOURCE_BOT)
+	check(int(bot_only.get("runs", 0)) == 1, "bot filter selects bot runs only")
+	check(is_equal_approx(float(bot_only.get("boss_ttk_avg", 0.0)), 150.0), "bot filter reports its own boss TTK")
+
+	var debug_only: Dictionary = TelemetryAnalyzer.summarize(records, RunTelemetry.SOURCE_DEBUG)
+	check(int(debug_only.get("runs", 0)) == 1 and int(debug_only.get("defeats", 0)) == 1, "debug filter selects debug runs only")
+
+	var unknown_only: Dictionary = TelemetryAnalyzer.summarize(records, RunTelemetry.SOURCE_UNKNOWN)
+	check(int(unknown_only.get("runs", 0)) == 1, "unknown filter selects legacy records")
+	check(int(unknown_only.get("boss_ttk_samples", 0)) == 0, "legacy records produce no clean boss TTK sample")
+	check(int(unknown_only.get("boss_ttk_legacy_samples", 0)) == 1, "legacy records fall back to a clearly labelled run_end span")
+	check(is_equal_approx(float(unknown_only.get("boss_ttk_legacy_avg", 0.0)), 200.0), "legacy fallback span is boss_start to run_end")
+	check(int(unknown_only.get("combat_samples", 0)) == 0, "legacy records without a combat clock are not counted as zero-second combat")
+
+	var no_records: Array[Dictionary] = []
+	var empty: Dictionary = TelemetryAnalyzer.summarize(no_records)
+	check(int(empty.get("runs", 0)) == 0 and is_equal_approx(float(empty.get("win_rate", 1.0)), 0.0), "empty input yields a zero summary")
+	check(TelemetryAnalyzer.format_report(empty).contains("Boss TTK"), "empty summary still formats a report")
+	check(TelemetryAnalyzer.format_report(human).contains("实战时长"), "report shows the unscaled combat duration")
+
+
+func _fake_record(source: String, continuation: bool, victory: bool, duration: float, combat: float, events: Array) -> Dictionary:
+	return {
+		"schema": RunTelemetry.SCHEMA_VERSION,
+		"mode": "standard",
+		"source": source,
+		"continuation": continuation,
+		"duration_sec": duration,
+		"combat_sec": combat,
+		"events": events.duplicate(true),
+		"summary": {
+			"victory": victory,
+			"elapsed": duration,
+			"wave": 7,
+			"route": "cyber",
+			"source": source,
+			"continuation": continuation,
+		},
+	}
 
 
 func _test_contact_damage() -> void:
 	arena._clear_entities()
 	player.reset_for_run()
 	player.hp = 100.0
-	player.san = 60.0
+	player.san = PlayerActor.SAN_INITIAL
 	player._san_route = PlayerActor.SanRoute.LIMINAL
 	player.invuln_timer = 0.0
 	player.contact_invuln_timer = 0.0
@@ -128,7 +279,7 @@ func _test_contact_damage() -> void:
 	var hp_before: float = player.hp
 	check(enemy.try_contact_hit(player, arena), "contact hit applies on overlap")
 	check(player.hp < hp_before, "contact hit reduces HP")
-	check(is_equal_approx(player.san, 60.0), "contact hit does not change SAN")
+	check(is_equal_approx(player.san, PlayerActor.SAN_INITIAL), "contact hit does not change SAN")
 	check(is_equal_approx(arena._style_pts, style_before), "contact hit does not drop style")
 	check(not enemy.try_contact_hit(player, arena), "enemy contact cooldown blocks immediate second tick")
 	player.contact_invuln_timer = 0.0
@@ -214,10 +365,19 @@ func _test_live_run_telemetry() -> void:
 			check(str(summary.get("mode", "")) == "standard", "finished run telemetry records mode")
 			check(str(summary.get("run_mode", "")) == "standard", "finished run summary records run mode")
 			check((data.get("events", []) as Array).size() > 0, "finished run telemetry contains events")
+			check(str(data.get("source", "")) == RunTelemetry.SOURCE_HUMAN, "live run telemetry records the human source")
+			check(is_equal_approx(float(data.get("combat_sec", -1.0)), arena.combat_seconds), "live run telemetry records the combat clock")
+			check(float(summary.get("combat_sec", -1.0)) >= 0.0, "live run summary reports combat seconds")
+			check(float(summary.get("survival_sec", -1.0)) >= 0.0, "live run summary reports survival seconds")
+	check(str(RunTelemetry.default_source()) == RunTelemetry.SOURCE_HUMAN, "default_source stays human unless a tool overrides it")
 	var summary: Dictionary = TelemetryAnalyzer.summarize_file(TEST_RUN_TELEMETRY)
 	check(int(summary.get("runs", 0)) == 1, "telemetry analyzer reads finished runs")
 	check(int(summary.get("victories", 0)) == 1 and is_equal_approx(float(summary.get("win_rate", 0.0)), 1.0), "telemetry analyzer computes win rate")
 	check(float(summary.get("avg_duration_sec", 0.0)) >= 0.0, "telemetry analyzer reports duration")
+	check(int(summary.get("combat_samples", 0)) == 1, "telemetry analyzer counts runs with a combat clock")
+	check(int(summary.get("boss_ttk_samples", 0)) == 0, "a run without a boss kill contributes no boss TTK sample")
+	check(str(summary.get("source_filter", "")) == RunTelemetry.SOURCE_HUMAN, "analyzer defaults to the human source filter")
+	check(int(summary.get("excluded", -1)) == 0, "clean human run is not excluded by default")
 
 
 func get_upgrade(id: String) -> Dictionary:

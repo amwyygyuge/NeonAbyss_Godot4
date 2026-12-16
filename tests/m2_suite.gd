@@ -7,8 +7,10 @@ var game: Node
 var arena: CombatArena
 var player: PlayerActor
 const SAVE := "user://m2_regression_isolated.cfg"
+const SuiteTelemetry = preload("res://tests/suite_telemetry.gd")
 
 func _ready() -> void:
+	SuiteTelemetry.isolate()
 	call_deferred("_run")
 
 func check(ok: bool, label: String) -> void:
@@ -39,6 +41,21 @@ func clean() -> void:
 	player.crit_chance = 0.0
 	arena._hitstop_timer = 0.0
 	arena._slowmo_timer = 0.0
+
+func _take_upgraded_supply() -> void:
+	player.max_sidearm_ammo = 140.0
+	player.max_guard_energy = 160.0
+	player.sidearm_ammo = 0.0
+	player.guard_energy = 1.0
+	for item in arena._interactables:
+		if item.payload.terminal_id == "supply_cache":
+			arena._nearest_interactable = item
+	check(arena.try_interact(), "supply cache is available before wave four")
+	check(player.sidearm_ammo == 140.0 and player.guard_energy == 160.0, "supply fills upgraded capacities above 100")
+	check(arena._interactables.all(func(item: RoomInteractable) -> bool: return item.consumed), "taking supply closes the market")
+	game._levelup_lock_timer = 0.0
+	game._on_upgrade_chosen(game._current_choices[0])
+
 
 func _run() -> void:
 	seed(2204)
@@ -193,10 +210,12 @@ func _run() -> void:
 	m.reset()
 	player.reset_for_run()
 	player.pos2d = Vector2(100, 0)
-	player._dash_timer = 0.2
+	player.invuln_timer = 0.0
+	player.try_phase_dash(Vector2.RIGHT, arena)
 	m.trigger_dream_tide(arena)
 	m.step(0.01, arena)
 	check(player.hp == PlayerActor.BASE_MAX_HP, "dash crosses tide safely")
+	check(player.wave_charges == 1, "precise tide crossing earns one wave charge")
 
 	m.reset()
 	player.reset_for_run()
@@ -211,14 +230,22 @@ func _run() -> void:
 	arena.force_spawn_boss()
 	var boss: EnemyActor = arena._boss_ref
 	check(boss is CthulhuBoss, "dedicated boss subclass")
-	arena._apply_damage_to_enemy(boss, boss.max_hp * 0.51, Vector2.RIGHT, false, Color.WHITE, 0)
-	check(m.eye_active and m.eye_hp == 420, "HP50 opens420HP eye")
+	arena._apply_damage_to_enemy(boss, boss.max_hp * 0.45, Vector2.RIGHT, false, Color.WHITE, 0)
+	check(m.eye_active and m.eye_hp == 420, "entering act 2 opens420HP eye")
+	check(boss.is_damage_immune() and boss.phase_invuln_timer > 2.0, "HP50 crossing opens phase-shift invulnerability")
+	boss.phase_invuln_timer = 0.0
 	player.aim_dir = (boss.pos2d - player.pos2d).normalized()
 	player.pos2d = Vector2(200, 0)
 	player.aim_dir = (boss.pos2d - player.pos2d).normalized()
 	san0 = player.san
 	m.step(0.5, arena)
 	check(is_equal_approx(san0 - player.san, 3.5), "facing boss drains7SAN/s")
+	player.aim_dir = (boss.pos2d - player.pos2d).normalized()
+	player.move_intent = -(boss.pos2d - player.pos2d).normalized()
+	san0 = player.san
+	m.step(0.5, arena)
+	check(player.san == san0, "backing away turns the back and avoids gaze drain")
+	player.move_intent = Vector2.ZERO
 	player.aim_dir = -player.aim_dir
 	san0 = player.san
 	m.step(0.5, arena)
@@ -315,10 +342,15 @@ func _run() -> void:
 			check(it.kind != "weapon_overclock_core", "no weapon core wave " + str(wave_no))
 			shop_found = shop_found or it.kind == "black_market_shop"
 		check(shop_found, "black market retained wave " + str(wave_no))
-		arena.advance_after_terminal_reward()
+		if wave_no == 3:
+			_take_upgraded_supply()
+		else:
+			arena.advance_after_terminal_reward()
 	check(arena.director.state == RunDirector.StageState.BOSS_FIGHT and arena.director.wave_number == 7, "6 normal plus boss wave7")
 	boss = arena._boss_ref
 	arena._apply_damage_to_enemy(boss, 100000, Vector2.RIGHT, false, Color.WHITE, 0)
+	check(game.state == game.GameState.PLAYING and arena.director.state == RunDirector.StageState.VICTORY, "boss defeat enters victory beat before result screen")
+	arena._tick_victory_beat(CombatArena.VICTORY_BEAT_SEC)
 	check(game.state == game.GameState.GAME_OVER, "boss defeat actual result screen")
 	check(SaveManager.is_relic_unlocked("relic_cthulhu_eye") and SaveManager.is_weapon_unlocked("rail_cannon"), "CH1 clear horizontal rewards")
 	player.reset_for_run()

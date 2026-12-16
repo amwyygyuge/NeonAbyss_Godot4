@@ -17,7 +17,7 @@ signal xp_changed(xp: int, xp_next: int, level: int)
 signal level_up_requested(level: int)
 signal aim_mode_changed(is_forward: bool)
 signal primary_weapon_changed(active_id: String, weapon_order: Array[String])
-signal combat_meters_changed(ammo: float, max_ammo: float, guard: float, max_guard: float, overdrive: float, od_active: bool, waves: int, exec_ready: bool)
+signal combat_meters_changed(ammo: float, max_ammo: float, guard: float, max_guard: float, overdrive: float, od_active: bool, waves: int, exec_ready: bool, is_cyber_ult: bool)
 signal died()
 signal clean_parry()
 
@@ -49,15 +49,19 @@ const PRESS_EXECUTE: String = "execute"
 const PRESS_OVERDRIVE: String = "overdrive"
 const BUFFERED_PRESS_ACTIONS: Array[String] = [PRESS_DASH, PRESS_GUARD, PRESS_EXECUTE, PRESS_OVERDRIVE]
 
+## 开局 SAN：落在滞回带正中，新局既不是精密义体也不是深渊狂化。
+const SAN_INITIAL: float = 50.0
 ## 滞回 SAN 区间：高 SAN 慢节奏（精密义体） vs 中 SAN 过渡区 vs 低 SAN 高节奏（深渊狂化）。
-const SAN_CYBER_ENTER: float = 70.0
-const SAN_CYBER_EXIT: float = 62.0
+const SAN_CYBER_ENTER: float = 65.0
+const SAN_CYBER_EXIT: float = 58.0
 const SAN_ABYSS_ENTER: float = 35.0
 const SAN_ABYSS_EXIT: float = 42.0
 const CYBER_FIREWALL_CD: float = 8.0
 ## 路线切换时芯片效率的神经重构时间：避免 1 点 SAN 直接腰斩整套构筑。
 const CHIP_EFF_TRANSITION_SEC: float = 1.5
 const CHIP_EFF_RECOMPUTE_STEP: float = 0.02
+## 收敛容差：让末帧的亚阈值残余也能落地一次重算，30/60/120fps 收敛一致。
+const CHIP_EFF_SNAP_EPSILON: float = 0.001
 const ABYSS_DAMAGE_TAKEN_MULT: float = 1.15
 const CYBER_GUARD_REGEN_MULT: float = 1.25
 const ABYSS_GUARD_REGEN_MULT: float = 0.70
@@ -70,11 +74,14 @@ var pos2d: Vector2 = Vector2.ZERO
 var max_hp: float = BASE_MAX_HP
 var hp: float = BASE_MAX_HP
 var max_san: float = 100.0
-var san: float = 60.0
+var san: float = SAN_INITIAL
 var _san_route: int = SanRoute.LIMINAL
 var _cyber_firewall_cd: float = 0.0
 var _chip_eff_cyber: float = 0.5
 var _chip_eff_eldritch: float = 0.5
+## 上一次真正参与属性重算的芯片效率；滞回/路由切换后由它决定下次重算时机。
+var _applied_chip_eff_cyber: float = 0.5
+var _applied_chip_eff_eldritch: float = 0.5
 var xp: int = 0
 var xp_next: int = 75
 var level: int = 1
@@ -173,6 +180,8 @@ var soft_lock_mode: SoftLockMode = DEFAULT_SOFT_LOCK_MODE
 var aim_dir: Vector2 = Vector2.RIGHT
 var facing_angle: float = 0.0
 var _move_facing: Vector2 = Vector2.RIGHT
+## 本帧实际移动意图（无输入时为零向量）；沉眠之眼用"背离 Boss 撤离"判定背身。
+var move_intent: Vector2 = Vector2.ZERO
 
 # Discrete melee combo input & dash counter (legacy charge fields stay inert)
 var _combo_step: int = 0
@@ -184,6 +193,13 @@ var _iai_charging: bool = false
 
 # Dash
 var dash_cooldown: float = 0.95
+const PHASE_DASH_DURATION := 0.18
+const PERFECT_DODGE_WINDOW := 0.10
+const PURSUIT_DURATION := 0.85
+const PURSUIT_DAMAGE_MULT := 1.40
+var _has_dodged_hit := false
+var _pursuit_remaining := 0.0
+
 var _dash_cd_timer: float = 0.0
 var _dash_timer: float = 0.0
 var _dash_dir: Vector2 = Vector2.RIGHT
@@ -663,11 +679,13 @@ func reset_for_run() -> void:
 	max_hp = BASE_MAX_HP
 	hp = BASE_MAX_HP
 	max_san = 100.0
-	san = 60.0
+	san = SAN_INITIAL
 	_san_route = SanRoute.LIMINAL
 	_cyber_firewall_cd = 0.0
 	_chip_eff_cyber = 0.5
 	_chip_eff_eldritch = 0.5
+	_applied_chip_eff_cyber = 0.5
+	_applied_chip_eff_eldritch = 0.5
 	_sync_visual_form(false)
 	xp = 0
 	xp_next = 75
@@ -732,7 +750,7 @@ func reset_for_run() -> void:
 
 	dash_cooldown = 0.95
 	_dash_cd_timer = 0.0
-	_dash_timer = 0.0
+	_reset_dash()
 	_combo_step = 0
 	_combo_reset_timer = 0.0
 	_attack_buffer_timer = 0.0
@@ -790,7 +808,7 @@ func reset_for_run() -> void:
 	_drone_synced_level = -1
 	unlocked_run_actions.clear()
 	guard_chassis_regen = 1.0
-	san = 60.0
+	san = SAN_INITIAL
 	_last_san_tier = get_san_route()
 	revive_available = false
 	revive_used = false
@@ -803,6 +821,7 @@ func reset_for_run() -> void:
 	soft_lock_mode = DEFAULT_SOFT_LOCK_MODE
 	aim_dir = Vector2.RIGHT
 	_move_facing = Vector2.RIGHT
+	move_intent = Vector2.ZERO
 	facing_angle = 0.0
 	active_melee_id = "cyber_katana"
 	active_relic_id = SaveManager.equipped_relic
@@ -827,7 +846,7 @@ func set_room_spawn(spawn_pos: Vector2) -> void:
 	weapon_mount.cancel_pending_melee()
 	pos2d = spawn_pos
 	position = Arena3DStage.to_world(pos2d, 0.0)
-	_dash_timer = 0.0
+	_reset_dash()
 	_exec_anim_timer = 0.0
 	_slash_anim_timer = 0.0
 	_slash_lunge_vel = Vector2.ZERO
@@ -861,6 +880,7 @@ func get_build_summary() -> Dictionary:
 		"dash_cd": get_effective_dash_cooldown(),
 		"max_sidearm_ammo": max_sidearm_ammo,
 		"max_guard_energy": max_guard_energy,
+		"route": get_san_route_label(),
 		"cyber_chip_eff": get_faction_chip_efficiency("cyber"),
 		"eldritch_chip_eff": get_faction_chip_efficiency("eldritch"),
 		"cyber_chip_status": get_faction_chip_status_text("cyber"),
@@ -880,11 +900,15 @@ func emit_all_hud_signals() -> void:
 	xp_changed.emit(xp, xp_next, level)
 	aim_mode_changed.emit(is_forward_lock_mode())
 	primary_weapon_changed.emit(active_primary_id, sidearm_loadout)
+	_emit_combat_meters()
+
+
+func _emit_combat_meters() -> void:
+	var is_active := is_overdrive()
+	var is_cyber_ult := is_hyperclock() if is_active else get_preferred_overdrive_is_hyperclock()
 	combat_meters_changed.emit(
-		sidearm_ammo, max_sidearm_ammo,
-		guard_energy, max_guard_energy,
-		overdrive_meter, is_overdrive(),
-		wave_charges, _exec_available_now
+		sidearm_ammo, max_sidearm_ammo, guard_energy, max_guard_energy,
+		overdrive_meter, is_active, wave_charges, _exec_available_now, is_cyber_ult
 	)
 
 
@@ -947,7 +971,8 @@ func is_abyss_overdrive() -> bool:
 	return overdrive_timer > 0.0 and overdrive_mode == OverdriveMode.ABYSS
 
 
-func _resolve_san_route(cur_route: int, cur_san: float) -> int:
+## 纯函数：给定当前路线与 SAN，返回滞回后的路线。卡面预览与真实切换共用同一套边界。
+static func _resolve_san_route(cur_route: int, cur_san: float) -> int:
 	if cur_san >= SAN_CYBER_ENTER:
 		return SanRoute.CYBER_SYNC
 	if cur_san <= SAN_ABYSS_ENTER:
@@ -957,6 +982,47 @@ func _resolve_san_route(cur_route: int, cur_san: float) -> int:
 	if cur_route == SanRoute.ABYSS_FRENZY and cur_san <= SAN_ABYSS_EXIT:
 		return SanRoute.ABYSS_FRENZY
 	return SanRoute.LIMINAL
+
+
+## 纯函数：某点 SAN 对应的路线（不读也不改当前状态），HUD 阈值与预览都用它。
+static func route_for_san(p_san: float) -> int:
+	return _resolve_san_route(SanRoute.LIMINAL, p_san)
+
+
+static func route_label_for(route: int) -> String:
+	if route == SanRoute.CYBER_SYNC:
+		return "精密义体"
+	if route == SanRoute.ABYSS_FRENZY:
+		return "深渊狂化"
+	return "边缘共振"
+
+
+## 纯函数：SAN 在低段带内的狂化深度（0..1），HUD 与镜头抖动共用。
+static func sweep_ratio_for_san(p_san: float) -> float:
+	if p_san <= SAN_ABYSS_ENTER:
+		return 1.0
+	if p_san >= SAN_ABYSS_EXIT:
+		return 0.0
+	return (SAN_ABYSS_EXIT - p_san) / (SAN_ABYSS_EXIT - SAN_ABYSS_ENTER)
+
+
+static func chip_efficiency_for_route(route: int, faction: String) -> float:
+	if faction == "cyber":
+		if route == SanRoute.CYBER_SYNC:
+			return 1.0
+		elif route == SanRoute.LIMINAL:
+			return 0.5
+		return 0.0
+	if route == SanRoute.ABYSS_FRENZY:
+		return 1.0
+	elif route == SanRoute.LIMINAL:
+		return 0.5
+	return 0.0
+
+
+## 只看不写：当前路线（不把滞回结果回写字段），预览/HUD 用。
+func peek_san_route() -> int:
+	return _resolve_san_route(_san_route, san)
 
 
 func get_san_route() -> int:
@@ -987,50 +1053,126 @@ func get_san_world_scale() -> float:
 	return 1.0
 
 
+## 只看不写：当前（可能仍在重构中的）芯片效率。
+func peek_chip_efficiency(faction: String) -> float:
+	return _chip_eff_cyber if faction == "cyber" else _chip_eff_eldritch
+
+
 func get_faction_chip_efficiency(faction: String) -> float:
 	return _chip_eff_cyber if faction == "cyber" else _chip_eff_eldritch
 
 
 func _target_chip_efficiency(faction: String) -> float:
-	var route: int = get_san_route()
-	if faction == "cyber":
-		if route == SanRoute.CYBER_SYNC:
-			return 1.0
-		elif route == SanRoute.LIMINAL:
-			return 0.5
-		return 0.0
-	if route == SanRoute.ABYSS_FRENZY:
-		return 1.0
-	elif route == SanRoute.LIMINAL:
-		return 0.5
-	return 0.0
+	return chip_efficiency_for_route(get_san_route(), faction)
 
 
 ## 显式校准/测试用：立即把芯片效率对齐当前路线。
 func snap_chip_efficiency_to_route() -> void:
 	_chip_eff_cyber = _target_chip_efficiency("cyber")
 	_chip_eff_eldritch = _target_chip_efficiency("eldritch")
+	_sync_applied_chip_efficiency()
 	_recompute_upgrade_stats()
 
 
+## 逐帧神经重构。收敛判定看「上次真正写进属性的效率」与当前效率的差值，
+## 而不是「本帧是否跨过目标」，所以 30 / 60 / 120fps 都在同一步数、同一时刻重算。
 func _step_chip_efficiency(delta: float) -> void:
-	var target_cyber: float = _target_chip_efficiency("cyber")
-	var target_eldritch: float = _target_chip_efficiency("eldritch")
-	var before_cyber: float = _chip_eff_cyber
-	var before_eldritch: float = _chip_eff_eldritch
+	if delta <= 0.0:
+		return
 	var step: float = delta / CHIP_EFF_TRANSITION_SEC
-	_chip_eff_cyber = move_toward(_chip_eff_cyber, target_cyber, step)
-	_chip_eff_eldritch = move_toward(_chip_eff_eldritch, target_eldritch, step)
-	var changed: bool = absf(_chip_eff_cyber - before_cyber) >= CHIP_EFF_RECOMPUTE_STEP
-	changed = changed or absf(_chip_eff_eldritch - before_eldritch) >= CHIP_EFF_RECOMPUTE_STEP
-	changed = changed or (is_equal_approx(_chip_eff_cyber, target_cyber) and not is_equal_approx(before_cyber, target_cyber))
-	changed = changed or (is_equal_approx(_chip_eff_eldritch, target_eldritch) and not is_equal_approx(before_eldritch, target_eldritch))
-	if changed:
-		_recompute_upgrade_stats()
+	_chip_eff_cyber = move_toward(_chip_eff_cyber, _target_chip_efficiency("cyber"), step)
+	_chip_eff_eldritch = move_toward(_chip_eff_eldritch, _target_chip_efficiency("eldritch"), step)
+	var drift: float = maxf(
+		absf(_chip_eff_cyber - _applied_chip_eff_cyber),
+		absf(_chip_eff_eldritch - _applied_chip_eff_eldritch)
+	)
+	if drift < CHIP_EFF_RECOMPUTE_STEP:
+		# 亚阈值残余也要落地：到达目标的那一帧必须写进属性，否则 30/60/120fps 收敛不一致。
+		if not _chip_efficiency_settled() or drift <= 0.0:
+			return
+	_recompute_upgrade_stats()
 
 
-func get_faction_chip_status_text(faction: String) -> String:
-	var eff: float = get_faction_chip_efficiency(faction)
+func _chip_efficiency_settled() -> bool:
+	return is_equal_approx(_chip_eff_cyber, _target_chip_efficiency("cyber")) \
+		and is_equal_approx(_chip_eff_eldritch, _target_chip_efficiency("eldritch"))
+
+
+func _sync_applied_chip_efficiency() -> void:
+	_applied_chip_eff_cyber = _chip_eff_cyber
+	_applied_chip_eff_eldritch = _chip_eff_eldritch
+
+
+## 卡面预览：只看不写。返回该卡装载后的预测 SAN / 路线，以及本次切换对芯片的影响。
+## 不写 SAN / 路线 / 芯片效率，也不触发重算，所以预览后无需回滚。
+func preview_upgrade_san(upg: Dictionary, stacks: Dictionary = {}) -> Dictionary:
+	# 预测用的是「当前构筑 + 这张卡」；stacks 只是覆盖来源（HUD 传入的面板快照），缺省读实时构筑。
+	var merged: Dictionary = upgrade_stacks.duplicate()
+	for key in stacks.keys():
+		merged[key] = int(stacks[key])
+	var uid: String = str(upg.get("id", ""))
+	if not uid.is_empty():
+		merged[uid] = int(merged.get(uid, 0)) + 1
+	var delta: float = preview_san_delta(upg)
+	var predicted_san: float = clampf(san + delta, 0.0, max_san)
+	var current_route: int = peek_san_route()
+	var predicted_route: int = _resolve_san_route(current_route, predicted_san)
+	var chips: Array[Dictionary] = []
+	for faction in ["cyber", "eldritch"]:
+		var now_eff: float = peek_chip_efficiency(faction)
+		var next_eff: float = chip_efficiency_for_route(predicted_route, faction)
+		chips.append({
+			"faction": faction,
+			"before": now_eff,
+			"after": next_eff,
+			"before_text": describe_chip_status(now_eff),
+			"after_text": describe_chip_status(next_eff),
+		})
+	var impact: Array[String] = []
+	for chip in chips:
+		var from_eff: float = float(chip["before"])
+		var to_eff: float = float(chip["after"])
+		var fac: String = str(chip["faction"])
+		var stacks_owned: int = count_faction_stacks(merged, fac)
+		if stacks_owned <= 0 or absf(to_eff - from_eff) < 0.001:
+			continue
+		# 激活/休眠/半激活的每一次跨档都摆出来，掉档是这张卡的隐性代价。
+		impact.append("%s芯片 ×%d %s→%s" % [
+			"蓝" if fac == "cyber" else "紫",
+			stacks_owned,
+			describe_chip_status(from_eff),
+			describe_chip_status(to_eff),
+		])
+	return {
+		"id": uid,
+		"delta": delta,
+		"predicted_san": predicted_san,
+		"route": predicted_route,
+		"route_label": route_label_for(predicted_route),
+		"route_changed": predicted_route != current_route,
+		"current_route_label": route_label_for(current_route),
+		"current_san": san,
+		"max_san": max_san,
+		"chips": chips,
+		"impact": impact,
+	}
+
+
+## 卡面预览：该卡装载后 SAN 会变成多少（含协议摇摆倍率、夹取与上限）。
+func preview_san_delta(upg: Dictionary) -> float:
+	return float(upg.get("san_delta", 0.0)) * protocols.san_swing_mult()
+
+
+func count_faction_stacks(p_stacks: Dictionary, faction: String) -> int:
+	var total: int = 0
+	for u in GameData.UPGRADES:
+		if str(u.get("faction", "cyber")) != faction:
+			continue
+		total += int(p_stacks.get(str(u["id"]), 0))
+	return total
+
+
+func describe_chip_status(eff: float) -> String:
 	if eff >= 0.99:
 		return "激活"
 	if eff <= 0.01:
@@ -1038,6 +1180,10 @@ func get_faction_chip_status_text(faction: String) -> String:
 	if absf(eff - 0.5) <= 0.02:
 		return "半激活50%"
 	return "重构中 %d%%" % int(round(eff * 100.0))
+
+
+func get_faction_chip_status_text(faction: String) -> String:
+	return describe_chip_status(get_faction_chip_efficiency(faction))
 
 
 func get_faction_bias() -> int:
@@ -1063,7 +1209,7 @@ func get_preferred_overdrive_is_hyperclock() -> bool:
 	var bias: int = get_faction_bias()
 	if bias != 0:
 		return bias > 0
-	return san >= 50.0
+	return san >= SAN_INITIAL
 
 
 func add_neural_mark(cnt: int = 1) -> void:
@@ -1122,8 +1268,12 @@ func get_madness_ratio() -> float:
 	if is_abyss_overdrive():
 		return 1.0
 	if get_san_route() == SanRoute.ABYSS_FRENZY or san <= SAN_ABYSS_EXIT:
-		return clampf((SAN_ABYSS_EXIT - san) / SAN_ABYSS_EXIT, 0.0, 1.0)
+		return sweep_ratio_for_san(san)
 	return 0.0
+
+
+func get_san_route_label() -> String:
+	return route_label_for(get_san_route())
 
 
 func get_san_state_label() -> String:
@@ -1131,13 +1281,7 @@ func get_san_state_label() -> String:
 		return "战术超频 %.1f 秒" % overdrive_timer
 	if is_abyss_overdrive():
 		return "深渊降临 %.1f 秒" % overdrive_timer
-	var route: int = get_san_route()
-	if route == SanRoute.CYBER_SYNC:
-		return "精密义体"
-	elif route == SanRoute.ABYSS_FRENZY:
-		return "深渊狂化"
-	else:
-		return "边缘共振"
+	return get_san_route_label()
 
 
 func get_effective_damage_mult() -> float:
@@ -1251,6 +1395,12 @@ func get_effective_dash_cooldown() -> float:
 	return maxf(0.24, cd)
 
 
+func refill_combat_reserves() -> void:
+	sidearm_ammo = max_sidearm_ammo
+	guard_energy = max_guard_energy
+	emit_all_hud_signals()
+
+
 func add_sidearm_ammo(val: float) -> void:
 	sidearm_ammo = clampf(sidearm_ammo + val, 0.0, max_sidearm_ammo)
 
@@ -1264,6 +1414,12 @@ func consume_sidearm_ammo(cost: float) -> bool:
 
 func add_guard_energy(val: float) -> void:
 	guard_energy = clampf(guard_energy + val, 0.0, max_guard_energy)
+
+
+## 明确承诺满槽的奖励不参与战斗中的充能倍率计算。
+func fill_overdrive() -> void:
+	if not is_overdrive():
+		overdrive_meter = 100.0
 
 
 func add_overdrive(val: float) -> void:
@@ -1366,7 +1522,8 @@ func modify_san(delta_san: float, bypass_firewall: bool = false) -> void:
 	var new_route: int = get_san_route()
 	if new_route != _last_san_tier:
 		_last_san_tier = new_route
-		_recompute_upgrade_stats()
+		# 路由刚切换：重构从旧档开始，重算基准跟着当前效率走，避免重复重算。
+		_sync_applied_chip_efficiency()
 		_sync_visual_form(true)
 		if new_route == SanRoute.CYBER_SYNC:
 			AudioSfx.play("level_up", 0.05, -2.5)
@@ -1386,8 +1543,47 @@ func heal(amount: float) -> void:
 	hp_changed.emit(hp, max_hp)
 
 
+func _reset_dash() -> void:
+	_dash_timer = 0.0
+	_has_dodged_hit = false
+	_pursuit_remaining = 0.0
+
+
+func get_trail_color() -> Color:
+	match get_san_route():
+		SanRoute.CYBER_SYNC:
+			return GameData.COLOR_CYBER_CYAN
+		SanRoute.ABYSS_FRENZY:
+			return GameData.COLOR_ABYSS_PURPLE
+		_:
+			return GameData.COLOR_CYBER_WHITE
+
+
+## 接触税和处决无敌不走这条奖励路径。同一次冲刺穿过弹群只判定一次。
+func try_perfect_dodge(arena: Node) -> void:
+	if _has_dodged_hit or _dash_timer <= 0.0 or _dash_timer < PHASE_DASH_DURATION - PERFECT_DODGE_WINDOW:
+		return
+	if _exec_anim_timer > 0.0 or invuln_timer > 0.0 or _is_dead or god_mode:
+		return
+	_has_dodged_hit = true
+	_pursuit_remaining = PURSUIT_DURATION
+	add_wave_charge()
+	arena.on_perfect_dodge(_dash_dir)
+
+
+func consume_pursuit() -> bool:
+	if _pursuit_remaining <= 0.0:
+		return false
+	_pursuit_remaining = 0.0
+	return true
+
+
 func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker: Node = null, hit_dir: Vector2 = Vector2.ZERO) -> bool:
-	if _is_dead or god_mode or invuln_timer > 0.0 or is_dashing() or hp <= 0.0:
+	if is_dashing():
+		if amount > 0.0:
+			try_perfect_dodge(arena)
+		return false
+	if _is_dead or god_mode or invuln_timer > 0.0 or hp <= 0.0:
 		return false
 
 	# Compute direction from hero toward incoming attack source for 145 deg front-shield validation
@@ -1557,6 +1753,7 @@ func _scale_int_upgrade(total_raw: int, eff_scale: float) -> int:
 ## 方案 A 状态激活型软互斥重算引擎：
 ## 按当前 SAN 路线实时合成所有蓝/紫芯片的正收益与副作用（100%激活 / 50%半激活 / 0%休眠），零漂移且完全可逆。
 func _recompute_upgrade_stats() -> void:
+	_sync_applied_chip_efficiency()
 	var guard_lv: int = get_chassis_level("max_guard")
 	var ammo_lv: int = get_chassis_level("max_ammo")
 
@@ -1823,6 +2020,7 @@ func step_player(delta: float, arena: Node) -> void:
 
 	_second_dash_window = maxf(0.0, _second_dash_window - delta)
 	_dash_thrust_timer = maxf(0.0, _dash_thrust_timer - delta)
+	_pursuit_remaining = maxf(0.0, _pursuit_remaining - delta)
 	_quick_reload_timer = maxf(0.0, _quick_reload_timer - delta)
 	# Tick timers & lean passive regen
 	if invuln_timer > 0.0: invuln_timer -= delta
@@ -1899,6 +2097,7 @@ func step_player(delta: float, arena: Node) -> void:
 		move_vec = move_vec.normalized()
 		_last_move_vec = move_vec
 		_move_facing = move_vec
+	move_intent = move_vec if has_move_input else Vector2.ZERO
 
 	# 2. Pure-Keyboard Directional Smart Soft-Lock
 	var soft_target: Node3D = null
@@ -2030,7 +2229,7 @@ func step_player(delta: float, arena: Node) -> void:
 		_afterimage_timer -= delta
 		if _afterimage_timer <= 0.0:
 			_afterimage_timer = 0.028
-			_emit_afterimage(arena, GameData.COLOR_CYBER_CYAN)
+			_emit_afterimage(arena)
 	elif slash_active:
 		pos2d += (_slash_lunge_vel + move_vec * get_effective_speed() * 0.48) * delta
 	else:
@@ -2160,12 +2359,7 @@ func step_player(delta: float, arena: Node) -> void:
 	_meter_emit_timer -= delta
 	if _meter_emit_timer <= 0.0:
 		_meter_emit_timer = 0.05
-		combat_meters_changed.emit(
-			sidearm_ammo, max_sidearm_ammo,
-			guard_energy, max_guard_energy,
-			overdrive_meter, is_overdrive(),
-			wave_charges, _exec_available_now
-		)
+		_emit_combat_meters()
 
 
 func _update_riposte_visuals(delta: float, arena: Node) -> void:
@@ -2198,9 +2392,11 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 	aim_dir = dir
 	facing_angle = dir.angle()
 
-	var exec_after_col: Color = GameData.COLOR_ABYSS_CRIMSON if is_abyss_frenzy() else GameData.COLOR_CYBER_CYAN
-	for step_i in range(4):
-		var interp: Vector2 = start_pos.lerp(t_pos, float(step_i) / 4.0)
+	var exec_after_col := get_trail_color()
+	const AFTERIMAGES_BY_CHAIN := [3, 5, 7]
+	var trail_count: int = AFTERIMAGES_BY_CHAIN[_exec_chain_count] if in_chain_window else AFTERIMAGES_BY_CHAIN[0]
+	for step_i in range(trail_count):
+		var interp: Vector2 = start_pos.lerp(t_pos, float(step_i) / float(trail_count))
 		if arena.has_method("spawn_player_afterimage_3d"):
 			arena.call(
 				"spawn_player_afterimage_3d",
@@ -2268,13 +2464,9 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 		arena.call("resolve_flash_execution", start_pos, t_pos, dest, target, _exec_chain_count)
 
 
-func _emit_afterimage(arena: Node, col: Color) -> void:
+func _emit_afterimage(arena: Node) -> void:
 	if arena != null and arena.has_method("spawn_player_afterimage_3d"):
-		var eff_col: Color = col
-		if is_abyss_frenzy():
-			eff_col = GameData.COLOR_ABYSS_CRIMSON if is_abyss_overdrive() else GameData.COLOR_ABYSS_PURPLE
-		elif is_cyber_sync():
-			eff_col = GameData.COLOR_CYBER_CYAN
+		var eff_col := GameData.COLOR_ABYSS_CRIMSON if is_abyss_overdrive() else get_trail_color()
 		arena.call(
 			"spawn_player_afterimage_3d",
 			pos2d,
@@ -2446,11 +2638,24 @@ func apply_chassis_upgrade(chassis_id: String) -> bool:
 	emit_all_hud_signals()
 	return true
 
+## 读档恢复：按快照里的路线重建滞回起点（旧档没存路线就按 SAN 推断），再对齐芯片。
+## 少了这一步，从快照回到 SAN 40 会被当成「以 LIMINAL 为起点」重新判定，丢掉深渊路线的滞回。
+func restore_san_state(value: float, route_hint: int = -1) -> void:
+	san = clampf(value, 0.0, max_san)
+	_san_route = route_hint if route_hint >= 0 else route_for_san(san)
+	_last_san_tier = get_san_route()
+	_cyber_firewall_cd = 0.0
+	snap_chip_efficiency_to_route()
+	_sync_visual_form(true)
+	san_changed.emit(san, max_san, get_san_state_label())
+
+
+## 校准仪只在显式预设间跳：60 均衡 / 80 精密 / 25 狂化。
 func apply_san_calibration(target_san: float) -> bool:
 	if not has_run_action("act_san_preset") or target_san not in [60.0, 80.0, 25.0]:
 		return false
-	san = target_san
-	_san_route = _resolve_san_route(SanRoute.LIMINAL, san)
+	san = clampf(target_san, 0.0, max_san)
+	_san_route = route_for_san(san)
 	var new_route: int = get_san_route()
 	_last_san_tier = new_route
 	snap_chip_efficiency_to_route()
@@ -2497,7 +2702,8 @@ func try_phase_dash(direction: Vector2, arena: Node) -> bool:
 		_second_dash_window = 0.63
 	_attack_buffer_timer = 0.0
 	weapon_mount.cancel_pending_melee()
-	_dash_timer = 0.18
+	_dash_timer = PHASE_DASH_DURATION
+	_has_dodged_hit = false
 	_dash_cd_timer = get_effective_dash_cooldown()
 	if dash_haste_bonus > 0.0:
 		_dash_haste_timer = GameData.DASH_HASTE_WINDOW_SEC

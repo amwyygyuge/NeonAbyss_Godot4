@@ -1,7 +1,9 @@
 extends Node
 
 ## Commercial-Grade Audio Engine for NEON ABYSS:
-## - Dedicated AudioServer buses: Master -> BGM (with dynamic LowPass Ducking), Ambience, SFX, UI
+## - Dedicated AudioServer buses: Master -> BGM (with dynamic LowPass Ducking), Ambience, SFX, UI, Combat
+## - Dynamic combat mixing: hero cues (parry / execution / boss / overdrive) duck BGM, ambience and
+##   ordinary hits+pickups with a short attack, hold and smooth release, then the mix breathes back
 ## - Dual-deck true Crossfade BGM (Title / Battle / Boss)
 ## - Seamless stereo looping Rain-Night Ambience + dynamic Low-SAN Eldritch Whisper/Heartbeat layer
 ## - Interruptible Railgun Charge Pitch-Ramp channel + Pitch-Escalating XP Pickup Streak
@@ -13,7 +15,17 @@ const BUS_BGM := "BGM"
 const BUS_AMBIENCE := "Ambience"
 const BUS_SFX := "SFX"
 const BUS_UI := "UI"
+## 战斗高优先级总线：弹反/处决/BOSS/超载走这里，普通命中与拾取留在 SFX 上，
+## 于是"压低普通层"不会连英雄级 cue 一起压低。总线由 default_bus_layout.tres 静态声明
+## （Web 单线程运行时 AudioServer.add_bus() 会打断 Master→destination，不能动态加）。
+const BUS_COMBAT := "Combat"
 const SETTINGS_PATH := "user://audio_settings.cfg"
+
+## 三条独立发声池，互不抢占 voice。
+const POOL_SFX := "sfx"
+const POOL_UI := "ui"
+const POOL_COMBAT := "combat"
+const POOL_VOICES: Dictionary = {"sfx": 24, "ui": 6, "combat": 8}
 
 ## BGM 曲目表：加载与测试共用同一份路径。
 const BGM_PATHS: Dictionary = {
@@ -29,12 +41,20 @@ var master_volume: float = 1.0
 var bgm_volume: float = 0.90
 var sfx_volume: float = 0.80
 var ambience_volume: float = 0.72
+## 菜单/升级压低（原有）与战斗优先级压低（新增）分开累计，互不覆盖。
 var _bgm_duck_db: float = 0.0
+var _combat_duck: float = 0.0
+var _combat_duck_tween: Tween = null
+var _combat_bus: String = BUS_SFX
+var _combat_bus_dedicated: bool = false
 
-var _sfx_players: Array[AudioStreamPlayer] = []
-var _sfx_cursor: int = 0
-var _ui_players: Array[AudioStreamPlayer] = []
-var _ui_cursor: int = 0
+var _pools: Dictionary = {}
+var _pool_keys: Dictionary = {}
+var _pool_cursor: Dictionary = {}
+
+# 轻斩三连段计数：由 call site 每次挥击调一次（不是每个被命中敌人一次）
+var _slash_step: int = 0
+var _last_slash_ms: int = -9999
 
 ## 每首曲一条常驻 deck：切曲只改音量，不在输入/切场路径上新建 playback。
 ## Web 单线程里 AudioStreamMP3 首次 play() 会同步解码整曲（实测 1.3-1.6s），
@@ -104,6 +124,13 @@ const _SFX_COOLDOWN_MS: Dictionary = {
 	"ui_hover": 55,
 	"ui_click": 40,
 	"tentacle": 80,
+	# 英雄级 cue：只防同帧/同链重复叠放，不拖慢响应
+	"parry": 40,
+	"execute": 90,
+	"boss_alarm": 320,
+	"overdrive": 240,
+	"iai_slash": 60,
+	"guard_block": 70,
 }
 
 # Per-SFX balanced gain & pitch tuning over BGM + Ambience
@@ -158,6 +185,56 @@ const _SFX_TUNING: Dictionary = {
 	"defeat": {"pitch": 1.0, "db": -0.5},
 }
 
+# --- 动态战斗混音：优先级 / 限声 / 闪避式压低 ---
+
+const PRIORITY_ACCENT: int = 1
+const PRIORITY_HERO: int = 2
+
+## 0 = 普通层（可被压低），1 = 战斗重音，2 = 英雄级（弹反/处决/BOSS/超载）。
+## 只按音效名分级，调用点无需改签名即可获得新的混音层级与发声池。
+const _CUE_PRIORITY: Dictionary = {
+	"parry": PRIORITY_HERO,
+	"execute": PRIORITY_HERO,
+	"boss_alarm": PRIORITY_HERO,
+	"overdrive": PRIORITY_HERO,
+	"stagger_break": PRIORITY_ACCENT,
+	"iai_slash": PRIORITY_ACCENT,
+	"heavy_kill": PRIORITY_ACCENT,
+	"guard_block": PRIORITY_ACCENT,
+	# 注意：crit_hit 刻意留在普通层——暴击率高的 build 会每秒触发多次，
+	# 每一下都压低 BGM 会变成持续泵动；暴击本身已比普通命中高 ~6 dB。
+}
+
+const VOICE_LIMIT_DEFAULT: int = 3
+## 同类音效同时发声上限：英雄级更严格，避免同帧三四个弹反叠成糊墙。
+const _VOICE_LIMIT: Dictionary = {
+	"parry": 2,
+	"execute": 2,
+	"boss_alarm": 1,
+	"overdrive": 1,
+	"stagger_break": 2,
+	"iai_slash": 2,
+	"crit_hit": 2,
+	"guard_block": 2,
+	"katana_deflect": 2,
+	"hit": 3,
+}
+
+## 压低深度（dB，以优先级满额时为准）与曲线时间。
+const COMBAT_BGM_DUCK_DB: float = -5.0
+const COMBAT_SFX_DUCK_DB: float = -2.8
+const COMBAT_AMB_DUCK_DB: float = -3.2
+const DUCK_ATTACK_SEC: float = 0.045
+const DUCK_RELEASE_SEC: float = 0.55
+const DUCK_HOLD_HERO: float = 0.34
+const DUCK_HOLD_ACCENT: float = 0.10
+const DUCK_AMOUNT_ACCENT: float = 0.42
+
+## 轻斩三连段：窗口与 PlayerActor 的 `_combo_reset_timer`（0.62s）对齐。
+## 一次挥击算一段，与命中几个敌人无关，因此第 2/3 段的声音是可预测的。
+const SLASH_STEPS: int = 3
+const SLASH_WINDOW_MS: int = 620
+
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -204,13 +281,16 @@ func _apply_bus_volumes() -> void:
 	if m_idx >= 0:
 		AudioServer.set_bus_volume_db(m_idx, _lin_to_bus_db(master_volume))
 		AudioServer.set_bus_mute(m_idx, muted)
+	# 战斗压低只作用于可被淹没的层：BGM / 环境 / 普通 SFX。Combat 与 UI 保持原样。
+	var duck: float = _combat_duck
 	var b_idx: int = AudioServer.get_bus_index(BUS_BGM)
 	if b_idx >= 0:
-		AudioServer.set_bus_volume_db(b_idx, _lin_to_bus_db(bgm_volume) + _bgm_duck_db)
+		AudioServer.set_bus_volume_db(b_idx, _lin_to_bus_db(bgm_volume) + _bgm_duck_db + COMBAT_BGM_DUCK_DB * duck)
 		AudioServer.set_bus_mute(b_idx, bgm_volume <= 0.001)
 	var s_idx: int = AudioServer.get_bus_index(BUS_SFX)
 	if s_idx >= 0:
-		AudioServer.set_bus_volume_db(s_idx, _lin_to_bus_db(sfx_volume))
+		var sfx_duck_db: float = COMBAT_SFX_DUCK_DB * duck if _combat_bus_dedicated else 0.0
+		AudioServer.set_bus_volume_db(s_idx, _lin_to_bus_db(sfx_volume) + sfx_duck_db)
 		AudioServer.set_bus_mute(s_idx, sfx_volume <= 0.001)
 	var u_idx: int = AudioServer.get_bus_index(BUS_UI)
 	if u_idx >= 0:
@@ -218,8 +298,12 @@ func _apply_bus_volumes() -> void:
 		AudioServer.set_bus_mute(u_idx, sfx_volume <= 0.001)
 	var a_idx: int = AudioServer.get_bus_index(BUS_AMBIENCE)
 	if a_idx >= 0:
-		AudioServer.set_bus_volume_db(a_idx, _lin_to_bus_db(ambience_volume))
+		AudioServer.set_bus_volume_db(a_idx, _lin_to_bus_db(ambience_volume) + COMBAT_AMB_DUCK_DB * duck)
 		AudioServer.set_bus_mute(a_idx, ambience_volume <= 0.001)
+	var c_idx: int = AudioServer.get_bus_index(BUS_COMBAT)
+	if c_idx >= 0:
+		AudioServer.set_bus_volume_db(c_idx, _lin_to_bus_db(sfx_volume))
+		AudioServer.set_bus_mute(c_idx, sfx_volume <= 0.001)
 
 
 func set_master_volume(v: float) -> void:
@@ -256,6 +340,8 @@ func reset_audio_defaults() -> void:
 	sfx_volume = 0.80
 	ambience_volume = 0.72
 	muted = false
+	_reset_combat_duck()
+	_stop_all_voices()
 	_apply_bus_volumes()
 	_save_audio_settings()
 	settings_changed.emit()
@@ -264,6 +350,10 @@ func reset_audio_defaults() -> void:
 ## 总线由 `default_bus_layout.tres` 声明。Web 单线程下运行时 `AudioServer.add_bus()` 会打乱
 ## JS 侧总线数组并切断 Master→destination（godot#119026），所以这里只取布局里已有的低通。
 func _setup_audio_buses() -> void:
+	_combat_bus_dedicated = AudioServer.get_bus_index(BUS_COMBAT) >= 0
+	_combat_bus = BUS_COMBAT if _combat_bus_dedicated else BUS_SFX
+	if not _combat_bus_dedicated:
+		push_warning("AudioSfx: default_bus_layout.tres 缺少 Combat 总线，英雄级 cue 回退到 SFX（不做普通层压低）")
 	var bgm_idx: int = AudioServer.get_bus_index(BUS_BGM)
 	if bgm_idx < 0 or AudioServer.get_bus_effect_count(bgm_idx) <= 0:
 		push_error("AudioSfx: default_bus_layout.tres 缺少 BGM 总线或低通效果")
@@ -272,19 +362,14 @@ func _setup_audio_buses() -> void:
 
 
 func _setup_players() -> void:
-	for i in range(24):
-		var p := AudioStreamPlayer.new()
-		p.bus = BUS_SFX
-		p.volume_db = -6.0
-		add_child(p)
-		_sfx_players.append(p)
-
-	for i in range(6):
-		var u := AudioStreamPlayer.new()
-		u.bus = BUS_UI
-		u.volume_db = -6.0
-		add_child(u)
-		_ui_players.append(u)
+	for pool_name in POOL_VOICES.keys():
+		var count: int = int(POOL_VOICES[pool_name])
+		_pools[pool_name] = _make_voice_pool(_pool_bus(str(pool_name)), count)
+		var keys: Array[String] = []
+		keys.resize(count)
+		keys.fill("")
+		_pool_keys[pool_name] = keys
+		_pool_cursor[pool_name] = 0
 
 	for track_key in BGM_PATHS.keys():
 		var deck := AudioStreamPlayer.new()
@@ -307,6 +392,27 @@ func _setup_players() -> void:
 	_charge_player.bus = BUS_SFX
 	_charge_player.volume_db = -6.5
 	add_child(_charge_player)
+
+
+func _pool_bus(pool_name: String) -> String:
+	match pool_name:
+		"ui":
+			return BUS_UI
+		"combat":
+			return _combat_bus
+		_:
+			return BUS_SFX
+
+
+func _make_voice_pool(bus: String, count: int) -> Array[AudioStreamPlayer]:
+	var players: Array[AudioStreamPlayer] = []
+	for i in range(count):
+		var p := AudioStreamPlayer.new()
+		p.bus = bus
+		p.volume_db = -6.0
+		add_child(p)
+		players.append(p)
+	return players
 
 
 func _configure_wav_loop(stream: AudioStream) -> void:
@@ -614,6 +720,36 @@ func set_menu_duck(active: bool) -> void:
 		_duck_tween.tween_property(_bgm_lpf, "cutoff_hz", target_hz, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
+# --- 战斗优先级压低（闪避式：快压入 → 保持 → 平滑回弹） ---
+
+## 每条英雄级 cue 都把压低量推到 amount 并刷新保持时间；连续触发只会延长保持，
+## 不会让音量锯齿抖动（起点取当前值，恒为连续函数）。
+func _kick_priority_duck(amount: float, hold_sec: float) -> void:
+	if muted or DisplayServer.get_name() == "headless":
+		return
+	var start_amount: float = _combat_duck
+	if _combat_duck_tween != null and _combat_duck_tween.is_valid():
+		_combat_duck_tween.kill()
+	_combat_duck_tween = create_tween()
+	var attack_sec: float = maxf(DUCK_ATTACK_SEC, DUCK_ATTACK_SEC * 2.0 * absf(amount - start_amount))
+	_combat_duck_tween.tween_method(_set_combat_duck, start_amount, amount, attack_sec).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_combat_duck_tween.tween_interval(maxf(hold_sec, 0.0))
+	_combat_duck_tween.tween_method(_set_combat_duck, amount, 0.0, DUCK_RELEASE_SEC).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+func _set_combat_duck(amount: float) -> void:
+	_combat_duck = clampf(amount, 0.0, 1.0)
+	_apply_bus_volumes()
+
+
+## 立即归零压低量（静音/重置用），不做渐变。
+func _reset_combat_duck() -> void:
+	if _combat_duck_tween != null and _combat_duck_tween.is_valid():
+		_combat_duck_tween.kill()
+	_combat_duck_tween = null
+	_combat_duck = 0.0
+
+
 # --- Interruptible Railgun Charge Channel ---
 
 func start_charge_loop() -> void:
@@ -648,6 +784,9 @@ func stop_charge_loop() -> void:
 
 func toggle_mute() -> bool:
 	muted = not muted
+	if muted:
+		# 静音时清掉压低状态，取消静音后混音不会停留在被压过的电平上
+		_reset_combat_duck()
 	_apply_bus_volumes()
 	_save_audio_settings()
 	settings_changed.emit()
@@ -659,31 +798,26 @@ func play(sfx_name: String, pitch_jitter: float = 0.08, vol_offset_db: float = 0
 		return
 	if not _sfx_cache.has(sfx_name):
 		return
-
-	var now_ms: int = Time.get_ticks_msec()
-	var cd_ms: int = int(_SFX_COOLDOWN_MS.get(sfx_name, 0))
-	if cd_ms > 0:
-		var last_ms: int = int(_last_play_ms.get(sfx_name, -9999))
-		if now_ms - last_ms < cd_ms:
-			return
-	_last_play_ms[sfx_name] = now_ms
-
-	var tune: Dictionary = _SFX_TUNING.get(sfx_name, {"pitch": 1.0, "db": -6.0})
-	var use_ui: bool = _UI_BUS_KEYS.has(sfx_name)
-	var player: AudioStreamPlayer = null
-	if use_ui and not _ui_players.is_empty():
-		player = _ui_players[_ui_cursor]
-		_ui_cursor = (_ui_cursor + 1) % _ui_players.size()
-	elif not _sfx_players.is_empty():
-		player = _sfx_players[_sfx_cursor]
-		_sfx_cursor = (_sfx_cursor + 1) % _sfx_players.size()
-	if player == null:
+	var tier: int = int(_CUE_PRIORITY.get(sfx_name, 0))
+	# 暂停中不再起新的战斗 cue；流程/菜单音（tier 0）照常。
+	if tier > 0 and _tree_paused():
 		return
 
-	player.stream = _sfx_cache[sfx_name]
-	player.pitch_scale = maxf(0.45, float(tune["pitch"]) + randf_range(-pitch_jitter, pitch_jitter))
-	player.volume_db = float(tune["db"]) + vol_offset_db
-	player.play()
+	var now_ms: int = Time.get_ticks_msec()
+	if not _cooldown_ready(sfx_name, now_ms):
+		return
+	_last_play_ms[sfx_name] = now_ms
+
+	var pool_name: String = POOL_SFX
+	if _UI_BUS_KEYS.has(sfx_name):
+		pool_name = POOL_UI
+	elif tier > 0:
+		pool_name = POOL_COMBAT
+	if not _emit_voice(pool_name, sfx_name, 1.0, pitch_jitter, vol_offset_db):
+		return
+	if tier > 0:
+		var hero: bool = tier >= PRIORITY_HERO
+		_kick_priority_duck(1.0 if hero else DUCK_AMOUNT_ACCENT, DUCK_HOLD_HERO if hero else DUCK_HOLD_ACCENT)
 
 
 func play_ui(sfx_name: String, pitch_jitter: float = 0.03, vol_offset_db: float = 0.0) -> void:
@@ -710,23 +844,130 @@ func play_pickup(kind: String) -> void:
 
 
 func _play_pitched(sfx_name: String, base_pitch: float, pitch_jitter: float, vol_offset_db: float) -> void:
-	if not _sfx_cache.has(sfx_name) or _sfx_players.is_empty():
-		return
 	var now_ms: int = Time.get_ticks_msec()
-	var cd_ms: int = int(_SFX_COOLDOWN_MS.get(sfx_name, 0))
-	if cd_ms > 0:
-		var last_ms: int = int(_last_play_ms.get(sfx_name, -9999))
-		if now_ms - last_ms < cd_ms:
-			return
+	if not _cooldown_ready(sfx_name, now_ms):
+		return
 	_last_play_ms[sfx_name] = now_ms
+	_emit_voice(POOL_SFX, sfx_name, base_pitch, pitch_jitter, vol_offset_db)
 
+
+# --- 发声池 / 限声 / 优先级调度 ---
+
+func _tree_paused() -> bool:
+	var tree := get_tree()
+	return tree != null and tree.paused
+
+
+func _cooldown_ready(sfx_name: String, now_ms: int) -> bool:
+	var cd_ms: int = int(_SFX_COOLDOWN_MS.get(sfx_name, 0))
+	if cd_ms <= 0:
+		return true
+	return now_ms - int(_last_play_ms.get(sfx_name, -9999)) >= cd_ms
+
+
+func _next_slash_step(now_ms: int) -> int:
+	if now_ms - _last_slash_ms > SLASH_WINDOW_MS:
+		_slash_step = 1
+	else:
+		_slash_step = (_slash_step % SLASH_STEPS) + 1
+	_last_slash_ms = now_ms
+	return _slash_step
+
+
+## 轻斩/重斩共用的命中收招音：**每次挥击调用一次**（`arena.perform_melee_slash` 里
+## `hits_count > 0` 那一处），不要放进逐目标的伤害循环，也不要再额外 play("hit")。
+## `slash_kind` 与 `perform_melee_slash()` 的参数同名同值："slash" / "heavy" / "iai" / "riposte"。
+## 轻斩第 1/2 段递进升调，第三段自动换成金属泛音 + 压低重音，听感与 1/2 段区分。
+## 返回本次落在第几段（0 = 未发声；重斩类固定返回 SLASH_STEPS）。
+func play_melee_hit(slash_kind: String = "slash", vol_offset_db: float = 0.0) -> int:
+	if muted or DisplayServer.get_name() == "headless":
+		return 0
+	if _tree_paused():
+		return 0
+	var now_ms: int = Time.get_ticks_msec()
+	match slash_kind:
+		"heavy", "iai", "riposte":
+			# 重斩/居合/金光反击斩是独立收招，不参与轻斩连段计数。
+			_slash_step = 0
+			_last_slash_ms = now_ms
+			var heavy_pitch: float = 0.94 if slash_kind == "heavy" else (1.10 if slash_kind == "iai" else 1.04)
+			if not _emit_voice(POOL_COMBAT, "katana_deflect", heavy_pitch, 0.02, vol_offset_db + 1.0):
+				return 0
+			if slash_kind == "heavy":
+				_emit_voice(POOL_COMBAT, "heavy_kill", 0.70, 0.02, vol_offset_db - 13.0)
+			_kick_priority_duck(DUCK_AMOUNT_ACCENT, DUCK_HOLD_ACCENT)
+			return SLASH_STEPS
+		_:
+			var step: int = _next_slash_step(now_ms)
+			if step >= SLASH_STEPS:
+				if not _emit_voice(POOL_COMBAT, "katana_deflect", 1.02, 0.02, vol_offset_db + 1.2):
+					return 0
+				_emit_voice(POOL_COMBAT, "hit", 1.16, 0.02, vol_offset_db - 2.0)
+				_kick_priority_duck(DUCK_AMOUNT_ACCENT, DUCK_HOLD_ACCENT)
+			elif not _emit_voice(POOL_SFX, "hit", 1.0 + 0.055 * float(step - 1), 0.02, vol_offset_db + 0.6 * float(step - 1)):
+				return 0
+			return step
+
+
+## 在指定池里选一条 voice 并播放。返回 false 表示池/样本不可用。
+func _emit_voice(pool_name: String, sfx_name: String, base_pitch: float, jitter: float, vol_offset_db: float) -> bool:
+	if not _sfx_cache.has(sfx_name):
+		return false
+	if not _pools.has(pool_name):
+		pool_name = POOL_SFX
+	var players: Array = _pools.get(pool_name, [])
+	if players.is_empty():
+		return false
+	var keys: Array = _pool_keys[pool_name]
+	var idx: int = _claim_voice(players, keys, int(_pool_cursor.get(pool_name, 0)), sfx_name, int(_VOICE_LIMIT.get(sfx_name, VOICE_LIMIT_DEFAULT)))
+	_pool_cursor[pool_name] = (idx + 1) % players.size()
+	keys[idx] = sfx_name
 	var tune: Dictionary = _SFX_TUNING.get(sfx_name, {"pitch": 1.0, "db": -6.0})
-	var player: AudioStreamPlayer = _sfx_players[_sfx_cursor]
-	_sfx_cursor = (_sfx_cursor + 1) % _sfx_players.size()
+	var player: AudioStreamPlayer = players[idx]
 	player.stream = _sfx_cache[sfx_name]
-	player.pitch_scale = maxf(0.45, base_pitch + randf_range(-pitch_jitter, pitch_jitter))
+	player.pitch_scale = maxf(0.45, base_pitch * float(tune["pitch"]) + randf_range(-jitter, jitter))
 	player.volume_db = float(tune["db"]) + vol_offset_db
 	player.play()
+	return true
+
+
+## 同种音效限声：优先用空闲 voice，达上限时抢占本池最旧的同类 voice，
+## 保证最新的关键 cue 一定被听到，同时不让同类声音叠成糊墙。
+func _claim_voice(players: Array, keys: Array, start: int, key: String, limit: int) -> int:
+	var count: int = players.size()
+	if limit > 0 and _count_live(players, keys, key) >= limit:
+		for i in range(count):
+			if str(keys[i]) == key:
+				return i
+	for probe in range(count):
+		var i: int = (start + probe) % count
+		if not (players[i] as AudioStreamPlayer).playing:
+			return i
+	return start % count
+
+
+func _count_live(players: Array, keys: Array, key: String) -> int:
+	var live: int = 0
+	for i in range(players.size()):
+		if str(keys[i]) == key and (players[i] as AudioStreamPlayer).playing:
+			live += 1
+	return live
+
+
+func _stop_all_voices() -> void:
+	for pool_name in _pools.keys():
+		var players: Array = _pools[pool_name]
+		for player in players:
+			(player as AudioStreamPlayer).stop()
+		var keys: Array = _pool_keys[pool_name]
+		for i in range(keys.size()):
+			keys[i] = ""
+		_pool_cursor[pool_name] = 0
+	_last_play_ms.clear()
+	_xp_streak = 0
+	_last_xp_ms = -9999
+	_slash_step = 0
+	_last_slash_ms = -9999
 
 
 # --- Minimal Fallback Synthesis (only used if WAV files are missing) ---

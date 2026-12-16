@@ -9,9 +9,11 @@ var game: Node
 var arena: CombatArena
 var player: PlayerActor
 const TEST_SAVE := "user://protocols_regression.cfg"
+const SuiteTelemetry = preload("res://tests/suite_telemetry.gd")
 
 
 func _ready() -> void:
+	SuiteTelemetry.isolate()
 	call_deferred("_run")
 
 

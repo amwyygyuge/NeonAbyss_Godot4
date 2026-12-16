@@ -31,6 +31,14 @@ godot --path .
 
 脚本依次跑 `m1`、`m2`、`combat_feel`、`boss_acts`、`protocols`、`san_tempo`、`coach`、`tutorial`、`balance` 九套无头回归，任意失败即退出非零。可用 `GODOT_BIN=/Applications/Godot.app/Contents/MacOS/Godot` 指定引擎。
 
+自动对局 bot（产出平衡遥测，写入 `user://balance_runs.jsonl`）：
+
+```bash
+godot --headless --fixed-fps 60 --path . res://tools/autoplay_bot.tscn -- --runs=1 --strategy=auto
+```
+
+参数：`--strategy=auto|cyber|abyss`、`--runs=N`、`--seed=N`、`--max-sim-sec=S`；`--dev` 改写隔离文件 `user://autoplay_dev_runs.jsonl`。bot 使用临时存档 `user://autoplay_bot_profile_<pid>.cfg`，不触碰真实玩家存档；`--fixed-fps 60` 关闭实时同步，一局约 10~15 秒打完。
+
 ## 本地 Web 发布
 
 ```bash
@@ -46,8 +54,8 @@ godot --path .
 | :--- | :--- | :--- |
 | 移动 | WASD | 左摇杆 |
 | 太刀三段斩 | J | X |
-| 闪避 | K | A |
-| 格挡 / 精准弹反 | L（按住） | LB |
+| 闪避 / 完美闪避后追击 | K / 接 J | A / 接 X |
+| 格挡 / 精准弹反 | 按住 L / 黄光闪白时按下 L | LB |
 | 瞬闪斩杀 | U | Y |
 | 副手开火 | I | RB |
 | 切换副手 | 1-3 / Q·E | 十字键 ←→ |
@@ -67,7 +75,7 @@ godot --path .
 - **Boss 挑战**：标题页直接带一套固定构筑进入 Boss 战；不计入最高分与首通解锁。
 - **波间断点续跑**：每波开始存快照（构筑/经济/统计/血量），标题页可继续；死亡、通关或开新标准局会清除。
 - **结算评价**：S/A/B/C 档位、新纪录差值；每日挑战另记今日纪录。
-- **平衡遥测**：每局写入 `user://balance_runs.jsonl`，可用 `TelemetryAnalyzer` 汇总胜率、时长、波次与 Boss TTK；静态基准见 `docs/BALANCE_REPORT.md`。
+- **平衡遥测**：每局写入 `user://balance_runs.jsonl`。`TelemetryAnalyzer` 默认汇总从头开始的真人对局，自动对局可用 `TelemetryAnalyzer.summarize_file("user://balance_runs.jsonl", "bot")` 单独统计。胜利局记录 Boss 击杀用时，战败局记录存活时间。静态基准见 `docs/BALANCE_REPORT.md`。
 
 ## 目录
 

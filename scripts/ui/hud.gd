@@ -47,6 +47,11 @@ var _hp_hurt_flash: float = 0.0
 
 var _san_bar: UIKit.SkewedGauge = null
 var _san_label: Label = null
+## 当前 SAN 路线标签（「边缘共振」/「精密义体」/「深渊狂化」），超频期间也保留。
+var _san_route_name: String = "边缘共振"
+var _san_value: float = PlayerActor.SAN_INITIAL
+## 阈值针脚只在 max_san 变化时重建，凝视类高频 tick 不重复分配。
+var _san_bar_max: float = -1.0
 var _lvl_label: Label = null
 var _wave_label: Label = null
 var _stats_label: Label = null
@@ -376,21 +381,22 @@ func _build_ui() -> void:
 	_hp_bar = _make_skew_gauge(Color(0.06, 0.60, 0.32), Color(0.26, 1.0, 0.62), 264.0, 16.0, 10.0, 4)
 	hp_blk.add_child(_hp_bar)
 
-	# SAN row (with dual-route threshold pins at 35% Abyss & 70% Cyber)
+	# SAN row (with dual-route threshold pins at Abyss entry & Cyber entry)
 	var san_blk := VBoxContainer.new()
 	san_blk.add_theme_constant_override("separation", 2)
 	san_blk.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bars_col.add_child(san_blk)
 
 	_san_label = Label.new()
-	_san_label.text = "理智 60 · 边缘共振"
+	_san_label.text = "理智 %d · 边缘共振" % int(round(PlayerActor.SAN_INITIAL))
 	_style_label(_san_label, 11, Color(0.76, 0.88, 0.98), 2)
 	san_blk.add_child(_san_label)
 
 	_san_bar = _make_skew_gauge(Color(0.30, 0.16, 0.68), GameData.COLOR_ABYSS_PURPLE, 224.0, 12.0, 8.0, 0)
+	var san_max: float = maxf(PlayerActor.SAN_INITIAL, 1.0)
 	_san_bar.thresholds = [
-		{"ratio": 0.35, "color": Color(1.0, 0.24, 0.54, 0.96)},
-		{"ratio": 0.70, "color": Color(0.14, 0.98, 1.0, 0.96)},
+		{"ratio": PlayerActor.SAN_ABYSS_ENTER / san_max, "color": Color(1.0, 0.24, 0.54, 0.96)},
+		{"ratio": PlayerActor.SAN_CYBER_ENTER / san_max, "color": Color(0.14, 0.98, 1.0, 0.96)},
 	]
 	san_blk.add_child(_san_bar)
 
@@ -914,7 +920,7 @@ func _build_upgrade_screen() -> void:
 	hdr_vb.add_child(hdr)
 
 	var hint := Label.new()
-	hint.text = "高理智 ≥70 精密义体激活  ·  低理智 ≤35 深渊狂化激活  ·  中段双系半效"
+	hint.text = "理智 ≥%d 进入精密义体  ·  理智 ≤%d 进入深渊狂化  ·  边缘共振双系半效" % [PlayerActor.SAN_CYBER_ENTER, PlayerActor.SAN_ABYSS_ENTER]
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_label(hint, 12, Color(0.74, 0.86, 0.96, 0.92), 2)
 	hdr_vb.add_child(hint)
@@ -1318,6 +1324,9 @@ func _refresh_title_meta() -> void:
 
 func show_gameplay() -> void:
 	_release_focus()
+	_coach_timer = 0.0
+	_coach_fade = 0.0
+	_coach_label.text = ""
 	hide_tutorial_step()
 	_title_panel.visible = false
 	if _audio_modal != null:
@@ -1340,7 +1349,7 @@ func set_pause_visible(v: bool) -> void:
 		_release_focus()
 
 
-func show_upgrade_choices(choices: Array[Dictionary], upgrade_stacks: Dictionary = {}) -> void:
+func show_upgrade_choices(choices: Array[Dictionary], upgrade_stacks: Dictionary = {}, player_ref: PlayerActor = null) -> void:
 	for c in _upgrade_cards_box.get_children():
 		_upgrade_cards_box.remove_child(c)
 		c.queue_free()
@@ -1354,7 +1363,7 @@ func show_upgrade_choices(choices: Array[Dictionary], upgrade_stacks: Dictionary
 		var is_cyber: bool = str(upg["faction"]) == "cyber"
 		var stacks: int = int(upgrade_stacks.get(str(upg["id"]), 0))
 		var card := UpgradeCardView.new()
-		card.configure(upg, idx, stacks, is_cyber)
+		card.configure(upg, idx, stacks, is_cyber, _san_preview_for(player_ref, upg, upgrade_stacks))
 		_upgrade_cards_box.add_child(card)
 		_upgrade_cards.append(card)
 
@@ -1381,6 +1390,13 @@ func show_upgrade_choices(choices: Array[Dictionary], upgrade_stacks: Dictionary
 
 	_upgrade_panel.visible = true
 	set_upgrade_focus(_upgrade_focus_idx)
+
+
+## 卡面预测：拿不到玩家（标题预热/菜单）时返回空字典，卡面退化为不上预测。
+func _san_preview_for(player_ref: PlayerActor, upg: Dictionary, upgrade_stacks: Dictionary) -> Dictionary:
+	if player_ref == null or not is_instance_valid(player_ref):
+		return {}
+	return player_ref.preview_upgrade_san(upg, upgrade_stacks)
 
 
 func set_upgrade_lock_progress(progress: float, focus_idx: int) -> void:
@@ -1497,8 +1513,21 @@ func update_hp(hp: float, max_hp: float) -> void:
 func update_san(san: float, max_san: float, state_name: String) -> void:
 	_san_bar.max_value = max_san
 	_san_bar.value = san
-	var is_cyber: bool = state_name.begins_with("精密义体") or state_name.begins_with("战术超频")
-	var is_abyss: bool = state_name.begins_with("深渊狂化") or state_name.begins_with("深渊降临")
+	_san_value = san
+	if not is_equal_approx(_san_bar_max, max_san):
+		_san_bar_max = max_san
+		var safe_max: float = maxf(max_san, 1.0)
+		_san_bar.thresholds = [
+			{"ratio": clampf(PlayerActor.SAN_ABYSS_ENTER / safe_max, 0.0, 1.0), "color": Color(1.0, 0.24, 0.54, 0.96)},
+			{"ratio": clampf(PlayerActor.SAN_CYBER_ENTER / safe_max, 0.0, 1.0), "color": Color(0.14, 0.98, 1.0, 0.96)},
+		]
+	# 超频状态串里没有路线名：记住最后一次真实路线，避免超频期间把深渊打法染成青色。
+	for route_name in ["精密义体", "深渊狂化", "边缘共振"]:
+		if state_name.contains(route_name):
+			_san_route_name = route_name
+			break
+	var is_cyber: bool = _san_route_name == "精密义体"
+	var is_abyss: bool = _san_route_name == "深渊狂化"
 	_san_label.text = "理智 %d · %s" % [int(round(san)), state_name]
 	var col: Color = GameData.COLOR_CYBER_CYAN if is_cyber else (GameData.COLOR_ABYSS_CRIMSON if is_abyss else Color(0.70, 0.82, 0.96))
 	_san_label.add_theme_color_override("font_color", col)
@@ -1523,27 +1552,26 @@ func update_combat_meters(
 	ammo: float, max_ammo: float,
 	guard_e: float, max_guard: float,
 	overdrive: float, overdrive_active: bool,
-	wave_charges: int, exec_available: bool
+	wave_charges: int, exec_available: bool, is_cyber_ult: bool
 ) -> void:
 	if _ammo_bar != null:
 		_ammo_bar.max_value = max_ammo
 		_ammo_bar.value = ammo
 	if _ammo_label != null:
 		var wave_tag: String = "剑气满!" if wave_charges >= 3 else ("剑气 %d/3" % wave_charges)
-		_ammo_label.text = "弹药 [I] %d%%  %s" % [int(round(ammo)), wave_tag]
+		_ammo_label.text = "弹药 [I] %d/%d  %s" % [roundi(ammo), roundi(max_ammo), wave_tag]
 		_ammo_label.add_theme_color_override("font_color", GameData.COLOR_GOLD if wave_charges >= 3 else Color(1.0, 0.78, 0.28))
 
 	if _guard_bar != null:
 		_guard_bar.max_value = max_guard
 		_guard_bar.value = guard_e
 	if _guard_label != null:
-		_guard_label.text = "护盾 [L] %d%%" % int(round(guard_e))
+		_guard_label.text = "护盾 [L] %d/%d" % [roundi(guard_e), roundi(max_guard)]
 
 	if _overdrive_bar != null:
 		_overdrive_bar.max_value = 100.0
 		_overdrive_bar.value = overdrive
 	if _overdrive_label != null:
-		var is_cyber_ult: bool = (_san_label != null and (_san_label.text.contains("精密义体") or _san_label.text.contains("战术超频"))) or (_san_bar != null and _san_bar.value >= 70.0)
 		if is_cyber_ult:
 			_overdrive_bar.set_colors(Color(0.06, 0.48, 0.76), GameData.COLOR_CYBER_CYAN)
 		else:
@@ -1551,7 +1579,7 @@ func update_combat_meters(
 		if overdrive_active:
 			_overdrive_label.text = "战术超频中!" if is_cyber_ult else "深渊降临中!"
 			_overdrive_label.add_theme_color_override("font_color", GameData.COLOR_CYBER_CYAN if is_cyber_ult else GameData.COLOR_CYBER_MAGENTA)
-		elif overdrive >= 99.5:
+		elif overdrive >= 100.0:
 			_overdrive_label.text = "[O] 战术超频就绪" if is_cyber_ult else "[O] 深渊降临就绪"
 			_overdrive_label.add_theme_color_override("font_color", GameData.COLOR_CYBER_CYAN if is_cyber_ult else GameData.COLOR_GOLD)
 		else:

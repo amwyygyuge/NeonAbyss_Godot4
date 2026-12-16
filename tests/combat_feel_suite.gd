@@ -5,6 +5,7 @@ var failures: Array[String] = []
 var game: Node
 var arena: CombatArena
 var player: PlayerActor
+const SuiteTelemetry = preload("res://tests/suite_telemetry.gd")
 
 func check(ok: bool, label: String) -> void:
 	checks += 1
@@ -27,7 +28,63 @@ func target() -> EnemyActor:
 	enemy.hp = 3000.0
 	return enemy
 
+func _test_perfect_dodge() -> void:
+	fresh()
+	var hp_before := player.hp
+	player.try_phase_dash(Vector2.RIGHT, arena)
+	player.take_damage(18.0, arena, false)
+	player.take_damage(12.0, arena)
+	check(player.hp == hp_before and player.wave_charges == 1, "overlapping hits only reward one perfect dodge per dash")
+	check(arena._slowmo_timer > 0.0, "perfect dodge opens a slow-motion counter window")
+	player.step_player(PlayerActor.PHASE_DASH_DURATION, arena)
+	var enemy := target()
+	enemy.pos2d = player.pos2d + Vector2.RIGHT * (110.0 + enemy.radius)
+	player.weapon_mount.trigger_katana_combo(1, false, false, Vector2.RIGHT, player, arena)
+	player.weapon_mount.step_pending_melee(0.10)
+	check(enemy.max_hp - enemy.hp > 22.0 and not player.consume_pursuit(), "next strike reaches beyond normal range with bonus damage exactly once")
+	fresh()
+	player.try_phase_dash(Vector2.UP, arena)
+	player.step_player(PlayerActor.PERFECT_DODGE_WINDOW + 0.02, arena)
+	player.take_damage(12.0, arena, false)
+	check(player.hp == hp_before and player.wave_charges == 0 and not player.consume_pursuit(), "late dash remains safe without precision rewards")
+	fresh()
+	player._exec_anim_timer = 0.1
+	player.take_damage(12.0, arena)
+	check(not player.consume_pursuit() and player.wave_charges == 0, "execution invulnerability cannot earn pursuit")
+	fresh()
+	player.try_phase_dash(Vector2.RIGHT, arena)
+	player.take_damage(12.0, arena)
+	player.step_player(PlayerActor.PURSUIT_DURATION + 0.01, arena)
+	check(not player.consume_pursuit(), "unused pursuit expires")
+
+
+func _test_impact_priority() -> void:
+	fresh()
+	var frames: Array[ImpactFrameRequest] = []
+	var capture := func(request: ImpactFrameRequest) -> void: frames.append(request)
+	arena.impact_frame_requested.connect(capture)
+	var enemy := target()
+	arena.perform_melee_slash(player.pos2d, Vector2.RIGHT, 96.0, PI, 1.0, 20.0, true, Color.WHITE, Color.WHITE, false)
+	check(enemy.hp < enemy.max_hp and frames.is_empty(), "ordinary melee crit is visible without a full-screen impact")
+	arena._cam_kick = Vector2.ZERO
+	arena._zoom_punch = 0.0
+	arena.perform_melee_slash(player.pos2d, Vector2.RIGHT, 110.0, PI, 1.0, 30.0, false, Color.WHITE, Color.WHITE, false, 10.0, false, "heavy")
+	var kick := arena._cam_kick
+	var zoom := arena._zoom_punch
+	arena.add_cam_kick(Vector2.LEFT)
+	arena.add_zoom_punch(0.01)
+	check(kick.x > 1.0 and zoom > 0.01 and kick == arena._cam_kick and zoom == arena._zoom_punch, "weaker impacts cannot displace a confirmed third strike")
+	for chain in range(1, 4):
+		fresh()
+		enemy = target()
+		enemy.hp = 1.0
+		arena.resolve_flash_execution(Vector2.ZERO, enemy.pos2d, enemy.pos2d + Vector2.RIGHT, enemy, chain)
+		check(frames.size() == (1 if chain == 3 else 0), "comic frame reserved for chain finish %d" % chain)
+	arena.impact_frame_requested.disconnect(capture)
+
+
 func _ready() -> void:
+	SuiteTelemetry.isolate()
 	call_deferred("run_suite")
 
 func run_suite() -> void:
@@ -41,6 +98,8 @@ func run_suite() -> void:
 	game._start_run()
 	game.set_process(false)
 	arena.set_process(false)
+	_test_perfect_dodge()
+	_test_impact_priority()
 	fresh()
 	var enemy: EnemyActor = target()
 	var hp_before: float = enemy.hp
@@ -250,6 +309,9 @@ func run_suite() -> void:
 	check(is_equal_approx(feedback.impact_frame, 0.9), "impact frame holds for three render frames")
 	feedback.step(0.016)
 	check(feedback.impact_frame == 0.0, "impact frame hard-cuts after the hold")
+	feedback.request_impact_frame(ImpactFrameRequest.new(0.3, Vector2.ZERO, Color.WHITE), Vector2.ZERO)
+	feedback.step(0.01)
+	check(feedback.impact_frame == 0.0, "weaker frame cannot restart during remaining cooldown after hard cut")
 	# Weaker duplicates are throttled; a stronger kill/phase hit may escalate during the cooldown.
 	feedback.request_impact_frame(ImpactFrameRequest.new(0.9, Vector2.ZERO, GameData.COLOR_GOLD), Vector2(0.5, 0.5))
 	feedback.step(0.02)
@@ -302,7 +364,9 @@ func run_suite() -> void:
 
 	# P1: hitstop durations are centralized and same-source repeats are throttled.
 	var policy := HitStopPolicy.new()
-	check(is_equal_approx(policy.request("melee_slash", 0.0), 0.022), "hitstop table resolves melee slash duration")
+	var light_stop := policy.request("melee_slash", 0.0)
+	var heavy_stop := policy.request("melee_heavy", 0.0)
+	check(light_stop > 0.0 and light_stop < heavy_stop and heavy_stop < policy.request("parry_melee", 0.0), "confirmed hits escalate from light to finisher to parry")
 	check(policy.request("melee_slash", 0.05) == 0.0, "same hitstop source is throttled inside 100ms")
 	check(policy.request("melee_slash", 0.11) > 0.0, "hitstop source reopens after its cooldown")
 
@@ -409,6 +473,16 @@ func run_suite() -> void:
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("res://docs/combat_feel_gold.png")
+	# Boss 击破先进入终结演出 VICTORY，延时结束才发 boss_defeated 进结算画面。
+	fresh()
+	var defeat_hits: Array[int] = [0]
+	arena.boss_defeated.connect(func() -> void: defeat_hits[0] += 1)
+	var dummy_boss: EnemyActor = arena._spawn_enemy("boss_cthulhu_os", player.pos2d + Vector2(0.0, -180.0), 1.0)
+	arena._boss_ref = dummy_boss
+	arena._on_enemy_killed(dummy_boss)
+	check(arena.director.state == RunDirector.StageState.VICTORY and defeat_hits[0] == 0, "boss kill enters victory beat before result screen")
+	check(not arena._tick_victory_beat(CombatArena.VICTORY_BEAT_SEC * 0.5) and defeat_hits[0] == 0, "victory beat holds during death showcase")
+	check(arena._tick_victory_beat(CombatArena.VICTORY_BEAT_SEC) and defeat_hits[0] == 1, "victory beat emits boss_defeated after delay")
 	SaveManager.reduce_flash = true
 	SaveManager.save_profile()
 	SaveManager.reduce_flash = false

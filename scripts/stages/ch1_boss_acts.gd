@@ -11,6 +11,8 @@ extends RefCounted
 
 const ACT_COUNT: int = 3
 
+## 每幕除能力开关外还带一组「转幕演出」参数（强调色 / 震屏 / 顿帧 / 冲击帧强度）：
+## 三幕读起来必须是三种不同的场面，而不是同一段特效播三遍。
 ## 七成血进第二幕（替代原来的一刀 50% 硬切），四成血进第三幕。
 const ACTS: Array[Dictionary] = [
 	{
@@ -19,6 +21,10 @@ const ACTS: Array[Dictionary] = [
 		"enter_ratio": 1.0,
 		"title": "第一幕 // 破封",
 		"banner": "第一幕 · 黄光横扫可 [L] 弹反破防",
+		"accent": Color(0.58, 0.22, 0.96, 1.0),
+		"shift_shake": 12.0,
+		"shift_zoom": 0.040,
+		"shift_impact": 0.45,
 		"laser_enabled": false,
 		"eye_enabled": false,
 		"tide_interval": 13.0,
@@ -35,6 +41,10 @@ const ACTS: Array[Dictionary] = [
 		"enter_ratio": 0.70,
 		"title": "第二幕 // 凝视",
 		"banner": "第二幕 · 二连金扫可弹反，红光激光不可格挡，击破「沉眠之眼」重创首领",
+		"accent": Color(0.49, 1.0, 0.0, 1.0),
+		"shift_shake": 16.0,
+		"shift_zoom": 0.050,
+		"shift_impact": 0.65,
 		"laser_enabled": true,
 		"eye_enabled": true,
 		"tide_interval": 7.4,
@@ -51,6 +61,10 @@ const ACTS: Array[Dictionary] = [
 		"enter_ratio": 0.40,
 		"title": "第三幕 // 失控",
 		"banner": "第三幕 · 金金红三连斩与激光交错，穿身绕背找收招窗口！",
+		"accent": Color(1.0, 0.12, 0.26, 1.0),
+		"shift_shake": 22.0,
+		"shift_zoom": 0.065,
+		"shift_impact": 0.90,
 		"laser_enabled": true,
 		"eye_enabled": false,
 		"tide_interval": 3.6,
@@ -65,6 +79,11 @@ const ACTS: Array[Dictionary] = [
 
 ## 二阶段（贴图/灯光/炫光）切换点：七成血。视觉二阶段与幕推进同源，避免两套阈值。
 const PHASE_TWO_RATIO: float = 0.70
+
+## 转幕（转阶段）演出：首领停手并进入无敌，避免玩家在转场瞬间跳过新阶段节奏。
+## 这段无敌窗口同时也是转幕演出的长度：沉眠之眼就在这段里「掀开眼睑」。
+const PHASE_SHIFT_INVULN_SEC: float = 2.6
+const PHASE_SHIFT_RECOVER_SEC: float = 0.25
 
 ## 古神协议「狂怒」在出生即二阶段时，幕内节奏再收紧一档（激光仍受幕开关限制）。
 const FRENZY_RATE_BONUS: float = 1.10
@@ -91,6 +110,12 @@ static func index_for_act(act: int) -> int:
 
 static func act_number(index: int) -> int:
 	return int(def_at(index)["act"])
+
+
+## 幕强调色：转幕环形波、故障方块与横幅共用同一色，玩家一眼认出现在是第几幕。
+static func accent_for(index: int) -> Color:
+	var accent: Color = def_at(index).get("accent", Color(0.58, 0.22, 0.96, 1.0))
+	return accent
 
 
 static func tide_interval_for_ratio(ratio: float) -> float:

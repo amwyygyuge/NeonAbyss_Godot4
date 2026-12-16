@@ -2,7 +2,7 @@ extends Node
 
 ## SAN Dual-Route Tempo & 7-Cyber / 7-Eldritch Balance Regression Suite.
 ## Verifies Plan-B world_scale, hysteresis, firewall, no-attack-speed cyber cards,
-## high-tempo eldritch cards, phantom 3-way counter, drone slow & symmetric Wave-6 terminals.
+## high-tempo eldritch cards, drone slow & symmetric Wave-6 terminals.
 
 var checks: int = 0
 var failures: Array[String] = []
@@ -10,9 +10,11 @@ var game: Node
 var arena: CombatArena
 var player: PlayerActor
 const TEST_SAVE := "user://san_tempo_regression_isolated.cfg"
+const SuiteTelemetry = preload("res://tests/suite_telemetry.gd")
 
 
 func _ready() -> void:
+	SuiteTelemetry.isolate()
 	call_deferred("_run")
 
 
@@ -30,9 +32,56 @@ func get_upgrade(id: String) -> Dictionary:
 	return {}
 
 
+## 以固定步长空跑 1.5s 的神经重构，返回收敛结果与中途采样；用于对比 30/60/120fps。
+func _simulate_route_flip(step: float, card: Dictionary) -> Dictionary:
+	clean_combat()
+	player.apply_upgrade(card) # 50 -> 65 CYBER_SYNC
+	# 悬在滞回带内再翻回 LIMINAL，验的是重构本身，不是路由判定。
+	player.san = 57.0
+	player._san_route = PlayerActor.SanRoute.LIMINAL
+	player._last_san_tier = PlayerActor.SanRoute.LIMINAL
+	player._chip_eff_cyber = 1.0
+	player._chip_eff_eldritch = 0.0
+	# 属性按 CYBER 满效写好，再让重构把它拉回 LIMINAL，收敛后必须看到新数值。
+	player._recompute_upgrade_stats()
+	var stale_multi: float = player.sidearm_dmg_mult
+	var elapsed: float = 0.0
+	var mid_cyber: float = -1.0
+	while elapsed < 1.5 - 0.0001:
+		player._step_chip_efficiency(step)
+		elapsed += step
+		if mid_cyber < 0.0 and elapsed >= 0.75 - step * 0.5 and elapsed <= 0.75 + step * 0.5:
+			mid_cyber = player.get_faction_chip_efficiency("cyber")
+	return {
+		"cyber": player.get_faction_chip_efficiency("cyber"),
+		"eldritch": player.get_faction_chip_efficiency("eldritch"),
+		"applied_cyber": player._applied_chip_eff_cyber,
+		"applied_eldritch": player._applied_chip_eff_eldritch,
+		"mid_cyber": player.get_faction_chip_efficiency("cyber") if mid_cyber < 0.0 else mid_cyber,
+		"stale_multi": stale_multi,
+		"multi": player.sidearm_dmg_mult,
+	}
+
+
+func _collect_card_text(root: Control) -> String:
+	var parts := PackedStringArray()
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		if node is Label:
+			parts.append((node as Label).text)
+		for child in node.get_children():
+			stack.append(child)
+	return "\n".join(parts)
+
+
 func clean_combat() -> void:
 	arena._clear_entities()
 	player.reset_for_run()
+	# reset_for_run 不清超频：上一段测试残留的 HYPERCLOCK 会污染路线判定。
+	player.overdrive_timer = 0.0
+	player.overdrive_mode = PlayerActor.OverdriveMode.NONE
+	player.overdrive_meter = 0.0
 	player.pos2d = Vector2.ZERO
 	player.position = Vector3.ZERO
 	player.invuln_timer = 0.0
@@ -144,33 +193,32 @@ func _run() -> void:
 
 	# --- 3. Hysteresis SAN zones + Plan B world_scale + Token caps ---
 	clean_combat()
-	check(player.get_san_route() == PlayerActor.SanRoute.LIMINAL, "start SAN 60 is LIMINAL transition zone")
+	check(player.get_san_route() == PlayerActor.SanRoute.LIMINAL, "start SAN 50 is LIMINAL transition zone")
 	check(is_equal_approx(player.get_san_world_scale(), 1.0), "LIMINAL world_scale is 1.0")
 	check(is_equal_approx(player.get_effective_attack_speed(), 1.0), "LIMINAL attack speed is 1.0")
 	var liminal_melee_cap: int = arena._get_attack_token_cap(false)
 	var liminal_ranged_cap: int = arena._get_attack_token_cap(true)
 
-	player.modify_san(12.0, true) # 60 -> 72 (enter CYBER_SYNC >= 70)
+	player.modify_san(15.0, true) # 50 -> 65 (enter CYBER_SYNC >= 65, exit < 58)
 	player.snap_chip_efficiency_to_route()
 
-	player.snap_chip_efficiency_to_route()
-	check(player.is_cyber_sync() and is_equal_approx(player.get_san_world_scale(), 0.88), "SAN 72 enters CYBER_SYNC with 0.88x world_scale")
+	check(player.is_cyber_sync() and is_equal_approx(player.get_san_world_scale(), 0.88), "SAN 65 enters CYBER_SYNC with 0.88x world_scale")
 	check(is_equal_approx(player.get_effective_attack_speed(), 0.92), "CYBER_SYNC uses 0.92x deliberate attack tempo")
 	check(is_equal_approx(player.get_effective_stagger_mult(), 1.30), "CYBER_SYNC grants 1.30x stagger")
 	check(arena._get_attack_token_cap(false) == maxi(1, liminal_melee_cap - 1), "CYBER_SYNC lowers melee token cap")
 	check(arena._get_attack_token_cap(true) == maxi(1, liminal_ranged_cap - 1), "CYBER_SYNC lowers ranged token cap")
 	check(is_equal_approx(float(player.get_build_summary()["crit_chance"]), player.get_effective_crit_chance()), "build summary crit_chance matches effective crit_chance")
 
-	# Hysteresis check on CYBER_SYNC: drop to 65 stays CYBER_SYNC; drop to 61 exits to LIMINAL
-	player.modify_san(-7.0, true) # 72 -> 65
+	# Hysteresis check on CYBER_SYNC: drop to 58 stays CYBER_SYNC; drop to 57 exits to LIMINAL
+	player.modify_san(-7.0, true) # 65 -> 58
 	player.snap_chip_efficiency_to_route()
-	check(player.is_cyber_sync(), "CYBER_SYNC hysteresis holds at SAN 65 (>= 62)")
-	player.modify_san(-4.0, true) # 65 -> 61
+	check(player.is_cyber_sync(), "CYBER_SYNC hysteresis holds at SAN 58 (> 57)")
+	player.modify_san(-1.0, true) # 58 -> 57
 	player.snap_chip_efficiency_to_route()
-	check(player.get_san_route() == PlayerActor.SanRoute.LIMINAL, "CYBER_SYNC exits to LIMINAL below 62")
+	check(player.get_san_route() == PlayerActor.SanRoute.LIMINAL, "CYBER_SYNC exits to LIMINAL below 58")
 
 	# Enter ABYSS_FRENZY (<= 35) & Hysteresis check
-	player.modify_san(-26.0, true) # 61 -> 35
+	player.modify_san(-22.0, true) # 57 -> 35
 	player.snap_chip_efficiency_to_route()
 	check(player.is_abyss_frenzy() and is_equal_approx(player.get_san_world_scale(), 1.06), "SAN 35 enters ABYSS_FRENZY with 1.06x world_scale")
 	check(is_equal_approx(player.get_effective_attack_speed(), 1.22), "ABYSS_FRENZY boosts attack speed to 1.22x")
@@ -180,19 +228,22 @@ func _run() -> void:
 	player.modify_san(5.0, true) # 35 -> 40
 	player.snap_chip_efficiency_to_route()
 	check(player.is_abyss_frenzy(), "ABYSS_FRENZY hysteresis holds at SAN 40 (<= 42)")
-	player.modify_san(3.0, true) # 40 -> 43
+	player.modify_san(2.0, true) # 40 -> 42
+	player.snap_chip_efficiency_to_route()
+	check(player.is_abyss_frenzy(), "ABYSS_FRENZY hysteresis holds at SAN 42 (<= 42)")
+	player.modify_san(1.0, true) # 42 -> 43
 	player.snap_chip_efficiency_to_route()
 	check(player.get_san_route() == PlayerActor.SanRoute.LIMINAL, "ABYSS_FRENZY exits to LIMINAL above 42")
 
 	# --- 3b. SAN chip efficiency transitions over 1.5s instead of snapping ---
 	clean_combat()
-	player.san = 65.0
+	player.san = 66.0
 	player._san_route = PlayerActor.SanRoute.CYBER_SYNC
 	player._last_san_tier = PlayerActor.SanRoute.CYBER_SYNC
 	player._chip_eff_cyber = 1.0
 	player._chip_eff_eldritch = 0.0
-	player.modify_san(-4.0, true) # 61 -> LIMINAL
-	check(player.get_san_route() == PlayerActor.SanRoute.LIMINAL, "SAN 61 exits CYBER to LIMINAL")
+	player.modify_san(-9.0, true) # 66 -> 57 -> LIMINAL
+	check(player.get_san_route() == PlayerActor.SanRoute.LIMINAL, "SAN 57 exits CYBER to LIMINAL")
 	check(player.get_faction_chip_efficiency("cyber") > 0.95, "chip efficiency starts from the old route, not an instant cliff")
 	player._step_chip_efficiency(0.375)
 	check(absf(player.get_faction_chip_efficiency("cyber") - 0.75) < 0.05, "Cyber efficiency fades through the transition")
@@ -203,8 +254,9 @@ func _run() -> void:
 
 	# --- 4. Cyber Neural Firewall & Hyperclock (0.45x world_scale, no attack speed bonus) ---
 	clean_combat()
-	player.modify_san(20.0, true) # 80
+	player.modify_san(30.0, true) # 50 -> 80 (>= 65 enters CYBER_SYNC)
 	player.snap_chip_efficiency_to_route()
+	check(player.is_cyber_sync() and is_equal_approx(player.san, 80.0), "SAN 80 establishes CYBER_SYNC before the Firewall test")
 	player.modify_san(-6.0) # blocked by firewall!
 	player.snap_chip_efficiency_to_route()
 	check(is_equal_approx(player.san, 80.0), "Neural Firewall absorbs first SAN loss in CYBER_SYNC")
@@ -219,7 +271,7 @@ func _run() -> void:
 
 	# --- 5. Neural Marks (cap 2 -> 3 with prism), Parry slowmo extension & Heavy stagger mark ---
 	clean_combat()
-	player.modify_san(20.0, true) # 80
+	player.modify_san(30.0, true) # 50 -> 80 CYBER_SYNC
 	player.snap_chip_efficiency_to_route()
 	player.apply_upgrade(get_upgrade("cyber_parry_arc"))
 	player.apply_upgrade(get_upgrade("cyber_parry_prism"))
@@ -266,20 +318,6 @@ func _run() -> void:
 		player.on_attack_hit_enemy()
 	check(is_equal_approx(player.get_effective_damage_mult(), dmg_0 + 0.18), "6 consecutive hits stack +18% frenzy combo damage")
 
-	# --- 7. Sanity Phantom 3-way counter (Parry / Slash / Dash) ---
-	clean_combat()
-	player.modify_san(-35.0, true) # 25 -> ABYSS_FRENZY
-	player.snap_chip_efficiency_to_route()
-	player.hp = 80.0
-	var ph1 := EnemyActor.new()
-	ph1.setup_as_phantom(Vector2(50, 0))
-	arena._entity_root.add_child(ph1)
-	arena._enemies.append(ph1)
-	var od0: float = player.overdrive_meter
-	arena.perform_melee_slash(Vector2.ZERO, Vector2.RIGHT, 92.0, 1.5, 1.0, 20.0, false, Color.PURPLE, Color.MAGENTA, false)
-	check(not is_instance_valid(ph1) or ph1.is_queued_for_deletion(), "melee slash counters Sanity Phantom")
-	check(player.overdrive_meter > od0 and player.hp > 80.0, "phantom slash counter grants overdrive and HP")
-
 	# --- 8. Drone nerfed support role & mid-SAN [O] preference & cyber supply parity ---
 	var slow_e: EnemyActor = arena._spawn_enemy("cyber_husk", Vector2(120, 0), 1.0)
 	var spd_normal: float = slow_e.get_move_speed()
@@ -288,10 +326,10 @@ func _run() -> void:
 	check(int(GameData.WEAPONS["arc_drone"]["base_count"]) == 1 and float(GameData.WEAPONS["arc_drone"]["base_damage"]) <= 6.0, "arc_drone nerfed to 1-unit low-damage support")
 
 	clean_combat()
-	player.san = 55.0
+	player.san = 40.0
 	player._san_route = PlayerActor.SanRoute.LIMINAL
-	player.apply_upgrade(get_upgrade("eldritch_blood_lens")) # san 55 -> 39 (still LIMINAL, 1 eldritch card)
-	check(not player.get_preferred_overdrive_is_hyperclock(), "LIMINAL [O] chooses Abyss Overdrive when Eldritch cards lead")
+	player.apply_upgrade(get_upgrade("eldritch_blood_lens")) # san 40 -> 24 (ABYSS_FRENZY, 1 eldritch card)
+	check(not player.get_preferred_overdrive_is_hyperclock(), "ABYSS_FRENZY [O] chooses Abyss Overdrive when Eldritch cards lead")
 
 	clean_combat()
 	player.guard_energy = 10.0
@@ -367,7 +405,7 @@ func _run() -> void:
 	check(is_equal_approx(player.san, san_abyss_hyper - 5.0), "HYPERCLOCK execution in ABYSS_FRENZY still drains SAN")
 	# High-SAN continuous gaze tick is halved and does NOT burn the 8s discrete Firewall CD
 	clean_combat()
-	player.modify_san(20.0, true) # 80 -> CYBER_SYNC
+	player.modify_san(30.0, true) # 50 -> 80 CYBER_SYNC
 	player.snap_chip_efficiency_to_route()
 	player.modify_san(-0.14) # simulated Boss gaze tick
 	player.snap_chip_efficiency_to_route()
@@ -428,19 +466,119 @@ func _run() -> void:
 	check(player.get_visual_form() == "liminal", "LIMINAL route uses liminal hand-drawn sprite set")
 	check("player_cyber_" not in player._current_tex.resource_path and "player_abyss_" not in player._current_tex.resource_path, "LIMINAL binds original base sprite texture")
 
-	player.modify_san(20.0, true) # 80 -> CYBER_SYNC
+	player.modify_san(30.0, true) # 50 -> 80 CYBER_SYNC
 	player.snap_chip_efficiency_to_route()
 	check(player.get_visual_form() == "cyber", "CYBER_SYNC seamlessly switches hero sprite form to cyber")
 	check("player_cyber_" in player._current_tex.resource_path, "CYBER_SYNC binds player_cyber_* hand-drawn sprite sheet")
 
-	player.modify_san(-60.0, true) # 20 -> ABYSS_FRENZY
+	player.modify_san(-60.0, true) # 80 -> 20 ABYSS_FRENZY
 	player.snap_chip_efficiency_to_route()
 	check(player.get_visual_form() == "abyss", "ABYSS_FRENZY seamlessly switches hero sprite form to abyss")
 	check("player_abyss_" in player._current_tex.resource_path, "ABYSS_FRENZY binds player_abyss_* hand-drawn sprite sheet")
 
-	player.modify_san(40.0, true) # 60 -> LIMINAL
+	player.modify_san(30.0, true) # 20 -> 50 (LIMINAL, above the 42 Abyss exit)
 	player.snap_chip_efficiency_to_route()
 	check(player.get_visual_form() == "liminal", "returning to LIMINAL restores original base hero sprite sheet")
+
+	# --- 12. 纯函数滞回边界：卡面预览与真实切换共用同一套阈值 ---
+	check(PlayerActor.route_for_san(65.0) == PlayerActor.SanRoute.CYBER_SYNC and PlayerActor.route_for_san(64.99) == PlayerActor.SanRoute.LIMINAL, "CYBER entry sits exactly at SAN 65")
+	check(PlayerActor.route_for_san(35.0) == PlayerActor.SanRoute.ABYSS_FRENZY and PlayerActor.route_for_san(35.01) == PlayerActor.SanRoute.LIMINAL, "ABYSS entry sits exactly at SAN 35")
+	check(is_equal_approx(PlayerActor.sweep_ratio_for_san(42.0), 0.0) and is_equal_approx(PlayerActor.sweep_ratio_for_san(35.0), 1.0), "Abyss sweep ratio spans the 42 -> 35 exit band")
+	check(is_equal_approx(PlayerActor.sweep_ratio_for_san(30.0), 1.0) and is_equal_approx(PlayerActor.sweep_ratio_for_san(50.0), 0.0), "Abyss sweep ratio clamps outside the band")
+	check(is_equal_approx(PlayerActor.chip_efficiency_for_route(PlayerActor.SanRoute.LIMINAL, "cyber"), 0.5) and is_equal_approx(PlayerActor.chip_efficiency_for_route(PlayerActor.SanRoute.LIMINAL, "eldritch"), 0.5), "LIMINAL runs both chip factions at 50%")
+
+	# --- 13. 芯片效率平滑：30 / 60 / 120fps 同一时刻收敛到同一档位 ---
+	var cyber_card: Dictionary = get_upgrade("cyber_gunblade_core")
+	var smooth_30: Dictionary = _simulate_route_flip(1.0 / 30.0, cyber_card)
+	var smooth_60: Dictionary = _simulate_route_flip(1.0 / 60.0, cyber_card)
+	var smooth_120: Dictionary = _simulate_route_flip(1.0 / 120.0, cyber_card)
+	check(is_equal_approx(float(smooth_30["cyber"]), float(smooth_60["cyber"])) and is_equal_approx(float(smooth_60["cyber"]), float(smooth_120["cyber"])), "chip efficiency converges identically at 30/60/120fps")
+	check(is_equal_approx(float(smooth_30["cyber"]), 0.5) and is_equal_approx(float(smooth_30["eldritch"]), 0.5), "flipped cards settle at the LIMINAL 50% half-activation")
+	check(absf(float(smooth_30["mid_cyber"]) - float(smooth_120["mid_cyber"])) <= 0.05, "mid-transition efficiency matches within one recompute step across frame rates")
+	check(absf(float(smooth_30["applied_cyber"]) - 0.5) <= 0.001 and absf(float(smooth_30["applied_eldritch"]) - 0.5) <= 0.001, "final recompute writes the settled efficiency into stats")
+	check(is_equal_approx(float(smooth_30["stale_multi"]), 1.30), "full Cyber efficiency writes +30% sidearm damage first")
+	check(is_equal_approx(float(smooth_30["multi"]), 1.15) and is_equal_approx(float(smooth_120["multi"]), 1.15), "settled stats reflect the new route, not a stale recompute")
+
+	# --- 14. 卡面预测：预测 SAN / 路线 / 蓝紫芯片档位，且完全不改玩家状态 ---
+	clean_combat()
+	var san_before: float = player.san
+	var route_before: int = player.get_san_route()
+	var eff_cyber_before: float = player.get_faction_chip_efficiency("cyber")
+	var eff_eldritch_before: float = player.get_faction_chip_efficiency("eldritch")
+	var caps_before: float = player.max_guard_energy
+	var san_card_preview: Dictionary = player.preview_upgrade_san(cyber_card)
+	check(is_equal_approx(float(san_card_preview["predicted_san"]), 65.0), "preview predicts SAN 50 -> 65 for a +15 cyber card")
+	check(int(san_card_preview["route"]) == PlayerActor.SanRoute.CYBER_SYNC and bool(san_card_preview["route_changed"]), "preview predicts the Cyber Sync crossing")
+	check(is_equal_approx(player.san, san_before) and player.get_san_route() == route_before, "preview does not write SAN or route")
+	check(is_equal_approx(player.get_faction_chip_efficiency("cyber"), eff_cyber_before) and is_equal_approx(player.get_faction_chip_efficiency("eldritch"), eff_eldritch_before), "preview does not move chip efficiency")
+	check(is_equal_approx(player.max_guard_energy, caps_before), "preview does not recompute upgrade stats")
+
+	# 已装蓝卡 + 紫卡时，预测必须把「当前构筑影响」一并摆出：蓝卡激活、紫卡休眠。
+	clean_combat()
+	player.modify_san(30.0, true) # 50 -> 80 CYBER_SYNC
+	player.apply_upgrade(get_upgrade("eldritch_blood_lens")) # 80 -> 64
+	player.modify_san(16.0, true) # 64 -> 80, rebuild the Cyber hold
+	player.apply_upgrade(get_upgrade("cyber_parry_arc")) # 80 -> 95
+	player.snap_chip_efficiency_to_route()
+	check(is_equal_approx(player.get_faction_chip_efficiency("eldritch"), 0.0) and is_equal_approx(player.get_faction_chip_efficiency("cyber"), 1.0), "Cyber build runs blue at 100% and purple dormant")
+	var abyss_preview: Dictionary = player.preview_upgrade_san(get_upgrade("eldritch_void_echo"), {"eldritch_blood_lens": 1, "cyber_parry_arc": 1})
+	check(is_equal_approx(float(abyss_preview["predicted_san"]), 77.0), "preview keeps the across-the-boundary SAN exact (95 - 18)")
+	check(int(abyss_preview["route"]) == PlayerActor.SanRoute.CYBER_SYNC and not bool(abyss_preview["route_changed"]), "preview honours hysteresis: dropping to 77 stays Cyber Sync")
+	var purple_chip: Dictionary = {}
+	var blue_chip: Dictionary = {}
+	for chip in abyss_preview["chips"]:
+		if str(chip["faction"]) == "eldritch":
+			purple_chip = chip
+		else:
+			blue_chip = chip
+	check(is_equal_approx(float(purple_chip["after"]), 0.0) and str(purple_chip["after_text"]) == "休眠", "preview keeps purple chips dormant inside Cyber Sync")
+	check(is_equal_approx(float(blue_chip["before"]), 1.0) and str(blue_chip["before_text"]) == "激活", "preview reports the active blue build before picking")
+	check((abyss_preview["impact"] as Array).is_empty(), "no chip impact is claimed when the route holds")
+
+	# 真正跨档：悬在 Cyber 滞回带内的 58 -> 34 进深渊，蓝卡掉到休眠、紫卡拉满。
+	clean_combat()
+	player.modify_san(30.0, true) # 50 -> 80 CYBER_SYNC
+	player.modify_san(-22.0, true) # 80 -> 58 (still CYBER_SYNC by hysteresis)
+	player.snap_chip_efficiency_to_route()
+	check(player.is_cyber_sync() and is_equal_approx(player.san, 58.0), "SAN 58 holds Cyber Sync before the pick")
+	var abyss_cross_low: Dictionary = player.preview_upgrade_san(get_upgrade("eldritch_whisper_frenzy"), {"eldritch_blood_lens": 1, "cyber_parry_arc": 1})
+	check(is_equal_approx(float(abyss_cross_low["predicted_san"]), 34.0) and int(abyss_cross_low["route"]) == PlayerActor.SanRoute.ABYSS_FRENZY, "preview predicts the Abyss Frenzy crossing at SAN 34")
+	var cross_impact: Array = abyss_cross_low["impact"]
+	check(cross_impact.has("蓝芯片 ×1 激活→休眠") and cross_impact.has("紫芯片 ×2 休眠→激活"), "preview lists every chip band the crossing flips")
+	check(player.is_cyber_sync() and is_equal_approx(player.san, 58.0), "chip preview leaves the live route untouched")
+
+	# 卡面实际渲染：预测行必须落到控件树里。
+	var preview_card := UpgradeCardView.new()
+	add_child(preview_card)
+	preview_card.configure(get_upgrade("eldritch_whisper_frenzy"), 0, 1, false, abyss_cross_low)
+	var preview_text: String = _collect_card_text(preview_card)
+	check(preview_text.contains("理智 34") and preview_text.contains("深渊狂化"), "card renders the predicted SAN and route")
+	check(preview_text.contains("激活→休眠") and preview_text.contains("休眠→激活"), "card renders both chip band flips")
+	preview_card.queue_free()
+	var warm_card := UpgradeCardView.new()
+	add_child(warm_card)
+	warm_card.configure(cyber_card, 0, 0, true, {})
+	check(not _collect_card_text(warm_card).contains("理智 65"), "card without a preview stays on the plain SAN chip")
+	warm_card.queue_free()
+
+	# --- 15. 校准仪与读档：显式预设和快照恢复都要落回正确路线 ---
+	clean_combat()
+	player.unlock_run_action("act_san_preset")
+	player.modify_san(30.0, true) # 50 -> 80 CYBER_SYNC
+	player.snap_chip_efficiency_to_route()
+	check(player.is_cyber_sync(), "calibration starts from CYBER_SYNC")
+	check(player.apply_san_calibration(60.0) and player.get_san_route() == PlayerActor.SanRoute.LIMINAL, "preset 60 returns to LIMINAL even from Cyber Sync (58 exit band ignored)")
+	check(is_equal_approx(player.san, 60.0) and is_equal_approx(player.get_faction_chip_efficiency("cyber"), 0.5), "preset 60 snaps chips to the LIMINAL 50%")
+	check(player.apply_san_calibration(80.0) and player.is_cyber_sync(), "preset 80 lands in Cyber Sync")
+	check(player.apply_san_calibration(25.0) and player.is_abyss_frenzy(), "preset 25 lands in Abyss Frenzy")
+	check(not player.apply_san_calibration(50.0), "only the three authored presets are accepted")
+
+	# 快照恢复：深渊滞回带内的 40 必须保持 ABYSS_FRENZY，而不是被当成 LIMINAL 起点。
+	player.restore_san_state(40.0, PlayerActor.SanRoute.ABYSS_FRENZY)
+	check(player.is_abyss_frenzy() and is_equal_approx(player.san, 40.0), "checkpoint restore keeps the Abyss hold at SAN 40")
+	check(is_equal_approx(player.get_faction_chip_efficiency("eldritch"), 1.0), "checkpoint restore re-snaps chip efficiency")
+	player.restore_san_state(40.0)
+	check(player.get_san_route() == PlayerActor.SanRoute.LIMINAL, "old saves without a route fall back to route_for_san")
 
 	game.queue_free()
 	await get_tree().process_frame

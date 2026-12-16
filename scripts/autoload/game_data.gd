@@ -585,7 +585,7 @@ const ENEMIES: Dictionary = {
 		# 满构筑约 140~160 秒，终局首领战不再一两轮爆发就结束。
 		"hp": 24800.0,
 		"stagger_max": 400.0,
-		"speed": 96.0,
+		"speed": 190.0,
 		"radius": 42.0,
 		"contact_damage": 10.0,
 		"attack_damage": 26.0,
@@ -667,7 +667,7 @@ const PROTOCOL_ORDER: Array[String] = [
 ]
 
 const UPGRADES: Array[Dictionary] = [
-	# --- Cyber Tactical Modules (7 cards: Slow-Paced Precision / Parry / Heavy Finisher / Control, boosts SAN >= 70 Cyber Sync!) ---
+	# --- Cyber Tactical Modules (7 cards: Slow-Paced Precision / Parry / Heavy Finisher / Control, boosts SAN >= 65 Cyber Sync!) ---
 	{
 		"id": "cyber_parry_arc",
 		"name": "神经反制电弧",

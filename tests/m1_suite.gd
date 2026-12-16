@@ -9,9 +9,11 @@ var game: Node
 var arena: CombatArena
 var player: PlayerActor
 const TEST_SAVE := "user://m1_regression_isolated.cfg"
+const SuiteTelemetry = preload("res://tests/suite_telemetry.gd")
 
 
 func _ready() -> void:
+	SuiteTelemetry.isolate()
 	call_deferred("_run")
 
 
@@ -118,7 +120,7 @@ func _run() -> void:
 	# --- 2. Clean run baseline & in-run credit economy ---
 	game._start_run()
 	arena.set_process(false)
-	check(arena.shop_mgr.abyss_credits == 0 and player.max_hp == PlayerActor.BASE_MAX_HP and player.san == 60.0 and not player.revive_available, "fresh run has zero meta stat inflation")
+	check(arena.shop_mgr.abyss_credits == 0 and player.max_hp == PlayerActor.BASE_MAX_HP and player.san == PlayerActor.SAN_INITIAL and not player.revive_available, "fresh run has zero meta stat inflation")
 	check(player.unlocked_run_actions.is_empty() and player.chassis_levels.is_empty(), "fresh run starts with empty actions & chassis")
 
 	var mob: EnemyActor = spawn_target(Vector2(100, 0), "cyber_husk", 10.0)
@@ -143,9 +145,13 @@ func _run() -> void:
 	# --- 3. Inter-wave Black Market Shop terminal (non-consuming) & shelf rules ---
 	arena.director.state = RunDirector.StageState.COMBAT
 	arena.director.current_wave_is_elite = false
+	arena.spawn_hazard_zone(Vector2(60.0, 40.0), 90.0, 20.0, 1.0, GameData.COLOR_ABYSS_PURPLE, true)
+	arena.spawn_projectile(Vector2.ZERO, Vector2.RIGHT, 600.0, 10.0, GameData.COLOR_CYBER_CYAN, true, 12.0, 1, 0.8, false, 0.0)
 	var before_wave_credits: int = arena.shop_mgr.abyss_credits
 	arena._on_wave_cleared()
 	check(arena.shop_mgr.abyss_credits == before_wave_credits + 30, "normal wave clear grants +30 credits")
+	check(arena._hazards.is_empty(), "wave clear removes leftover damaging hazard zones")
+	check(arena._projectiles.is_empty(), "wave clear removes leftover projectiles/waves")
 
 	var shop_term: RoomInteractable = null
 	var route_terms: Array[RoomInteractable] = []
@@ -262,8 +268,8 @@ func _run() -> void:
 	check(player.max_sidearm_ammo == 95.0 and player.melee_ammo_bonus == 0.5, "max_ammo raises capacity and melee recovery")
 	player.hp = 50.0
 	check(buy_specific("supply", "supply_medkit", 35) and is_equal_approx(player.hp, 85.0), "supply_medkit heals +35 HP")
-	check(buy_specific("supply", "supply_san_cyber", 30) and is_equal_approx(player.san, 82.0), "supply_san_cyber adds +22 SAN")
-	check(buy_specific("supply", "supply_san_abyss", 30) and is_equal_approx(player.san, 60.0) and player.overdrive_meter > 0.0, "supply_san_abyss drains SAN and charges overdrive")
+	check(buy_specific("supply", "supply_san_cyber", 30) and is_equal_approx(player.san, PlayerActor.SAN_INITIAL + 22.0), "supply_san_cyber adds +22 SAN")
+	check(buy_specific("supply", "supply_san_abyss", 30) and is_equal_approx(player.san, PlayerActor.SAN_INITIAL) and player.overdrive_meter > 0.0, "supply_san_abyss drains SAN and charges overdrive")
 	check(buy_specific("chassis", "revive_core", 140), "buy revive_core Lv1")
 	check(not buy_specific("chassis", "revive_core", 140), "maxed revive_core cannot be bought again")
 

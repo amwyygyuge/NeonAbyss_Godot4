@@ -23,6 +23,7 @@ var impact_color: Color = DEFAULT_IMPACT_COLOR
 var _flash: FrameEnvelope = FrameEnvelope.new()
 var _frame: FrameEnvelope = FrameEnvelope.new()
 var _frame_cooldown: float = 0.0
+var _priority_floor := 0.0
 
 var impact_flash: float:
 	get:
@@ -51,8 +52,9 @@ func request_impact_frame(request: ImpactFrameRequest, screen_uv: Vector2) -> vo
 	if not strong_frames_enabled or request == null or request.strength <= 0.0:
 		return
 	# 冷却只挡不弱于当前的重复请求；更强的击杀/换相位仍可升级覆盖。
-	if _frame_cooldown > 0.0 and request.strength <= _frame.peak_value():
+	if _frame_cooldown > 0.0 and request.strength <= _priority_floor:
 		return
+	_priority_floor = request.strength
 	_frame.request(request.strength, IMPACT_FRAME_FRAMES)
 	_frame_cooldown = IMPACT_FRAME_COOLDOWN
 	impact_uv = screen_uv.clamp(Vector2.ZERO, Vector2.ONE)
@@ -72,6 +74,7 @@ func reset() -> void:
 	hit_flash = 0.0
 	hit_dir = Vector2.ZERO
 	_frame_cooldown = 0.0
+	_priority_floor = 0.0
 	impact_uv = DEFAULT_IMPACT_UV
 	impact_color = DEFAULT_IMPACT_COLOR
 	_flash.reset()
@@ -94,9 +97,6 @@ class FrameEnvelope:
 			return
 		frames -= 1
 		value = peak
-
-	func peak_value() -> float:
-		return peak
 
 	func reset() -> void:
 		value = 0.0

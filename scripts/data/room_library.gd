@@ -195,13 +195,16 @@ const STAGE_BLUEPRINTS: Dictionary = {
 				"batches": [
 					{"delay": 0.40, "trigger_remaining": 0, "spawns": [
 						{"id": "star_spawn_brood", "count": 2, "sp": 2},
+						{"id": "cyber_husk", "count": 3, "sp": 1},
+					]},
+					{"delay": 0.85, "trigger_remaining": 2, "spawns": [
 						{"id": "deep_one_raider", "count": 2, "sp": 4},
 						{"id": "eyeball_drone", "count": 4, "sp": 3},
 					]},
-					{"delay": 0.55, "trigger_remaining": 4, "spawns": [
+					{"delay": 0.75, "trigger_remaining": 2, "spawns": [
 						{"id": "neon_bomber", "count": 4, "sp": 7},
 						{"id": "tentacle_host", "count": 1, "sp": 5},
-						{"id": "cyber_husk", "count": 4, "sp": 1},
+						{"id": "cyber_husk", "count": 1, "sp": 1},
 					]},
 				],
 			},
@@ -227,13 +230,15 @@ const STAGE_BLUEPRINTS: Dictionary = {
 				"batches": [
 					{"delay": 0.40, "trigger_remaining": 0, "spawns": [
 						{"id": "cyber_husk", "count": 5, "sp": 2},
-						{"id": "eyeball_drone", "count": 4, "sp": 3},
-						{"id": "tentacle_host", "count": 2, "sp": 1},
+						{"id": "eyeball_drone", "count": 3, "sp": 3},
 					]},
-					{"delay": 0.55, "trigger_remaining": 4, "spawns": [
-						{"id": "abyss_reaper", "count": 1, "sp": 1},
+					{"delay": 0.60, "trigger_remaining": 3, "spawns": [
+						{"id": "tentacle_host", "count": 2, "sp": 1},
 						{"id": "neon_bomber", "count": 5, "sp": 6},
-						{"id": "eyeball_drone", "count": 2, "sp": 7},
+					]},
+					{"delay": 0.85, "trigger_remaining": 3, "spawns": [
+						{"id": "abyss_reaper", "count": 1, "sp": 1},
+						{"id": "eyeball_drone", "count": 3, "sp": 7},
 					]},
 				],
 			},

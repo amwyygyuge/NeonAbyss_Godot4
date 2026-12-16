@@ -32,6 +32,8 @@ var ignores_armor: bool = false
 var speed_scale: float = 1.0
 var hit_ids: Dictionary = {}
 var style: String = "pulse"
+## 发射时预扣的弹药份额；命中无敌目标（如 Boss 转幕）时返还，避免资源被吞。
+var ammo_refund: float = 0.0
 
 var _time: float = 0.0
 var _mesh_inst: MeshInstance3D = null
@@ -72,7 +74,8 @@ func setup(
 	p_homing: float = 0.0,
 	p_stagger: float = 12.0,
 	p_launches_bomber: bool = false,
-	p_style: String = ""
+	p_style: String = "",
+	p_ammo_refund: float = 0.0
 ) -> void:
 	_ensure_shared()
 	pos2d = start_pos
@@ -88,6 +91,7 @@ func setup(
 	is_crit = p_crit
 	homing_strength = p_homing
 	parryable = not p_is_player
+	ammo_refund = p_ammo_refund
 	is_reflected = false
 	explosion_radius = 0.0
 	arc_bounce = 0

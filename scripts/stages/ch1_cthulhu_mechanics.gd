@@ -17,6 +17,20 @@ const EYE_GLB_SCALE: float = 0.44
 const EYE_HEIGHT: float = 2.35
 const EGG_SAC_GLB_PATH: String = "res://assets/models/prop_egg_sac.glb"
 const EGG_SAC_GLB_SCALE: float = 1.0
+## 凝视判定：瞄准 Boss 方向点积超过 0.35 视为面向；移动方向点积低于 -0.35 视为背身撤离。
+const GAZE_FACING_DOT: float = 0.35
+const GAZE_RETREAT_DOT: float = -0.35
+## 凝视反馈节流：锁定提示只在「开始被凝视」那一下响一次，侵蚀数字每 1.2s 跳一次。
+const GAZE_CUE_INTERVAL: float = 1.2
+const GAZE_TETHER_INTERVAL: float = 0.45
+## 眼睑开合表现：睁眼进度沿用转幕无敌窗口（无敌结束即完全睁开），闭合/再睁都提前预警。
+const EYE_CLOSED_SCALE: float = 0.34
+const EYE_CLOSING_WARN_SEC: float = 2.0
+const EYE_REOPEN_WARN_SEC: float = 1.2
+## 再睁时的短促「撑开眼皮」坡道：无无敌窗口可借时也不让眼球凭空弹出来。
+const EYE_WAKE_RAMP: float = 0.55
+const EYE_SAN_DRAIN_PER_SEC: float = 7.0
+const TIDE_HINT_INTERVAL: float = 12.0
 
 
 var tide_cooldown: float = 14.8
@@ -36,8 +50,15 @@ var eye_pos2d: Vector2 = Vector2.ZERO
 var _eye_boss_ref: WeakRef = null
 var _eye_mesh: Node3D = null
 var _eye_ring: Node3D = null
+var _eye_ring_mat: StandardMaterial3D = null
 var _san_drain_accum: float = 0.0
 var _time: float = 0.0
+var _eye_closing_warned: bool = false
+var _eye_reopen_warned: bool = false
+var _eye_gaze_locked: bool = false
+var _eye_tether_cd: float = 0.0
+var _eye_wake_ramp: float = 0.0
+var _tide_hint_cd: float = 0.0
 ## 井潮间隔由幕表驱动：第三幕收容失效时才缩到 4.2s。
 var _tide_interval: float = Ch1BossActs.tide_interval_for_ratio(1.0)
 ## 第三幕关闭沉眠之眼后永久退役，旧的三阶段钩子不得把它重新打开。
@@ -76,6 +97,12 @@ func reset() -> void:
 	eye_reopen_timer = 0.0
 	_eye_boss_ref = null
 	_san_drain_accum = 0.0
+	_eye_closing_warned = false
+	_eye_reopen_warned = false
+	_eye_gaze_locked = false
+	_eye_tether_cd = 0.0
+	_eye_wake_ramp = 0.0
+	_tide_hint_cd = 0.0
 
 
 ## 预热三件首次生成才 load 的机关 GLB（罐体/卵囊/沉眠之眼）。
@@ -214,24 +241,30 @@ func on_boss_phase_changed(phase: int, boss: EnemyActor, arena: CombatArena) -> 
 	if phase != 2:
 		return
 	_eye_boss_ref = weakref(boss)
-	_open_slumbering_eye(boss, arena)
+	# 转幕无敌进行中时睁眼属于「第二幕演出」的一部分，横幅交给幕表，避免两条横幅互相顶掉。
+	var invuln: Variant = boss.get("phase_invuln_timer") if boss != null else null
+	var in_act_shift: bool = invuln != null and float(invuln) > 0.0
+	_open_slumbering_eye(boss, arena, not in_act_shift)
 
 
 ## 幕推进：横幅、弱点开关与井潮节奏的唯一入口（视觉切相不再各自发横幅）。
 func on_boss_act_changed(act: int, def: Dictionary, boss: EnemyActor, arena: CombatArena) -> void:
 	var banner: String = str(def.get("banner", ""))
+	var accent: Color = def.get("accent", GameData.COLOR_ABYSS_PURPLE)
 	if banner != "":
-		arena.banner_requested.emit(banner, GameData.COLOR_ABYSS_PURPLE)
+		arena.banner_requested.emit(banner, accent)
 	_tide_interval = float(def.get("tide_interval", _tide_interval))
 	tide_cooldown = minf(tide_cooldown, _tide_interval)
 	if bool(def.get("eye_enabled", false)):
 		_eye_boss_ref = weakref(boss)
-		_open_slumbering_eye(boss, arena)
+		_open_slumbering_eye(boss, arena, false)
 	elif act >= Ch1BossActs.ACT_COUNT:
-		_retire_eye()
+		_retire_eye(arena)
 
 
-func _open_slumbering_eye(boss: EnemyActor, arena: CombatArena) -> void:
+## 睁眼：在 boss 的转幕无敌窗口里从眼睑缝里慢慢张开（`eye_open_progress`），
+## 所以「无敌演出」和「眼睛醒来」是同一段节拍，不会先凭空出现一颗满状态眼球。
+func _open_slumbering_eye(boss: EnemyActor, arena: CombatArena, announce: bool = true) -> void:
 	if _eye_retired or eye_active or not is_instance_valid(boss) or boss.hp <= 0.0:
 		return
 	eye_active = true
@@ -240,18 +273,39 @@ func _open_slumbering_eye(boss: EnemyActor, arena: CombatArena) -> void:
 	eye_timer = 12.0
 	eye_reopen_timer = 26.0
 	eye_pos2d = boss.pos2d + Vector2(0.0, -44.0)
+	_eye_closing_warned = false
+	_eye_reopen_warned = false
+	_eye_gaze_locked = false
+	_eye_tether_cd = 0.0
+	_eye_wake_ramp = EYE_WAKE_RAMP
+	_san_drain_accum = 0.0
 	_build_eye_visual()
-	if arena != null:
-		arena.banner_requested.emit("◎ 拉莱耶凝视：背身躲避 · 击破「沉眠之眼」重创首领！", GameData.COLOR_ABYSS_GREEN)
-		if arena.vfx != null:
-			arena.vfx.spawn_ring(eye_pos2d, 14.0, 140.0, GameData.COLOR_ABYSS_GREEN, 0.38, 4.5)
+	if is_instance_valid(_eye_mesh):
+		_eye_mesh.scale = Vector3.ONE * EYE_CLOSED_SCALE
+	if arena == null:
+		return
+	if announce:
+		arena.banner_requested.emit("◎ 拉莱耶凝视：背身撤离断侵蚀 · 击破「沉眠之眼」重创首领！", GameData.COLOR_ABYSS_GREEN)
+	if arena.vfx != null:
+		arena.vfx.spawn_ring(eye_pos2d, 14.0, 140.0, GameData.COLOR_ABYSS_GREEN, 0.38, 4.5)
+		arena.vfx.spawn_text(eye_pos2d + Vector2(0.0, -26.0), "眼睑掀开…", GameData.COLOR_ABYSS_GREEN, true)
 
 
 ## 弱点关闭：本场战斗不再重开，避免第三幕又长出眼睛。
-func _retire_eye() -> void:
+## 第三幕是「永久熄灭」，和 12s 到期的自然闭合要给两套不同的收尾表现。
+func _retire_eye(arena: CombatArena) -> void:
+	var was_open: bool = eye_active
 	_eye_retired = true
 	eye_active = false
 	_clear_eye_visual()
+	_eye_gaze_locked = false
+	if not was_open:
+		return
+	AudioSfx.play("stagger_break", 0.05, 0.4)
+	if arena != null and arena.vfx != null:
+		arena.vfx.spawn_ring(eye_pos2d, 92.0, 12.0, GameData.COLOR_ABYSS_CRIMSON, 0.34, 4.2)
+		arena.vfx.spawn_glitch_cubes(eye_pos2d, GameData.COLOR_ABYSS_CRIMSON, 10)
+		arena.vfx.spawn_text(eye_pos2d + Vector2(0.0, -24.0), "★ 沉眠之眼被深渊吞没 · 永久熄灭", GameData.COLOR_ABYSS_CRIMSON, true)
 
 
 func _build_eye_visual() -> void:
@@ -278,6 +332,7 @@ func _build_eye_visual() -> void:
 	ring_mi.material_override = rmat
 	_eye_ring.add_child(ring_mi)
 	_eye_ring.position = eye_world
+	_eye_ring_mat = rmat
 	add_child(_eye_ring)
 
 
@@ -316,6 +371,7 @@ func _clear_eye_visual() -> void:
 	if is_instance_valid(_eye_ring):
 		_eye_ring.queue_free()
 	_eye_ring = null
+	_eye_ring_mat = null
 
 
 func trigger_dream_tide(arena: CombatArena) -> Dictionary:
@@ -369,6 +425,7 @@ func trigger_dream_tide(arena: CombatArena) -> Dictionary:
 
 func step(delta: float, arena: CombatArena) -> void:
 	_time += delta
+	_tide_hint_cd = maxf(0.0, _tide_hint_cd - delta)
 	var in_combat: bool = arena.director.state in [RunDirector.StageState.COMBAT, RunDirector.StageState.BOSS_FIGHT]
 
 	# 1. Dream Tide cadence (Wave 3+)
@@ -384,7 +441,10 @@ func step(delta: float, arena: CombatArena) -> void:
 				tide_telegraph_timer = 1.2
 				if arena.vfx != null:
 					arena.vfx.spawn_ring(Vector2.ZERO, 20.0, 140.0, GameData.COLOR_ABYSS_PURPLE, 1.15, 5.0)
-					arena.vfx.spawn_text(Vector2(0.0, -40.0), "≈ 深海梦境潮汐涌动！([K] 穿环 / 掩体规避)", Color(0.36, 1.0, 0.72), true)
+					# 第三幕井潮 3.6s 一次：完整教学句 12s 才重复一次，其余只留环形预警。
+					if _tide_hint_cd <= 0.0:
+						_tide_hint_cd = TIDE_HINT_INTERVAL
+						arena.vfx.spawn_text(Vector2(0.0, -40.0), "≈ 深海梦境潮汐涌动！([K] 穿环 / 掩体规避)", Color(0.36, 1.0, 0.72), true)
 
 	for i in range(tide_rings.size() - 1, -1, -1):
 		var r: Dictionary = tide_rings[i]
@@ -409,10 +469,10 @@ func step(delta: float, arena: CombatArena) -> void:
 			if absf(p_dist - float(r.radius)) <= float(r.thickness) * 0.5 + arena.player.radius:
 				var shielded: bool = arena.stage != null and bool(arena.stage.raycast_walls(Vector2.ZERO, p_pos, 8.0).get("hit", false))
 				if not shielded:
+					r.hit_player = true
 					if arena.player.is_dashing():
-						r.hit_player = true
+						arena.player.try_perfect_dodge(arena)
 					else:
-						r.hit_player = true
 						var push_d: Vector2 = p_pos.normalized() if p_dist > 1.0 else Vector2.DOWN
 						var prior_san: float = arena.player.san
 						if arena.player.take_damage(16.0, arena, false, null, push_d):
@@ -471,41 +531,145 @@ func step(delta: float, arena: CombatArena) -> void:
 				arena._spawn_enemy("spawn_larva", hatch_pos + off, arena.director.get_wave_difficulty())
 
 	# 4. Boss Phase 2 Slumbering Eye
+	_eye_tether_cd = maxf(0.0, _eye_tether_cd - delta)
 	if _eye_boss_ref != null:
 		var boss: EnemyActor = _eye_boss_ref.get_ref() as EnemyActor
 		if boss == null or not is_instance_valid(boss) or boss.hp <= 0.0:
 			eye_active = false
 			_clear_eye_visual()
 			_eye_boss_ref = null
+			_eye_gaze_locked = false
 		elif eye_active:
+			# 表现永远跟着 boss：眼睛在无敌窗口里也在睁眼、也在跟着位移。
+			_sync_eye_visuals(boss, delta)
+			if boss.is_damage_immune():
+				return
 			eye_reopen_timer -= delta
-			eye_pos2d = boss.pos2d + Vector2(0.0, -44.0)
-			if is_instance_valid(_eye_mesh):
-				_eye_mesh.position = Arena3DStage.to_world(eye_pos2d, EYE_HEIGHT + sin(_time * 4.5) * 0.12)
-				_eye_mesh.rotation.y = 0.0
-			if is_instance_valid(_eye_ring):
-				_eye_ring.position = _eye_mesh.position
-				_eye_ring.rotation.x = _time * 2.8
-				_eye_ring.rotation.z = _time * 1.9
 			eye_timer -= delta
-			# Gaze SAN drain if player faces toward Boss
-			if arena.player != null and not arena.player.is_dead():
-				var to_boss: Vector2 = (boss.pos2d - arena.player.pos2d).normalized()
-				if arena.player.aim_dir.normalized().dot(to_boss) > 0.35:
-					arena.player.modify_san(-7.0 * delta)
-					_san_drain_accum += delta
-					if _san_drain_accum >= 0.9:
-						_san_drain_accum = 0.0
-						arena.add_shake(1.8)
-						if arena.vfx != null:
-							arena.vfx.spawn_text(arena.player.pos2d + Vector2(0, -42), "◎ 凝视侵蚀 -理智", GameData.COLOR_ABYSS_GREEN, false)
+			_step_eye_gaze(delta, boss, arena)
+			_step_eye_closing_cue(arena)
 			if eye_timer <= 0.0:
-				eye_active = false
-				_clear_eye_visual()
+				_close_eye(arena)
 		else:
 			eye_reopen_timer -= delta
+			_step_eye_reopen_cue(boss, arena)
 			if eye_reopen_timer <= 0.0:
 				_open_slumbering_eye(boss, arena)
+
+
+## 睁眼进度：转幕无敌窗口就是「眼睑掀开」的长度；没有无敌（如开局狂怒）就直接是睁开的。
+func eye_open_progress(boss: EnemyActor) -> float:
+	if boss == null or not is_instance_valid(boss):
+		return 1.0
+	var invuln: Variant = boss.get("phase_invuln_timer")
+	if invuln == null:
+		return 1.0
+	return clampf(1.0 - float(invuln) / maxf(Ch1BossActs.PHASE_SHIFT_INVULN_SEC, 0.01), 0.0, 1.0)
+
+
+## 眼睑/旋转环的每帧表现：睁眼缩放、闭合前颤缩、金→红预警配色。
+func _sync_eye_visuals(boss: EnemyActor, delta: float) -> void:
+	eye_pos2d = boss.pos2d + Vector2(0.0, -44.0)
+	var open: float = eye_open_progress(boss)
+	if _eye_wake_ramp > 0.0:
+		_eye_wake_ramp = maxf(0.0, _eye_wake_ramp - delta)
+		open = minf(open, 1.0 - _eye_wake_ramp / EYE_WAKE_RAMP)
+	var closing: float = 1.0 - clampf(eye_timer / maxf(EYE_CLOSING_WARN_SEC, 0.01), 0.0, 1.0)
+	var lid: float = lerpf(1.0, 0.40, smoothstep(0.0, 1.0, closing))
+	var blink: float = 1.0
+	if eye_timer <= EYE_CLOSING_WARN_SEC:
+		blink = 0.86 + 0.14 * absf(sin(_time * 14.0))
+	if is_instance_valid(_eye_mesh):
+		var scale_v: float = lerpf(EYE_CLOSED_SCALE, 1.0, open) * blink
+		_eye_mesh.scale = Vector3(scale_v, scale_v * lid, scale_v)
+		_eye_mesh.position = Arena3DStage.to_world(eye_pos2d, EYE_HEIGHT - (1.0 - open) * 0.55 + sin(_time * 4.5) * 0.12)
+		_eye_mesh.rotation.y = 0.0
+	if not is_instance_valid(_eye_ring):
+		return
+	_eye_ring.position = _eye_mesh.position if is_instance_valid(_eye_mesh) else Arena3DStage.to_world(eye_pos2d, EYE_HEIGHT)
+	_eye_ring.rotation.x = _time * 2.8
+	_eye_ring.rotation.z = _time * 1.9
+	if _eye_ring_mat != null:
+		_eye_ring_mat.albedo_color = _eye_ring_color(open)
+
+
+func _eye_ring_color(open: float) -> Color:
+	var col: Color = Color(0.55, 0.08, 0.65, 0.70).lerp(GameData.COLOR_ABYSS_GREEN, 1.0 - open)
+	var alpha: float = 0.70 * lerpf(0.35, 1.0, open)
+	if eye_timer <= EYE_CLOSING_WARN_SEC:
+		var urgent: float = 1.0 - clampf(eye_timer / EYE_CLOSING_WARN_SEC, 0.0, 1.0)
+		col = col.lerp(GameData.COLOR_GOLD, urgent)
+		alpha *= 0.55 + 0.45 * absf(sin(_time * 14.0))
+	return Color(col.r, col.g, col.b, clampf(alpha, 0.0, 1.0))
+
+
+## 凝视侵蚀：人员朝向 boss 时每秒 -7 理智。反馈三件套：
+## 锁定那一下响一次（含世界环）、眼前持续一条绿色视线、数字每 1.2s 才跳一次。
+func _step_eye_gaze(delta: float, boss: EnemyActor, arena: CombatArena) -> void:
+	if arena.player == null or arena.player.is_dead():
+		_eye_gaze_locked = false
+		return
+	var to_boss: Vector2 = (boss.pos2d - arena.player.pos2d).normalized()
+	var is_retreating: bool = arena.player.move_intent.dot(to_boss) < GAZE_RETREAT_DOT
+	var gazing: bool = not is_retreating and arena.player.aim_dir.normalized().dot(to_boss) > GAZE_FACING_DOT
+	if not gazing:
+		_eye_gaze_locked = false
+		if _san_drain_accum >= 0.35 and arena.vfx != null:
+			arena.vfx.spawn_text(arena.player.pos2d + Vector2(0.0, -44.0), "背身脱离凝视", GameData.COLOR_CYBER_CYAN, false)
+		_san_drain_accum = 0.0
+		return
+	arena.player.modify_san(-EYE_SAN_DRAIN_PER_SEC * delta)
+	if _eye_tether_cd <= 0.0 and arena.vfx != null:
+		_eye_tether_cd = GAZE_TETHER_INTERVAL * (2.0 if SaveManager.reduce_flash else 1.0)
+		arena.vfx.spawn_arc_lightning(eye_pos2d, arena.player.pos2d, GameData.COLOR_ABYSS_GREEN, 5, 16.0, 0.18)
+	if not _eye_gaze_locked:
+		_eye_gaze_locked = true
+		arena.add_shake(2.4)
+		if arena.vfx != null:
+			arena.vfx.spawn_ring(arena.player.pos2d, 10.0, 58.0, GameData.COLOR_ABYSS_GREEN, 0.28, 3.0)
+			arena.vfx.spawn_text(arena.player.pos2d + Vector2(0.0, -52.0), "◎ 被凝视锁定 · 背身撤离断侵蚀", GameData.COLOR_ABYSS_GREEN, true)
+	_san_drain_accum += delta
+	if _san_drain_accum >= GAZE_CUE_INTERVAL:
+		_san_drain_accum = 0.0
+		arena.add_shake(1.8)
+		if arena.vfx != null:
+			arena.vfx.spawn_text(
+				arena.player.pos2d + Vector2(0.0, -42.0),
+				"凝视侵蚀 -%d 理智" % int(round(EYE_SAN_DRAIN_PER_SEC * GAZE_CUE_INTERVAL)),
+				GameData.COLOR_ABYSS_GREEN,
+				false
+			)
+
+
+## 即将闭合：2s 处只提示一次，配一圈收缩环，把「抓紧输出」的时间窗说清楚。
+func _step_eye_closing_cue(arena: CombatArena) -> void:
+	if _eye_closing_warned or eye_timer > EYE_CLOSING_WARN_SEC:
+		return
+	_eye_closing_warned = true
+	AudioSfx.play("hazard_warn", 0.05, -6.0)
+	if arena.vfx != null:
+		arena.vfx.spawn_ring(eye_pos2d, 96.0, 34.0, GameData.COLOR_GOLD, 0.30, 3.4)
+		arena.vfx.spawn_text(eye_pos2d + Vector2(0.0, -18.0), "◆ 眼睑闭合中 · 抓紧输出", GameData.COLOR_GOLD, true)
+
+
+func _close_eye(arena: CombatArena) -> void:
+	eye_active = false
+	_eye_gaze_locked = false
+	_san_drain_accum = 0.0
+	_clear_eye_visual()
+	if arena != null and arena.vfx != null:
+		arena.vfx.spawn_ring(eye_pos2d, 70.0, 12.0, GameData.COLOR_ABYSS_GREEN, 0.26, 3.0)
+
+
+## 再睁预警：眼睑开始颤一下再重开，不让 26s 后突然凭空出现一颗满状态眼球。
+func _step_eye_reopen_cue(boss: EnemyActor, arena: CombatArena) -> void:
+	if _eye_reopen_warned or eye_reopen_timer > EYE_REOPEN_WARN_SEC:
+		return
+	_eye_reopen_warned = true
+	var at: Vector2 = boss.pos2d + Vector2(0.0, -44.0)
+	if arena.vfx != null:
+		arena.vfx.spawn_ring(at, 64.0, 16.0, GameData.COLOR_ABYSS_GREEN, 0.32, 3.6)
+		arena.vfx.spawn_text(at + Vector2(0.0, -22.0), "◎ 眼睑在颤…沉眠之眼即将再睁", GameData.COLOR_ABYSS_GREEN, false)
 
 
 func kick_canister(index: int, dir: Vector2, arena: CombatArena) -> bool:
@@ -581,30 +745,57 @@ func damage_egg_sac(index: int, dmg: float, arena: CombatArena) -> bool:
 func damage_slumbering_eye(dmg: float, arena: CombatArena) -> bool:
 	if not eye_active or eye_hp <= 0.0:
 		return false
+	var boss: EnemyActor = _eye_boss_ref.get_ref() as EnemyActor if _eye_boss_ref != null else null
+	if boss != null and is_instance_valid(boss) and boss.is_damage_immune():
+		return false
 	eye_hp -= dmg
 	if arena.vfx != null:
 		arena.vfx.spawn_impact_star(eye_pos2d, GameData.COLOR_GOLD, 1.1, 0.08, 1.55)
 		arena.vfx.spawn_text(eye_pos2d, "◎ -%d" % int(round(dmg)), GameData.COLOR_GOLD, false)
 	if eye_hp <= 0.0:
-		eye_active = false
-		_clear_eye_visual()
-		var boss: EnemyActor = _eye_boss_ref.get_ref() as EnemyActor if _eye_boss_ref != null else null
-		if boss != null and is_instance_valid(boss) and boss.hp > 0.0:
-			var chunk: float = boss.max_hp * 0.10
-			boss.hp = maxf(0.0, boss.hp - chunk)
-			arena.boss_hp_updated.emit(boss.hp, boss.max_hp, boss._boss_phase)
-			if boss.hp <= 0.0:
-				arena._on_enemy_killed(boss)
-			if is_instance_valid(boss) and boss.hp > 0.0:
-				boss.force_stagger(4.5)
-			AudioSfx.play("stagger_break", 0.04, 2.0)
-			arena.add_shake(18.0)
-			arena.add_zoom_punch(0.05)
-			arena.banner_requested.emit("★ 沉眠之眼击破！首领 -10% 生命并倒地 4.5 秒 ★", GameData.COLOR_GOLD)
-			if arena.vfx != null:
-				arena.vfx.spawn_explosion(boss.pos2d, 175.0, GameData.COLOR_GOLD, true, 14)
+		_shatter_eye(arena, boss)
 		return true
 	return false
+
+
+## 破眼回报：金白撕裂 → 顿帧 → -10% 生命 + 4.5s 倒地。
+## 若这一下同时把首领推入第三幕，幕横幅（arena 刚发）才是主角，只补世界文字，避免两句话互相顶掉。
+func _shatter_eye(arena: CombatArena, boss: EnemyActor) -> void:
+	var chapter_boss: CthulhuBoss = boss as CthulhuBoss
+	var act_index_before: int = chapter_boss.acts.index() if chapter_boss != null else 0
+	eye_active = false
+	_eye_gaze_locked = false
+	_san_drain_accum = 0.0
+	_clear_eye_visual()
+	AudioSfx.play("stagger_break", 0.04, 2.0)
+	arena.trigger_hitstop("execution")
+	var impact: float = 0.95 * (1.0 if not SaveManager.reduce_flash else 0.55)
+	arena.request_impact_frame(ImpactFrameRequest.new(impact, eye_pos2d, GameData.COLOR_GOLD))
+	arena.add_shake(18.0)
+	arena.add_zoom_punch(0.05)
+	if arena.vfx != null:
+		arena.vfx.spawn_burst(eye_pos2d, GameData.COLOR_GOLD, 18, 160.0, 420.0, 5.0)
+		arena.vfx.spawn_ring(eye_pos2d, 22.0, 190.0, GameData.COLOR_GOLD, 0.40, 5.0)
+		arena.vfx.spawn_ring(eye_pos2d, 10.0, 96.0, GameData.COLOR_ABYSS_GREEN, 0.30, 3.4)
+		arena.vfx.spawn_glitch_cubes(eye_pos2d, GameData.COLOR_GOLD, 12)
+	if boss == null or not is_instance_valid(boss) or boss.hp <= 0.0:
+		return
+	var chunk: float = boss.max_hp * 0.10
+	boss.hp = maxf(0.0, boss.hp - chunk)
+	arena.boss_hp_updated.emit(boss.hp, boss.max_hp, boss._boss_phase)
+	if boss.hp <= 0.0:
+		arena._on_enemy_killed(boss)
+		return
+	boss.force_stagger(4.5)
+	boss.on_damage_applied(arena)
+	var act_shifted: bool = chapter_boss != null and chapter_boss.acts.index() != act_index_before
+	if arena.vfx != null:
+		arena.vfx.spawn_explosion(boss.pos2d, 175.0, GameData.COLOR_GOLD, true, 14)
+		if act_shifted:
+			arena.vfx.spawn_text(boss.pos2d + Vector2(0.0, -72.0), "★ 沉眠之眼击破 · 首领 -10% 生命 ★", GameData.COLOR_GOLD, true)
+	if act_shifted:
+		return
+	arena.banner_requested.emit("★ 沉眠之眼击破！首领 -10% 生命并倒地 4.5 秒 ★", GameData.COLOR_GOLD)
 
 
 func handle_melee_hit(origin: Vector2, dir: Vector2, radius: float, arc_rad: float, dmg: float, is_heavy_impact: bool, arena: CombatArena) -> int:
@@ -635,8 +826,8 @@ func handle_melee_hit(origin: Vector2, dir: Vector2, radius: float, arc_rad: flo
 	if eye_active:
 		var rel_e: Vector2 = eye_pos2d - origin
 		if rel_e.length() <= radius + 64.0 and absf(wrapf(rel_e.angle() - base_ang, -PI, PI)) <= half_arc + 0.25:
-			damage_slumbering_eye(dmg, arena)
-			hits += 1
+			if damage_slumbering_eye(dmg, arena):
+				hits += 1
 	return hits
 
 
@@ -653,8 +844,7 @@ func handle_point_hit(pos: Vector2, hit_r: float, dmg: float, dir: Vector2, is_h
 			damage_egg_sac(i, dmg, arena)
 			return true
 	if eye_active and eye_pos2d.distance_to(pos) <= 46.0 + hit_r:
-		damage_slumbering_eye(dmg, arena)
-		return true
+		return damage_slumbering_eye(dmg, arena)
 	return false
 
 
@@ -680,8 +870,8 @@ func handle_beam_hit(origin: Vector2, dir: Vector2, length: float, width: float,
 	if eye_active:
 		var closest_e: Vector2 = Geometry2D.get_closest_point_to_segment(eye_pos2d, origin, end)
 		if eye_pos2d.distance_to(closest_e) <= 48.0 + pad:
-			damage_slumbering_eye(dmg, arena)
-			hits += 1
+			if damage_slumbering_eye(dmg, arena):
+				hits += 1
 
 	return hits
 

@@ -54,6 +54,10 @@ const EXEC_BOSS_STUN_SEC: float = 1.5
 const EXEC_BOSS_LOCK_SEC: float = 1.8
 const ABYSS_BOSS_STAGGER_MULT: float = 1.25
 const TRAINING_HEADER: String = "零九训练舱 · 基础战斗"
+## Boss 击破后的终结演出（真实秒）：先看消亡爆散、慢动作与横幅，再进结算画面。
+const VICTORY_BEAT_SEC: float = 2.2
+const VICTORY_SLOWMO_SEC: float = 0.9
+const VICTORY_INVULN_MARGIN: float = 0.5
 
 var stage: Arena3DStage = null
 var _stage_preview_ready: bool = false
@@ -87,6 +91,8 @@ var executions: int = 0
 var _spawn_timer: float = 0.8
 var _boss_ref: EnemyActor = null
 var _boss_triggered: bool = false
+var _victory_beat_timer: float = 0.0
+var _victory_cleanup_pending: bool = false
 ## 震屏：22 为满创伤基准；噪声平滑 + 轻微 roll，替代逐帧均匀随机。
 const SHAKE_FULL_AMOUNT: float = 22.0
 const SHAKE_MAX_OFFSET: float = 24.0
@@ -115,13 +121,15 @@ var selected_stage_id: String = RoomLibrary.DEFAULT_STAGE_ID
 var waves_cleared: int = 0
 var elite_waves_cleared: int = 0
 var survived_seconds: float = 0.0
+## 未缩放的真实战斗秒数：只累积 COMBAT/BOSS_FIGHT 帧（顿帧算、菜单/终端/结算不算），
+## 遥测的实战时长与 Boss TTK 用它，避免子弹时间把 TTK 压短或拉长。
+var combat_seconds: float = 0.0
 
 # Synapse Style Rank state
 var _style_pts: float = 0.0
 var _style_decay_delay: float = 0.0
 var _last_style_action: String = ""
 var _current_style_id: String = "D"
-var _phantom_spawn_timer: float = 6.5
 # AI 攻击令牌池：限制同时进入前摇/攻击的近战与远程敌人数量并错峰发放
 var _melee_attack_tokens: Dictionary = {}
 var _ranged_attack_tokens: Dictionary = {}
@@ -220,8 +228,11 @@ func _reset_run_state() -> void:
 	waves_cleared = 0
 	elite_waves_cleared = 0
 	survived_seconds = 0.0
+	combat_seconds = 0.0
 	_boss_ref = null
 	_boss_triggered = false
+	_victory_beat_timer = 0.0
+	_victory_cleanup_pending = false
 	shake_trauma_reset()
 	_cam_kick = Vector2.ZERO
 	_zoom_punch = 0.0
@@ -241,7 +252,6 @@ func _reset_run_state() -> void:
 	_style_decay_delay = 0.0
 	_last_style_action = ""
 	_current_style_id = "D"
-	_phantom_spawn_timer = 5.5
 	AudioSfx.set_menu_duck(false)
 	chain_updated.emit(0, 0.0)
 	_emit_style_rank()
@@ -287,6 +297,10 @@ func start_tutorial() -> void:
 	add_child(tutorial)
 	tutorial.step_changed.connect(func(step: int, total: int, title: String, prompt: String) -> void:
 		tutorial_step_changed.emit(step, total, title, prompt)
+	)
+	# 训练时机反馈（按早/按晚/朝向/距离）走底部情境提示条：与正式局同一套呈现，不额外开 UI。
+	tutorial.hint_requested.connect(func(text: String) -> void:
+		coach_hint_requested.emit(text)
 	)
 	tutorial.completed.connect(func() -> void:
 		tutorial_completed.emit()
@@ -352,7 +366,7 @@ func _on_wave_started() -> void:
 			"hp_scale": director.get_wave_hp_scale(),
 			"hp": player.hp,
 			"san": player.san,
-			"route": player.get_san_state_label(),
+			"route": player.get_san_route_label(),
 			"level": player.level,
 		})
 
@@ -383,8 +397,8 @@ func _spawn_inter_wave_terminals() -> void:
 			"reward_terminal",
 			pos,
 			tdef.get("color", GameData.COLOR_CYBER_CYAN),
-			"[F] 选择：%s" % str(tdef.get("title", "核心终端")),
-			"%s · %s" % [str(tdef.get("tag", "")), str(tdef.get("desc", ""))],
+			"[F] %s · 选择后关闭黑市" % str(tdef.get("title", "核心终端")),
+			str(tdef.get("desc", "")),
 			{"terminal_id": str(ch["terminal_id"]), "pool_mode": str(tdef.get("pool_mode", "cyber")), "card_picks": int(ch.get("card_picks", 1))},
 			112.0
 		)
@@ -468,12 +482,11 @@ func try_interact() -> bool:
 
 		if term_id == "supply_cache":
 			player.heal(45.0)
-			player.add_sidearm_ammo(100.0)
-			player.add_guard_energy(100.0)
+			player.refill_combat_reserves()
 			vfx.spawn_ring(player.pos2d, 10.0, 115.0, Color(0.24, 1.0, 0.56, 1.0), 0.34, 4.0)
-			vfx.spawn_text(player.pos2d + Vector2(0, -34), "+45 生命 · 全状态补给！", Color(0.24, 1.0, 0.56, 1.0), true)
+			vfx.spawn_text(player.pos2d + Vector2(0, -34), "生命恢复 · 弹药护盾补满", Color(0.24, 1.0, 0.56, 1.0), true)
 		elif term_id == "elite_vault":
-			player.add_overdrive(100.0)
+			player.fill_overdrive()
 			vfx.spawn_ring(player.pos2d, 10.0, 130.0, GameData.COLOR_GOLD, 0.34, 4.2)
 			vfx.spawn_text(player.pos2d + Vector2(0, -34), "双核金库 · 超载充能满额!", GameData.COLOR_GOLD, true)
 		elif term_id == "cyber_overclock_vault":
@@ -481,14 +494,14 @@ func try_interact() -> bool:
 			player.hp_changed.emit(player.hp, player.max_hp)
 			if player.san < 85.0:
 				player.modify_san(85.0 - player.san, true)
-			player.add_overdrive(100.0)
+			player.fill_overdrive()
 			vfx.spawn_ring(player.pos2d, 12.0, 140.0, GameData.COLOR_CYBER_CYAN, 0.36, 4.4)
 			vfx.spawn_text(player.pos2d + Vector2(0, -34), "-20 生命 · 精密过载 · 双赛博芯片！", GameData.COLOR_CYBER_CYAN, true)
 		elif term_id == "blood_sacrifice":
 			player.hp = maxf(player.hp - 20.0, 10.0)
 			player.hp_changed.emit(player.hp, player.max_hp)
 			player.modify_san(-20.0, true)
-			player.add_overdrive(100.0)
+			player.fill_overdrive()
 			vfx.spawn_ring(player.pos2d, 12.0, 140.0, GameData.COLOR_ABYSS_CRIMSON, 0.36, 4.4)
 			vfx.spawn_text(player.pos2d + Vector2(0, -34), "-20 生命 · 血肉献祭 · 双深渊契约！", GameData.COLOR_ABYSS_PURPLE, true)
 
@@ -513,6 +526,8 @@ func _emit_radar_layout() -> void:
 func stop_run() -> void:
 	active = false
 	_end_tutorial()
+	_victory_beat_timer = 0.0
+	_victory_cleanup_pending = false
 	interact_prompt_changed.emit(false, "", "", GameData.COLOR_CYBER_CYAN)
 	AudioSfx.stop_bgm(0.65)
 
@@ -524,6 +539,8 @@ func return_to_title() -> void:
 	_end_tutorial()
 	_boss_ref = null
 	_boss_triggered = false
+	_victory_beat_timer = 0.0
+	_victory_cleanup_pending = false
 	_clear_entities()
 	vfx.clear_all()
 	shop_mgr.reset_for_run()
@@ -593,7 +610,7 @@ func dev_clear_wave() -> void:
 	_projectiles = _projectiles.filter(func(p: Projectile) -> bool: return is_instance_valid(p))
 	director.all_batches_spawned = true
 	if director.state == RunDirector.StageState.BOSS_FIGHT:
-		boss_defeated.emit()
+		_begin_victory_beat()
 		return
 	if director.state == RunDirector.StageState.ENTERING or director.state == RunDirector.StageState.COMBAT:
 		_on_wave_cleared()
@@ -634,10 +651,9 @@ func dev_toggle_floor_san() -> bool:
 
 
 func dev_refill_all() -> void:
-	player.heal(999.0)
-	player.add_sidearm_ammo(100.0)
-	player.add_guard_energy(100.0)
-	player.add_overdrive(100.0)
+	player.heal(player.max_hp)
+	player.refill_combat_reserves()
+	player.fill_overdrive()
 	banner_requested.emit("调试 // 全资源已补满（生命/弹药/护盾/超载）", GameData.COLOR_CYBER_CYAN)
 
 
@@ -653,6 +669,8 @@ func _process(delta: float) -> void:
 
 	if not player.is_dead():
 		survived_seconds += delta
+	if _is_combat_state() and not player.is_dead():
+		combat_seconds += delta
 	_fx_clock += delta
 	var madness: float = player.get_madness_ratio()
 	vfx.step_vfx(delta, player.pos2d)
@@ -660,6 +678,12 @@ func _process(delta: float) -> void:
 	_rain_splash_timer -= delta
 	if _rain_splash_timer <= 0.0:
 		_spawn_rain_ripple()
+
+	if _victory_cleanup_pending:
+		_victory_cleanup_pending = false
+		_clear_victory_field()
+	if _tick_victory_beat(delta):
+		return
 
 	if _combo_timer > 0.0:
 		_combo_timer -= delta
@@ -670,7 +694,7 @@ func _process(delta: float) -> void:
 			chain_updated.emit(_combo_count, clampf(_combo_timer / 2.8, 0.0, 1.0))
 
 	var tutorial_pending: bool = tutorial != null
-	var in_combat: bool = tutorial_pending or director.state == RunDirector.StageState.COMBAT or director.state == RunDirector.StageState.BOSS_FIGHT
+	var in_combat: bool = tutorial_pending or _is_combat_state()
 	if in_combat:
 		if _style_decay_delay > 0.0:
 			_style_decay_delay -= delta
@@ -711,15 +735,6 @@ func _process(delta: float) -> void:
 	elapsed += world_dt
 	AudioSfx.set_madness(madness)
 
-	# Low-SAN Abyss Frenzy: periodic Sanity Phantom ambush during combat
-	if in_combat and not tutorial_pending and player.is_abyss_frenzy() and not player.is_dead():
-		_phantom_spawn_timer -= world_dt
-		if _phantom_spawn_timer <= 0.0:
-			_phantom_spawn_timer = 8.5
-			_spawn_sanity_phantom()
-	else:
-		_phantom_spawn_timer = minf(_phantom_spawn_timer, 4.5)
-
 	# 1. Step Player
 	player.step_player(player_dt, self)
 
@@ -734,7 +749,7 @@ func _process(delta: float) -> void:
 		tutorial.step(world_dt)
 	else:
 		_step_director(world_dt)
-	if in_combat and not tutorial_pending:
+	if not tutorial_pending and _is_combat_state():
 		_step_map_gimmick(world_dt)
 		mechanics.step(world_dt, self)
 
@@ -753,11 +768,6 @@ func _process(delta: float) -> void:
 			_enemies.erase(e)
 			e.queue_free()
 			continue
-		# 低 SAN 狂化幻影：闪避穿过直接反噬击破，保持高节奏进攻不断档！
-		if e.is_phantom and player.is_dashing():
-			if p_pos.distance_to(e.pos2d) <= e.radius + player.radius + 26.0:
-				_resolve_phantom_counter(e, "闪避穿透反噬")
-				continue
 		# 接触税与招式分离：身体重叠只结算轻量接触伤害，所有致命威胁仍来自带前摇的招式/弹幕。
 		if not e.is_launched_bomb:
 			var sep_vec: Vector2 = p_pos - e.pos2d
@@ -839,6 +849,7 @@ func _process(delta: float) -> void:
 					continue
 				if pr.pos2d.distance_to(e.pos2d) <= e.radius + pr.radius:
 					pr.hit_ids[eid] = true
+					_refund_ammo_on_immune_hit(pr, e)
 					if pr.launches_bomber and e.ai_type == "bomber" and not e.is_launched_bomb:
 						_launch_bomber_into_pack(e, pr.velocity.normalized())
 					else:
@@ -986,7 +997,12 @@ func _step_camera(delta: float, madness: float) -> void:
 	_shake_dir = _shake_dir.lerp(Vector2.ZERO, minf(delta * 7.0, 1.0))
 	_cam_kick = _cam_kick.lerp(Vector2.ZERO, minf(delta * 16.0, 1.0))
 	_zoom_punch = lerpf(_zoom_punch, 0.0, minf(delta * 12.0, 1.0))
-	var hyperclock_ratio: float = clampf((player.san - 65.0) / 35.0, 0.0, 1.0)
+	# 超频视觉强度从精密义体入口线性升到满 SAN，阈值跟玩家路线常量走。
+	var hyperclock_ratio: float = clampf(
+		(player.san - PlayerActor.SAN_CYBER_ENTER) / maxf(player.max_san - PlayerActor.SAN_CYBER_ENTER, 1.0),
+		0.0,
+		1.0
+	)
 	stage.step_stage(delta, player.pos2d, _cam_kick, shake_offset, _zoom_punch, madness, hyperclock_ratio, shake_roll)
 
 
@@ -1024,7 +1040,7 @@ func _step_director(delta: float) -> void:
 
 	if director.state == RunDirector.StageState.BOSS_FIGHT:
 		# Periodic light adds during Boss fight (gives players ammo/execution fountains!)
-		if not st.boss_adds.is_empty() and _count_non_phantom_enemies() < 5:
+		if not st.boss_adds.is_empty() and _count_live_enemies() < 5:
 			_boss_add_timer -= delta
 			if _boss_add_timer <= 0.0:
 				_boss_add_timer = 9.5
@@ -1035,18 +1051,18 @@ func _step_director(delta: float) -> void:
 	if director.state != RunDirector.StageState.COMBAT:
 		return
 
-	var next_batch: Dictionary = director.should_spawn_next_batch(delta, _count_non_phantom_enemies())
+	var next_batch: Dictionary = director.should_spawn_next_batch(delta, _count_live_enemies())
 	if not next_batch.is_empty():
 		_spawn_scripted_batch(st, next_batch)
 
-	if director.all_batches_spawned and _count_non_phantom_enemies() <= 0 and not mechanics.is_wave_clear_blocked():
+	if director.all_batches_spawned and _count_live_enemies() <= 0 and not mechanics.is_wave_clear_blocked():
 		_on_wave_cleared()
 
 
-func _count_non_phantom_enemies() -> int:
+func _count_live_enemies() -> int:
 	var cnt: int = 0
 	for e in _enemies:
-		if is_instance_valid(e) and not e.is_phantom:
+		if is_instance_valid(e):
 			cnt += 1
 	return cnt
 
@@ -1128,7 +1144,7 @@ func has_attack_slot_available(e: EnemyActor, is_ranged: bool) -> bool:
 func try_acquire_attack_token(e: EnemyActor, is_ranged: bool) -> bool:
 	if e == null or not is_instance_valid(e):
 		return false
-	if e.is_boss or e.is_phantom:
+	if e.is_boss:
 		return true
 	var pool: Dictionary = _ranged_attack_tokens if is_ranged else _melee_attack_tokens
 	var iid: int = e.get_instance_id()
@@ -1158,6 +1174,59 @@ func release_attack_token(e: EnemyActor) -> void:
 		e._has_attack_token = false
 
 
+func _is_combat_state() -> bool:
+	return director.state == RunDirector.StageState.COMBAT or director.state == RunDirector.StageState.BOSS_FIGHT
+
+
+## Boss 击破：进入慢动作演出并标记清场，延时后再由 _tick_victory_beat 发结算信号。
+## 清场不能在本帧同步做——击杀可能发生在遍历 _projectiles/_enemies 的循环里，下一帧再清避免越界。
+func _begin_victory_beat() -> void:
+	if _victory_beat_timer > 0.0:
+		return
+	_boss_ref = null
+	director.state = RunDirector.StageState.VICTORY
+	_victory_beat_timer = VICTORY_BEAT_SEC
+	_victory_cleanup_pending = true
+	_slowmo_timer = maxf(_slowmo_timer, VICTORY_SLOWMO_SEC)
+	player.invuln_timer = maxf(player.invuln_timer, VICTORY_BEAT_SEC + VICTORY_INVULN_MARGIN)
+	vfx.spawn_ring(Vector2.ZERO, 30.0, 420.0, GameData.COLOR_GOLD, 0.55, 4.5)
+	banner_requested.emit("首领击破 // 深渊退潮", GameData.COLOR_GOLD)
+	AudioSfx.play_ui("wave_banner", 0.03, 0.0)
+
+
+func _clear_victory_field() -> void:
+	_clear_combat_remnants()
+	for e in _enemies.duplicate():
+		if is_instance_valid(e):
+			release_attack_token(e)
+			vfx.spawn_explosion(e.pos2d, 72.0, e.accent_color, false, 4)
+			e.queue_free()
+	_enemies.clear()
+
+
+func _tick_victory_beat(delta: float) -> bool:
+	if _victory_beat_timer <= 0.0:
+		return false
+	_victory_beat_timer -= delta
+	if _victory_beat_timer > 0.0:
+		return false
+	_victory_beat_timer = 0.0
+	boss_defeated.emit()
+	return true
+
+
+## 清掉上一波残留的地面危险区与飞行弹体/剑气，避免它们卡进波间选奖励阶段继续结算。
+func _clear_combat_remnants() -> void:
+	for hz in _hazards:
+		if is_instance_valid(hz):
+			hz.queue_free()
+	_hazards.clear()
+	for pr in _projectiles:
+		if is_instance_valid(pr):
+			pr.queue_free()
+	_projectiles.clear()
+
+
 func _on_wave_cleared() -> void:
 	if director.state == RunDirector.StageState.TERMINAL_CHOICE:
 		return
@@ -1173,18 +1242,14 @@ func _on_wave_cleared() -> void:
 		if is_instance_valid(e):
 			e.queue_free()
 		_enemies.remove_at(i)
-	for i in range(_projectiles.size() - 1, -1, -1):
-		var pr: Projectile = _projectiles[i]
-		if is_instance_valid(pr) and not pr.is_player:
-			pr.queue_free()
-			_projectiles.remove_at(i)
-
+	_clear_combat_remnants()
 	director.state = RunDirector.StageState.TERMINAL_CHOICE
 	_slowmo_timer = maxf(_slowmo_timer, 0.34)
 	add_zoom_punch(0.035)
 	AudioSfx.play_ui("level_up", 0.04, 1.0)
 	var pre_boss: bool = (director.wave_number == director.total_waves - 1)
-	var msg: String = "※ 终战整备：选择【精密核】/【补给舱】/【血肉献祭】 ※" if pre_boss else ("第 %d 波清除 // 中央终端已解锁 [F]" % director.wave_number)
+	var heading := "终战整备" if pre_boss else "第 %d 波清除" % director.wave_number
+	var msg := "%s · 可先逛黑市，选完奖励即开战" % heading
 	banner_requested.emit(msg, GameData.COLOR_ABYSS_CRIMSON if pre_boss else GameData.COLOR_GOLD)
 	_spawn_inter_wave_terminals()
 	if telemetry != null:
@@ -1196,7 +1261,7 @@ func _on_wave_cleared() -> void:
 			"score": score,
 			"hp": player.hp,
 			"san": player.san,
-			"route": player.get_san_state_label(),
+			"route": player.get_san_route_label(),
 			"level": player.level,
 			"credits": shop_mgr.abyss_credits,
 		})
@@ -1222,7 +1287,7 @@ func _trigger_boss() -> void:
 			"hp": _boss_ref.hp,
 			"max_hp": _boss_ref.max_hp,
 			"san": player.san,
-			"route": player.get_san_state_label(),
+			"route": player.get_san_route_label(),
 			"level": player.level,
 			"elapsed": elapsed,
 		})
@@ -1288,6 +1353,7 @@ func _store_checkpoint() -> void:
 		"credits_spent": shop_mgr.credits_spent,
 		"hp": player.hp,
 		"san": player.san,
+		"san_route": player.get_san_route(),
 		"sidearm_ammo": player.sidearm_ammo,
 		"guard_energy": player.guard_energy,
 		"overdrive_meter": player.overdrive_meter,
@@ -1353,7 +1419,10 @@ func _restore_player_build(snapshot: Dictionary) -> void:
 		if bool(actions[action_id]):
 			player.unlock_run_action(str(action_id))
 	player.hp = clampf(float(snapshot.get("hp", player.max_hp)), 1.0, player.max_hp)
-	player.san = clampf(float(snapshot.get("san", 60.0)), 0.0, player.max_san)
+	player.restore_san_state(
+		float(snapshot.get("san", PlayerActor.SAN_INITIAL)),
+		int(snapshot.get("san_route", -1))
+	)
 	player.sidearm_ammo = clampf(float(snapshot.get("sidearm_ammo", player.max_sidearm_ammo)), 0.0, player.max_sidearm_ammo)
 	player.guard_energy = clampf(float(snapshot.get("guard_energy", player.max_guard_energy)), 0.0, player.max_guard_energy)
 	player.overdrive_meter = clampf(float(snapshot.get("overdrive_meter", 0.0)), 0.0, 100.0)
@@ -1368,38 +1437,61 @@ func _on_boss_phase_changed(phase: int) -> void:
 			"hp_ratio": _boss_ref.hp / maxf(_boss_ref.max_hp, 1.0) if _boss_ref != null and is_instance_valid(_boss_ref) else 0.0,
 			"elapsed": elapsed,
 		})
-	AudioSfx.play("boss_alarm", 0.04, 3.5)
-	add_shake(20.0)
-	add_zoom_punch(0.06)
-	trigger_hitstop("boss_phase")
+	# 随第二幕转幕一起触发时（首领正处于转幕无敌），整套演出由 `_on_boss_act_changed` 统一负责，
+	# 这里只做机关挂钩，避免同一帧叠两遍警报/震屏/冲击帧/爆炸。
+	var act_shift_owns_fx: bool = _boss_ref != null and is_instance_valid(_boss_ref) and _boss_ref.is_damage_immune()
+	if not act_shift_owns_fx:
+		AudioSfx.play("boss_alarm", 0.04, 3.5)
+		add_shake(20.0)
+		add_zoom_punch(0.06)
+		trigger_hitstop("boss_phase")
 	if _boss_ref != null and is_instance_valid(_boss_ref):
-		request_impact_frame(ImpactFrameRequest.new(1.0, _boss_ref.pos2d, GameData.COLOR_ABYSS_CRIMSON))
+		if not act_shift_owns_fx:
+			var phase_impact: float = 1.0 if not SaveManager.reduce_flash else 0.55
+			request_impact_frame(ImpactFrameRequest.new(phase_impact, _boss_ref.pos2d, GameData.COLOR_ABYSS_CRIMSON))
 		mechanics.on_boss_phase_changed(phase, _boss_ref, self)
-		vfx.spawn_explosion(_boss_ref.pos2d, 160.0, GameData.COLOR_ABYSS_CRIMSON, true, 12)
-		vfx.spawn_glitch_cubes(_boss_ref.pos2d, GameData.COLOR_ABYSS_GREEN, 18)
+		if not act_shift_owns_fx:
+			vfx.spawn_explosion(_boss_ref.pos2d, 160.0, GameData.COLOR_ABYSS_CRIMSON, true, 12)
+			vfx.spawn_glitch_cubes(_boss_ref.pos2d, GameData.COLOR_ABYSS_GREEN, 18)
 		boss_hp_updated.emit(_boss_ref.hp, _boss_ref.max_hp, phase)
 
 
 
-## 幕推进演出：横幅与轻重打击感，具体机关开关交给章节插件。
+## 幕推进演出：三幕各用一套强调色/震屏/冲击帧强度（数据在 `Ch1BossActs`），
+## 最后一幕额外叠猩红电弧与更大一圈冲击波；具体机关开关交给章节插件。
 func _on_boss_act_changed(act: int, def: Dictionary) -> void:
 	if telemetry != null:
 		telemetry.record("boss_act", {
 			"act": act,
-			"name": str(def.get("name", "")),
+			"id": str(def.get("id", "")),
 			"hp_ratio": _boss_ref.hp / maxf(_boss_ref.max_hp, 1.0) if _boss_ref != null and is_instance_valid(_boss_ref) else 0.0,
 			"elapsed": elapsed,
 			"san": player.san,
-			"route": player.get_san_state_label(),
+			"route": player.get_san_route_label(),
 		})
-	add_shake(12.0)
-	add_zoom_punch(0.04)
+	var accent: Color = def.get("accent", GameData.COLOR_ABYSS_PURPLE)
+	var final_act: bool = act >= Ch1BossActs.ACT_COUNT
+	var strong: bool = not SaveManager.reduce_flash
+	add_shake(float(def.get("shift_shake", 12.0)))
+	add_zoom_punch(float(def.get("shift_zoom", 0.04)))
 	trigger_hitstop("boss_act")
+	AudioSfx.play("boss_alarm", 0.05, 1.0 + float(act) * 0.9)
 	if _boss_ref == null or not is_instance_valid(_boss_ref):
 		return
-	request_impact_frame(ImpactFrameRequest.new(0.60, _boss_ref.pos2d, GameData.COLOR_ABYSS_PURPLE))
-	vfx.spawn_ring(_boss_ref.pos2d, 22.0, 340.0, GameData.COLOR_ABYSS_PURPLE, 0.42, 5.0)
-	vfx.spawn_glitch_cubes(_boss_ref.pos2d, GameData.COLOR_ABYSS_PURPLE, 10)
+	var impact_strength: float = float(def.get("shift_impact", 0.60))
+	if not strong:
+		impact_strength *= 0.55
+	request_impact_frame(ImpactFrameRequest.new(impact_strength, _boss_ref.pos2d, accent))
+	vfx.spawn_ring(_boss_ref.pos2d, 22.0, 340.0, accent, 0.42, 5.0)
+	vfx.spawn_glitch_cubes(_boss_ref.pos2d, accent, (8 + act * 3) if strong else 6)
+	if final_act:
+		vfx.spawn_ring(_boss_ref.pos2d, 34.0, 520.0, accent, 0.52, 6.0)
+		vfx.spawn_directional_sparks(_boss_ref.pos2d, Vector2.UP, accent, 12 if strong else 6, 0.90, 120.0, 320.0)
+		if strong:
+			for i in range(3):
+				var ang: float = TAU * float(i) / 3.0 + 0.40
+				var arc_from: Vector2 = _boss_ref.pos2d + Vector2.from_angle(ang) * 46.0
+				vfx.spawn_arc_lightning(arc_from, arc_from + Vector2.from_angle(ang + 1.1) * 190.0, accent, 6, 22.0, 0.22)
 	boss_hp_updated.emit(_boss_ref.hp, _boss_ref.max_hp, act)
 	mechanics.on_boss_act_changed(act, def, _boss_ref, self)
 
@@ -1566,45 +1658,6 @@ func _on_player_san_route_changed(route_name: String, route_color: Color, is_cyb
 		add_shake(5.5)
 
 
-func _spawn_sanity_phantom() -> void:
-	# At most 1 Sanity Phantom active at a time
-	for existing in _enemies:
-		if is_instance_valid(existing) and existing.is_phantom:
-			return
-	var ang: float = randf() * TAU
-	var room_half: Vector2 = stage.current_half_size if stage != null else GameData.ARENA_HALF_SIZE
-	var bound: Vector2 = room_half - Vector2(60.0, 60.0)
-	var sp: Vector2 = player.pos2d + Vector2.from_angle(ang) * randf_range(190.0, 250.0)
-	sp.x = clampf(sp.x, -bound.x, bound.x)
-	sp.y = clampf(sp.y, -bound.y, bound.y)
-	if stage != null:
-		sp = stage.resolve_obstacle_push(sp, 26.0)
-	var ph := EnemyActor.new()
-	ph.setup_as_phantom(sp)
-	_entity_root.add_child(ph)
-	_enemies.append(ph)
-	vfx.spawn_ring(sp, 6.0, 68.0, GameData.COLOR_ABYSS_PURPLE, 0.28, 3.0)
-	vfx.spawn_text(sp + Vector2(0, -34), "◎ 狂化幻影! 闪避/劈斩/弹反反噬", GameData.COLOR_ABYSS_PURPLE, true)
-
-
-func _resolve_phantom_counter(e: EnemyActor, reason: String = "幻影反噬") -> void:
-	if not is_instance_valid(e):
-		return
-	var ph_pos: Vector2 = e.pos2d
-	player.add_overdrive(22.0)
-	player.add_sidearm_ammo(25.0)
-	player.heal(5.0)
-	player.modify_san(-6.0)
-	AudioSfx.play("parry", 0.06, 0.5)
-	vfx.spawn_explosion(ph_pos, 120.0, GameData.COLOR_ABYSS_PURPLE, true, 10)
-	vfx.spawn_ring(ph_pos, 10.0, 130.0, GameData.COLOR_GOLD, 0.30, 4.2)
-	vfx.spawn_text(ph_pos + Vector2(0, -40), "◆ %s！+22%%超载 +5生命" % reason, GameData.COLOR_GOLD, true)
-	add_style_points("phantom_parry", 36.0)
-	release_attack_token(e)
-	_enemies.erase(e)
-	e.queue_free()
-
-
 func spawn_abyss_frenzy_tentacles(origin: Vector2, dir: Vector2, base_dmg: float) -> void:
 	var norm_d: Vector2 = dir.normalized() if dir.length_squared() > 0.01 else Vector2.RIGHT
 	var tent_dmg: float = maxf(16.0, base_dmg * 0.42)
@@ -1632,6 +1685,7 @@ func spawn_abyss_frenzy_tentacles(origin: Vector2, dir: Vector2, base_dmg: float
 func on_player_overdrive_start(pos: Vector2, is_hyperclock: bool = false) -> void:
 	_slowmo_timer = maxf(_slowmo_timer, 0.26)
 	trigger_hitstop("overdrive_start")
+	AudioSfx.play("overdrive", 0.03, 1.5 if is_hyperclock else 2.0)
 	add_shake(13.0)
 	add_zoom_punch(0.055)
 	request_impact_frame(ImpactFrameRequest.new(0.90, pos, GameData.COLOR_CYBER_CYAN if is_hyperclock else GameData.COLOR_ABYSS_PURPLE))
@@ -1678,7 +1732,7 @@ func sweep_active_parry(p_pos: Vector2, aim_dir: Vector2, parry_radius: float) -
 		if not player.is_in_front_guard_arc(rel_e):
 			continue
 		var in_close_parry: bool = d <= 46.0 + e.radius
-		var flash_reach: float = 235.0 if e.telegraph_kind == "boss_tentacle_sweep" else (105.0 + e.radius)
+		var flash_reach: float = 235.0 if e.telegraph_kind == "boss_tentacle_sweep" else EnemyActor.PARRY_FLASH_REACH + e.radius
 		var in_flash_beat: bool = (not e.telegraph_ranged) and e.telegraph_timer > 0.0 and e.telegraph_timer <= EnemyActor.PARRY_FLASH_LEAD and (e.telegraph_kind == "parryable" or e.telegraph_kind == "boss_tentacle_sweep") and d <= flash_reach
 		if in_close_parry and e.ai_type == "bomber":
 			var launch_d: Vector2 = rel_e.normalized() if d > 2.0 else aim_dir
@@ -1782,9 +1836,7 @@ func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> 
 
 	if attacker != null and is_instance_valid(attacker) and attacker is EnemyActor:
 		var e := attacker as EnemyActor
-		if e.is_phantom:
-			_resolve_phantom_counter(e, "弹反幻影反噬")
-		elif e.ai_type == "bomber":
+		if e.ai_type == "bomber":
 			_launch_bomber_into_pack(e, (e.pos2d - p_pos).normalized())
 		else:
 			if player.is_cyber_sync():
@@ -1821,7 +1873,7 @@ func _trigger_parry_lightning(origin: Vector2, lv: int) -> void:
 		if struck >= max_targets:
 			break
 		var e: EnemyActor = _enemies[i]
-		if not is_instance_valid(e) or e.is_launched_bomb or e.is_phantom:
+		if not is_instance_valid(e) or e.is_launched_bomb:
 			continue
 		if e.pos2d.distance_to(origin) <= 290.0:
 			var target_pos: Vector2 = e.pos2d
@@ -1839,6 +1891,44 @@ func resolve_enemy_melee_attack(attacker: EnemyActor, dmg: float, hit_dir: Vecto
 	player.take_damage(dmg, self, parryable, attacker, hit_dir)
 
 
+const EXEC_CHAIN_FINISH := 3
+const EXECUTION_BEATS := [
+	{"width": 14.0, "shake": 6.0, "zoom": 0.020, "slowmo": 0.12, "cut": 134.0},
+	{"width": 20.0, "shake": 9.0, "zoom": 0.032, "slowmo": 0.18, "cut": 168.0},
+	{"width": 26.0, "shake": 14.0, "zoom": 0.058, "slowmo": 0.28, "cut": 210.0},
+]
+
+
+func _play_execution_beat(strike: Dictionary) -> void:
+	var chain: int = strike.chain
+	var is_finish: bool = chain == EXEC_CHAIN_FINISH or strike.elite_kill
+	var beat: Dictionary = EXECUTION_BEATS.back() if is_finish else EXECUTION_BEATS[chain - 1]
+	var dir: Vector2 = strike.dir
+	var pos: Vector2 = strike.pos
+	var color: Color = strike.color
+	AudioSfx.play("execute", 0.05, float(chain))
+	trigger_hitstop("execution_finish" if is_finish else "execution")
+	_slowmo_timer = maxf(_slowmo_timer, beat.slowmo)
+	add_shake_dir(beat.shake, dir)
+	add_zoom_punch(beat.zoom)
+	add_cam_kick(dir * float(beat.shake))
+	vfx.spawn_beam(strike.origin, strike.end, color, beat.width, 0.22)
+	vfx.spawn_cross_cut(pos, dir.angle() + 0.55, GameData.COLOR_GOLD, beat.cut, 0.20)
+	vfx.spawn_cross_cut(pos, dir.angle() - 0.55, color, beat.cut, 0.20)
+	vfx.spawn_impact_star(pos, GameData.COLOR_GOLD, 0.95 + 0.30 * chain, 0.12)
+	if is_finish:
+		request_impact_frame(ImpactFrameRequest.new(0.95, pos, GameData.COLOR_GOLD))
+		vfx.spawn_glitch_cubes(pos, player.get_trail_color(), 14)
+		AudioSfx.play("heavy_kill", 0.04, 2.0)
+	elif strike.lethal:
+		vfx.spawn_ring(pos, 14.0, EXEC_SHOCKWAVE_RADIUS, color, 0.28, 4.0)
+		impact_flash_requested.emit(0.52)
+	var label := "斩杀！" if strike.lethal else "重创 · 晕眩"
+	if chain > 1:
+		label = "连锁 ×%d · %s" % [chain, label]
+	vfx.spawn_text(pos + Vector2.UP * 42.0, label, color, true)
+
+
 func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: Vector2, target: Node3D, chain_idx: int) -> void:
 	coach.notice_success("execute")
 	if tutorial != null:
@@ -1846,32 +1936,15 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 	executions += 1
 	score += 150 + chain_idx * 60
 	shop_mgr.add_credits(5)
-	AudioSfx.play("execute", 0.05, 1.5)
-	trigger_hitstop("execution")
-	_slowmo_timer = maxf(_slowmo_timer, 0.28)
-	add_shake(13.5)
-	add_zoom_punch(0.058)
-	request_impact_frame(ImpactFrameRequest.new(0.95, target_pos, GameData.COLOR_GOLD))
-
-	var is_lethal: bool = false
-	if target != null and is_instance_valid(target) and target is EnemyActor:
-		is_lethal = (target as EnemyActor).can_lethal_execute()
-
+	var enemy := target as EnemyActor
+	var is_lethal := is_instance_valid(enemy) and enemy.can_lethal_execute()
 	var slash_dir: Vector2 = (end_pos - start_pos).normalized() if start_pos.distance_squared_to(end_pos) > 4.0 else player.aim_dir
-	var exec_col: Color = (GameData.COLOR_CYBER_MAGENTA if chain_idx >= 2 else GameData.COLOR_ABYSS_CRIMSON) if is_lethal else GameData.COLOR_GOLD
-	vfx.spawn_beam(start_pos, end_pos, exec_col, 24.0, 0.28)
-	vfx.spawn_cross_cut(target_pos, slash_dir.angle() + 0.55, GameData.COLOR_GOLD, 210.0, 0.20)
-	vfx.spawn_cross_cut(target_pos, slash_dir.angle() - 0.55, exec_col, 210.0, 0.20)
-	vfx.spawn_impact_star(target_pos, GameData.COLOR_GOLD, 1.85, 0.12)
-	vfx.spawn_ring(target_pos, 14.0, 165.0, exec_col, 0.34, 5.0)
-	vfx.spawn_glitch_cubes(target_pos, GameData.COLOR_CYBER_CYAN, 14)
-
-	var label_txt: String
-	if is_lethal:
-		label_txt = ("连锁斩杀 ×%d！！" % chain_idx) if chain_idx >= 2 else "斩杀！瞬闪连斩"
-	else:
-		label_txt = "破防重创！晕眩"
-	vfx.spawn_text(target_pos + Vector2(0, -42), label_txt, GameData.COLOR_GOLD if (not is_lethal or chain_idx >= 2) else exec_col, true)
+	var exec_col := player.get_trail_color() if is_lethal else GameData.COLOR_GOLD
+	_play_execution_beat({
+		"origin": start_pos, "pos": target_pos, "end": end_pos, "dir": slash_dir,
+		"color": exec_col, "chain": chain_idx, "lethal": is_lethal,
+		"elite_kill": is_lethal and enemy.ai_type == "elite_reaper",
+	})
 	add_style_points("execute_" + str(chain_idx), 32.0 + float(chain_idx) * 8.0)
 
 	# <=20% HP non-boss: lethal execution (instant kill).
@@ -1897,7 +1970,7 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 
 	# Execution Shockwave: primes weakened enemies for Chain Execute without
 	# auto-staggering full-health packs into an infinite invuln loop!
-	var third_chain: bool = chain_idx == 3 and player.has_run_action("act_chain_exec")
+	var third_chain: bool = chain_idx == EXEC_CHAIN_FINISH and player.has_run_action("act_chain_exec")
 	var wave_r: float = EXEC_CHAIN_SHOCKWAVE_RADIUS if third_chain else EXEC_SHOCKWAVE_RADIUS
 	if third_chain:
 		vfx.spawn_ring(target_pos, 14.0, wave_r, GameData.COLOR_GOLD, 0.4, 5.0)
@@ -1996,6 +2069,9 @@ func _apply_damage_to_enemy(
 ) -> void:
 	if not is_instance_valid(e):
 		return
+	if e.is_damage_immune():
+		e.on_immune_hit(self)
+		return
 	var was_staggered: bool = e.is_staggered()
 	var final_amount: float = amount
 	if (was_staggered or e.is_boss) and player.staggered_dmg_bonus > 0.0:
@@ -2006,15 +2082,12 @@ func _apply_damage_to_enemy(
 	if e.is_boss and stagger_dmg > 0.0 and player.is_abyss_frenzy():
 		effective_stagger *= ABYSS_BOSS_STAGGER_MULT
 	var died_now: bool = e.take_damage(final_amount, shot_dir, kb_val, effective_stagger, hitstun_dur, is_heavy_melee, ignores_armor)
+	if not died_now:
+		e.on_damage_applied(self)
 	player.on_attack_hit_enemy()
 
 	vfx.spawn_directional_sparks(e.pos2d, shot_dir, hit_color, 13 if (is_crit or is_heavy_melee) else 7, 0.72, 190.0, 500.0 if (is_crit or is_heavy_melee) else 360.0)
 	vfx.spawn_glow(e.pos2d, GameData.COLOR_GOLD if is_crit else hit_color, 76.0 if is_crit else 48.0, 0.14, 0.68 if is_crit else 0.38)
-
-	if not died_now and e.last_hit_interrupted:
-		release_attack_token(e)
-		vfx.spawn_text(e.pos2d + Vector2(0, -44), "打断！", GameData.COLOR_CYBER_CYAN, true)
-		vfx.spawn_ring(e.pos2d, 8.0, e.radius * 2.4, GameData.COLOR_CYBER_CYAN, 0.20, 3.0)
 
 	if not died_now and not was_staggered and e.is_staggered():
 		release_attack_token(e)
@@ -2027,7 +2100,6 @@ func _apply_damage_to_enemy(
 			vfx.spawn_text(player.pos2d + Vector2(0, -52), "◎ 重斩破防 · 神经标记 +1", GameData.COLOR_CYBER_CYAN, false)
 
 	if is_crit:
-		request_impact_frame(ImpactFrameRequest.new(0.45, e.pos2d, hit_color))
 		vfx.spawn_ring(e.pos2d, 4.0, e.radius * 2.1, GameData.COLOR_GOLD, 0.20, 3.5)
 		vfx.spawn_arc_lightning(e.pos2d - shot_dir * 26.0, e.pos2d + shot_dir * 28.0, GameData.COLOR_GOLD, 5, 12.0, 0.14)
 		add_shake_dir(4.2, shot_dir)
@@ -2059,18 +2131,11 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 			"enemy": e.enemy_id,
 			"elite": e.ai_type == "elite_reaper",
 			"boss": e.is_boss,
-			"phantom": e.is_phantom,
 			"executed": was_executed,
 			"wave": director.wave_number,
 			"hp": player.hp,
 			"san": player.san,
 		})
-	if e.is_phantom:
-		vfx.spawn_ring(pos, 6.0, 62.0, GameData.COLOR_ABYSS_PURPLE, 0.24, 2.8)
-		vfx.spawn_text(pos + Vector2(0, -28), "幻影消散", GameData.COLOR_ABYSS_PURPLE, false)
-		_enemies.erase(e)
-		e.queue_free()
-		return
 	var was_boss: bool = e.is_boss
 	var was_elite: bool = e.ai_type == "elite_reaper"
 	var was_bomber: bool = e.ai_type == "bomber"
@@ -2086,6 +2151,18 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 		player.try_frenzy_lifesteal(self)
 
 	if was_boss:
+		if telemetry != null:
+			# 真正的击杀帧：Boss TTK 用它收尾，而不是结算画面出现时的 run_end。
+			telemetry.record("boss_kill", {
+				"boss": e.enemy_id,
+				"wave": director.wave_number,
+				"elapsed": elapsed,
+				"kills": kills,
+				"hp": player.hp,
+				"san": player.san,
+				"route": player.get_san_route_label(),
+				"level": player.level,
+			})
 		vfx.spawn_explosion(pos, 185.0, GameData.COLOR_ABYSS_CRIMSON, true, 16)
 		vfx.spawn_glitch_cubes(pos, e.accent_color, 22)
 		add_shake(22.0)
@@ -2094,8 +2171,7 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 		request_impact_frame(ImpactFrameRequest.new(1.0, pos, GameData.COLOR_ABYSS_CRIMSON))
 		AudioSfx.play("heavy_kill", 0.04, 4.0)
 	elif was_executed:
-		# 斩杀本身已有光束/双交叉斩/星爆/冲击环/14 颗故障方块；
-		# 这里只补一记轻量爆散，避免同一帧再叠一整颗带灼烧坑的大爆炸。
+		# 处决已有独立演出，避免同帧再叠加灼烧坑。
 		vfx.spawn_explosion(pos, 92.0, e.body_color, false, 6)
 	elif was_elite or was_bomber:
 		vfx.spawn_explosion(pos, 108.0 if was_elite else 82.0, e.body_color, true, 10 if was_elite else 6)
@@ -2120,7 +2196,6 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 		add_cam_kick(kill_dir * 7.5)
 		add_zoom_punch(0.022)
 		trigger_hitstop("kill")
-		request_impact_frame(ImpactFrameRequest.new(0.42, pos, e.accent_color))
 		AudioSfx.play("kill", 0.08, 1.5)
 
 	if player.lifesteal_chance > 0.0 and randf() < player.lifesteal_chance:
@@ -2140,8 +2215,7 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 	e.queue_free()
 
 	if was_boss:
-		_boss_ref = null
-		boss_defeated.emit()
+		_begin_victory_beat()
 
 
 func _spawn_pickup(pos: Vector2, kind: String, val: float) -> void:
@@ -2178,15 +2252,19 @@ func add_shake_dir(amount: float, dir: Vector2) -> void:
 	add_shake(amount)
 	if dir.length_squared() > 0.001:
 		var trauma: float = clampf(amount / SHAKE_FULL_AMOUNT, 0.0, 1.0)
-		_shake_dir = (_shake_dir + dir.normalized() * trauma).limit_length(1.0)
+		if trauma >= _shake_trauma:
+			_shake_dir = dir.normalized() * trauma
 
 
 func add_cam_kick(kick_vec: Vector2) -> void:
-	_cam_kick = (_cam_kick + kick_vec).limit_length(22.0)
+	const KICK_LIMIT := 22.0
+	if kick_vec.length_squared() > _cam_kick.length_squared():
+		_cam_kick = kick_vec.limit_length(KICK_LIMIT)
 
 
 func add_zoom_punch(amount: float) -> void:
-	_zoom_punch = clampf(_zoom_punch + amount, 0.0, 0.085)
+	const ZOOM_LIMIT := 0.085
+	_zoom_punch = maxf(_zoom_punch, minf(amount, ZOOM_LIMIT))
 
 
 func trigger_hitstop(kind: String) -> void:
@@ -2213,13 +2291,26 @@ func on_player_shot(muzzle_pos: Vector2, dir: Vector2, col: Color, scale_mult: f
 		impact_flash_requested.emit(0.55)
 
 
+func on_perfect_dodge(direction: Vector2) -> void:
+	const DODGE_SLOWMO_SEC := 0.13
+	const DODGE_STYLE := 14.0
+	const DODGE_KIND := "perfect_dodge"
+	var color := player.get_trail_color()
+	_slowmo_timer = maxf(_slowmo_timer, DODGE_SLOWMO_SEC)
+	add_style_points(DODGE_KIND, DODGE_STYLE)
+	vfx.spawn_vertical_ring(player.pos2d, direction, 12.0, 72.0, color, 0.20)
+	vfx.spawn_text(player.pos2d + Vector2.UP * 44.0, "完美闪避 · [J] 追击", color, true)
+	AudioSfx.play("katana_deflect", 0.05, -2.0)
+
+
 func on_player_dash_start(pos: Vector2, dir: Vector2) -> void:
 	coach.notice_success("dodge")
 	if tutorial != null:
 		tutorial.notify_dodged()
-	vfx.spawn_ring(pos, 8.0, 66.0, GameData.COLOR_CYBER_CYAN, 0.24, 3.5)
-	vfx.spawn_directional_sparks(pos, -dir, GameData.COLOR_CYBER_CYAN, 12, 0.55, 140.0, 360.0)
-	vfx.spawn_glow(pos, GameData.COLOR_CYBER_CYAN, 110.0, 0.24, 0.72)
+	var color := player.get_trail_color()
+	vfx.spawn_ring(pos, 8.0, 66.0, color, 0.24, 3.5)
+	vfx.spawn_directional_sparks(pos, -dir, color, 12, 0.55, 140.0, 360.0)
+	vfx.spawn_glow(pos, color, 110.0, 0.24, 0.72)
 	add_shake(3.0)
 	add_zoom_punch(0.02)
 
@@ -2231,7 +2322,7 @@ func on_player_damaged(amount: float, threat_dir: Vector2 = Vector2.ZERO) -> voi
 			"hp": player.hp,
 			"san": player.san,
 			"wave": director.wave_number,
-			"route": player.get_san_state_label(),
+			"route": player.get_san_route_label(),
 		})
 	# Taking a direct hit drops Style Rank!
 	_style_pts = maxf(0.0, _style_pts - 42.0)
@@ -2270,6 +2361,26 @@ func on_player_weapon_switched(pos: Vector2, weapon_name: String, col: Color) ->
 
 func spawn_player_afterimage_3d(pos: Vector2, tex: Texture2D, flip_h: bool, frame_idx: int, hframes: int, vframes: int, pixel_sz: float, tint_col: Color = GameData.COLOR_CYBER_CYAN) -> void:
 	vfx.spawn_afterimage(pos, 0.0, tint_col, tex, flip_h, frame_idx, hframes, vframes, pixel_sz)
+
+
+## 只在确认命中后、每次挥刀播放一次，避免多目标横扫覆盖下一次预警。
+func _play_finisher_impact(pos: Vector2, direction: Vector2) -> void:
+	const KICK := 9.0
+	const ZOOM := 0.026
+	const FLASH := 0.52
+	const TRACE := 68.0
+	var color := player.get_trail_color()
+	var axis := direction.orthogonal() * TRACE
+	add_cam_kick(direction * KICK)
+	add_zoom_punch(ZOOM)
+	impact_flash_requested.emit(FLASH)
+	match player.get_san_route():
+		PlayerActor.SanRoute.CYBER_SYNC:
+			vfx.spawn_arc_lightning(pos - axis, pos + axis, color, 7, 6.0, 0.16)
+		PlayerActor.SanRoute.ABYSS_FRENZY:
+			vfx.spawn_tentacle_whip(pos - axis, pos + axis, color, 0.22)
+		_:
+			vfx.spawn_vertical_ring(pos, direction, 10.0, TRACE, color, 0.18)
 
 
 func perform_melee_slash(
@@ -2325,10 +2436,14 @@ func perform_melee_slash(
 		var e: EnemyActor = entry["enemy"]
 		if not is_instance_valid(e):
 			continue
+		if e.is_damage_immune():
+			e.on_immune_hit(self)
+			continue
 		var rel: Vector2 = e.pos2d - from_pos
 		var dist: float = rel.length()
 		var e_pos: Vector2 = e.pos2d
-		impact_pos = e_pos
+		if damaged_rank == 0:
+			impact_pos = e_pos
 		hits_count += 1
 		var hit_dir: Vector2 = rel.normalized() if dist > 1.0 else norm_dir
 		var e_col: Color = e.body_color
@@ -2345,9 +2460,6 @@ func perform_melee_slash(
 			vfx.spawn_vertical_ring(e_pos, hit_dir, 6.0, 28.0, col, 0.13)
 			vfx.spawn_directional_sparks(e_pos, hit_dir, e_col.lerp(col, 0.35), 5, 0.50, 150.0, 290.0)
 			vfx.spawn_decal(e_pos + hit_dir * 10.0, e_col, 10.0)
-		if e.is_phantom:
-			_resolve_phantom_counter(e, "拼刀幻影反噬")
-			continue
 		if launches_bomber and e.ai_type == "bomber":
 			_launch_bomber_into_pack(e, hit_dir)
 			continue
@@ -2360,7 +2472,7 @@ func perform_melee_slash(
 
 	if hits_count > 0:
 		add_shake_dir(7.0 if slash_kind == "riposte" else (4.0 if is_heavy_slash else 2.0), norm_dir)
-		AudioSfx.play("katana_deflect" if is_heavy_slash else "hit", 0.02, 1.0 if is_heavy_slash else 0.0)
+		AudioSfx.play_melee_hit(slash_kind)
 		player.on_melee_hit(self)
 		# Melee hits fuel sidearm ammo, overdrive & style rank!
 		var ammo_per_hit: float = 5.0 + player.melee_ammo_bonus
@@ -2375,14 +2487,11 @@ func perform_melee_slash(
 		elif is_crit:
 			hitstop_kind = "melee_crit"
 		trigger_hitstop(hitstop_kind)
-		add_zoom_punch(0.028 if slash_kind == "iai" else (0.020 if is_crit else 0.012))
-		var impact_strength: float = 0.70 if is_crit else 0.42
-		impact_strength = float(MELEE_IMPACT_FRAME_STRENGTH.get(slash_kind, impact_strength))
-		var is_strong_impact: bool = is_crit or MELEE_IMPACT_FRAME_STRENGTH.has(slash_kind)
-		if is_strong_impact:
-			request_impact_frame(ImpactFrameRequest.new(impact_strength, impact_pos, GameData.COLOR_GOLD))
-		else:
-			impact_flash_requested.emit(impact_strength)
+		if MELEE_IMPACT_FRAME_STRENGTH.has(slash_kind):
+			var strength: float = MELEE_IMPACT_FRAME_STRENGTH[slash_kind]
+			request_impact_frame(ImpactFrameRequest.new(strength, impact_pos, GameData.COLOR_GOLD))
+		elif is_heavy_slash:
+			_play_finisher_impact(impact_pos, norm_dir)
 		if slash_kind == "iai":
 			vfx.spawn_text(from_pos + norm_dir * 45.0, "居合破防！", GameData.COLOR_GOLD, true)
 
@@ -2433,15 +2542,55 @@ func spawn_projectile(
 	homing: float,
 	stagger_dmg: float = 12.0,
 	launches_bomber: bool = false,
-	p_style: String = ""
+	p_style: String = "",
+	p_ammo_refund: float = 0.0
 ) -> Projectile:
 	if _projectiles.size() > 420:
 		return null
 	var pr := Projectile.new()
-	pr.setup(start_pos, dir, speed, dmg, color, is_player, rad, pierce, life, is_crit, homing, stagger_dmg, launches_bomber, p_style)
+	pr.setup(start_pos, dir, speed, dmg, color, is_player, rad, pierce, life, is_crit, homing, stagger_dmg, launches_bomber, p_style, p_ammo_refund)
 	_entity_root.add_child(pr)
 	_projectiles.append(pr)
 	return pr
+
+
+func _refund_ammo_on_immune_hit(pr: Projectile, e: EnemyActor) -> void:
+	if not pr.is_player or pr.ammo_refund <= 0.0 or not e.is_damage_immune():
+		return
+	player.add_sidearm_ammo(pr.ammo_refund)
+	pr.ammo_refund = 0.0
+
+
+## 神经标记消耗前检查：扇形内是否存在可受伤敌人（Boss 转幕无敌期间为 false，避免空耗标记）。
+func has_damageable_enemy_in_arc(from_pos: Vector2, dir: Vector2, radius: float, arc_rad: float) -> bool:
+	var dir_n: Vector2 = dir.normalized() if dir.length_squared() > 0.001 else Vector2.RIGHT
+	var half_arc: float = arc_rad * 0.5
+	for e in _enemies:
+		if not is_instance_valid(e) or e.is_launched_bomb or e.hp <= 0.0 or e.is_damage_immune():
+			continue
+		var rel: Vector2 = e.pos2d - from_pos
+		var d: float = rel.length()
+		if d > radius + e.radius:
+			continue
+		var ang_diff: float = absf(wrapf(rel.angle() - dir_n.angle(), -PI, PI))
+		if ang_diff <= half_arc + 0.10 or d <= e.radius + 22.0:
+			return true
+	return false
+
+
+## 副手射击消耗神经标记前检查：瞄准锥内是否存在可受伤敌人。
+func has_damageable_enemy_in_cone(from_pos: Vector2, dir: Vector2, max_range: float, min_dot: float) -> bool:
+	var dir_n: Vector2 = dir.normalized() if dir.length_squared() > 0.001 else Vector2.RIGHT
+	for e in _enemies:
+		if not is_instance_valid(e) or e.is_launched_bomb or e.hp <= 0.0 or e.is_damage_immune():
+			continue
+		var rel: Vector2 = e.pos2d - from_pos
+		var d: float = rel.length()
+		if d > max_range:
+			continue
+		if d <= 60.0 or (rel / maxf(d, 0.001)).dot(dir_n) >= min_dot:
+			return true
+	return false
 
 
 func spawn_hazard_zone(pos: Vector2, rad: float, dmg: float, delay: float, col: Color, hurts_enemies: bool = false) -> void:
@@ -2491,7 +2640,8 @@ func fire_rail_laser(
 	is_crit: bool,
 	stagger_dmg: float = 65.0,
 	launches_bomber: bool = false,
-	staggered_boss_mult: float = 1.15
+	staggered_boss_mult: float = 1.15,
+	p_ammo_refund: float = 0.0
 ) -> void:
 	var norm_dir: Vector2 = dir.normalized()
 	var end_pos: Vector2 = from_pos + norm_dir * length
@@ -2508,14 +2658,11 @@ func fire_rail_laser(
 	add_shake_dir(10.5, -norm_dir)
 	add_cam_kick(-norm_dir * 10.5)
 	add_zoom_punch(0.032)
-	var rail_strength: float = 0.85 if is_crit else 0.65
-	if is_crit:
-		request_impact_frame(ImpactFrameRequest.new(rail_strength, from_pos + norm_dir * (eff_length * 0.5), GameData.COLOR_GOLD))
-	else:
-		impact_flash_requested.emit(rail_strength)
+	impact_flash_requested.emit(0.65)
 	mechanics.handle_beam_hit(from_pos, norm_dir, eff_length, width, dmg, true, self)
 	var half_w: float = width * 0.6
 	var rail_hit_any: bool = false
+	var refunded: bool = false
 	for i in range(_enemies.size() - 1, -1, -1):
 		var e: EnemyActor = _enemies[i]
 		if not is_instance_valid(e) or e.is_launched_bomb:
@@ -2526,6 +2673,9 @@ func fire_rail_laser(
 			var perp_d: float = absf(rel.x * norm_dir.y - rel.y * norm_dir.x)
 			if perp_d <= half_w + e.radius:
 				rail_hit_any = true
+				if e.is_damage_immune() and p_ammo_refund > 0.0 and not refunded:
+					refunded = true
+					player.add_sidearm_ammo(p_ammo_refund)
 				var bonus_hit: bool = e.is_staggered() or e.is_boss
 				var shot_dmg: float = dmg * (staggered_boss_mult if bonus_hit else 1.0)
 				var hit_col: Color = GameData.COLOR_GOLD if (is_crit or bonus_hit) else beam_col

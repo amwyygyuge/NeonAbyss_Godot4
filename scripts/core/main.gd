@@ -32,6 +32,12 @@ var _run_mode: String = RUN_MODE_STANDARD
 var _tutorial_next_mode: String = RUN_MODE_STANDARD
 var _telemetry: RunTelemetry = null
 
+## 会改变战斗结果或跳过内容的调试动作：一旦使用，本局遥测整局标记 debug，
+## 默认人类汇总会把它整局排除（纯视觉开关如网页光照预览 / 地板异变不算）。
+const DEV_TELEMETRY_ACTIONS: Array[String] = [
+	"clear_wave", "next_wave", "jump_boss", "refill", "toggle_god", "set_san",
+]
+
 ## Web 启动进度（0..1）：这些阶段都在加载遮罩之下，用户看到的是进度条而不是卡死。
 const WEB_PROGRESS_HUD: float = 0.06
 const WEB_PROGRESS_OVERLAY: float = 0.16
@@ -102,7 +108,8 @@ func _warm_ui_surfaces() -> void:
 			break
 		sample.append(upgrade)
 	if not sample.is_empty():
-		hud.show_upgrade_choices(sample)
+		# 预热也走一遍理智预测排版，避免实战首开卡面时再付字体/换行成本。
+		hud.show_upgrade_choices(sample, {}, arena.player)
 		await get_tree().process_frame
 		hud.hide_upgrade_choices()
 	hud.show_title()
@@ -250,7 +257,7 @@ func _connect_signals() -> void:
 	arena.player.primary_weapon_changed.connect(hud.update_primary_weapon)
 	arena.player.combat_meters_changed.connect(hud.update_combat_meters)
 	arena.player.level_up_requested.connect(_on_neural_sync_level_up)
-	arena.player.died.connect(func() -> void: _end_run(false))
+	arena.player.died.connect(_on_player_died)
 
 	arena.wave_updated.connect(hud.update_wave)
 	arena.boss_spawned.connect(hud.show_boss_bar)
@@ -360,6 +367,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif key_ev.keycode == KEY_B and (state == GameState.PLAYING or state == GameState.PAUSED):
 			_toggle_build_inspector()
 		elif key_ev.keycode == KEY_F9 and state == GameState.PLAYING:
+			if _telemetry != null:
+				_telemetry.mark_debug("f9_boss")
 			arena.force_spawn_boss()
 		elif key_ev.keycode == KEY_H:
 			if state == GameState.PLAYING:
@@ -463,6 +472,8 @@ func _on_dev_action(action: String, arg: Variant) -> void:
 		return
 	if state == GameState.PAUSED:
 		_toggle_pause()
+	if _telemetry != null and DEV_TELEMETRY_ACTIONS.has(action):
+		_telemetry.mark_debug(action)
 	match action:
 		"clear_wave":
 			arena.dev_clear_wave()
@@ -517,8 +528,11 @@ func _start_run(run_mode: String = RUN_MODE_STANDARD, skip_tutorial: bool = fals
 			"protocols": SaveManager.active_protocols,
 			"protocol_heat": SaveManager.get_protocol_heat(),
 			"assist": SaveManager.assist_mode,
+			"source": RunTelemetry.default_source(),
+			"continuation": run_mode == RUN_MODE_CONTINUE,
 		})
 		_telemetry.clock = func() -> float: return arena.elapsed
+		_telemetry.combat_clock = func() -> float: return arena.combat_seconds
 	arena.telemetry = _telemetry
 	_pending_reward_pools.clear()
 	_unlock_doors_after_modal = false
@@ -559,6 +573,10 @@ func _on_tutorial_completed() -> void:
 	await get_tree().create_timer(1.5).timeout
 	if state != GameState.TITLE and _run_mode == RUN_MODE_TUTORIAL:
 		_start_run(_tutorial_next_mode, true)
+		if _tutorial_next_mode == RUN_MODE_STANDARD:
+			arena.player.fill_overdrive()
+			arena.player.emit_all_hud_signals()
+			hud.show_coach_hint("超载已满 · 敌人靠近时按 [O] / 手柄 [B] 爆发")
 
 
 func _daily_seed() -> int:
@@ -626,13 +644,15 @@ func _return_to_title() -> void:
 			"score": arena.score,
 			"hp": arena.player.hp,
 			"san": arena.player.san,
-			"route": arena.player.get_san_state_label(),
+			"route": arena.player.get_san_route_label(),
 		})
 		_telemetry.commit({
 			"victory": false,
 			"abandoned": true,
 			"wave": arena.director.wave_number,
 			"elapsed": arena.elapsed,
+			"combat_sec": arena.combat_seconds,
+			"survival_sec": arena.survived_seconds,
 			"score": arena.score,
 			"mode": _run_mode,
 		})
@@ -764,7 +784,7 @@ func _open_next_upgrade_modal() -> void:
 	_upgrade_focus_idx = 1 if _current_choices.size() >= 2 else 0
 	get_tree().paused = true
 	AudioSfx.set_menu_duck(true)
-	hud.show_upgrade_choices(_current_choices, arena.player.upgrade_stacks)
+	hud.show_upgrade_choices(_current_choices, arena.player.upgrade_stacks, arena.player)
 	hud.set_upgrade_lock_progress(0.0, _upgrade_focus_idx)
 
 
@@ -775,7 +795,7 @@ func _on_upgrade_chosen(upg: Dictionary) -> void:
 			"faction": str(upg.get("faction", "")),
 			"stacks": int(arena.player.upgrade_stacks.get(str(upg.get("id", "")), 0)) + 1,
 			"san": arena.player.san,
-			"route": arena.player.get_san_state_label(),
+			"route": arena.player.get_san_route_label(),
 			"wave": arena.director.wave_number,
 		})
 	if state != GameState.LEVEL_UP or _levelup_lock_timer > 0.0:
@@ -796,6 +816,22 @@ func _on_upgrade_chosen(upg: Dictionary) -> void:
 		if _unlock_doors_after_modal:
 			_unlock_doors_after_modal = false
 			arena.advance_after_terminal_reward()
+
+
+## 死亡信号在死亡演出结束后才发；实战时钟与存活秒数在玩家倒下那一刻就冻结，
+## 所以事件里的 c / survived 仍是死亡瞬间，t（世界时钟）才包含死亡演出。
+func _on_player_died() -> void:
+	if _telemetry != null:
+		_telemetry.record("player_death", {
+			"wave": arena.director.wave_number,
+			"elapsed": arena.elapsed,
+			"survived": arena.survived_seconds,
+			"hp": arena.player.hp,
+			"san": arena.player.san,
+			"route": arena.player.get_san_route_label(),
+			"level": arena.player.level,
+		})
+	_end_run(false)
 
 
 func _end_run(victory: bool) -> void:
@@ -837,7 +873,9 @@ func _end_run(victory: bool) -> void:
 	run_summary["executions"] = arena.executions
 	run_summary["mode"] = _run_mode
 	run_summary["elapsed"] = arena.elapsed
-	run_summary["route"] = arena.player.get_san_state_label()
+	run_summary["combat_sec"] = arena.combat_seconds
+	run_summary["survival_sec"] = arena.survived_seconds
+	run_summary["route"] = arena.player.get_san_route_label()
 	run_summary["san"] = arena.player.san
 	run_summary["level"] = arena.player.level
 	run_summary["build"] = arena.player.get_build_summary()
@@ -847,12 +885,13 @@ func _end_run(victory: bool) -> void:
 			"victory": victory,
 			"wave": wave_reached,
 			"elapsed": arena.elapsed,
+			"survived": arena.survived_seconds,
 			"score": arena.score,
 			"final_score": final_score,
 			"grade": str(run_summary.get("grade_id", "C")),
 			"hp": arena.player.hp,
 			"san": arena.player.san,
-			"route": arena.player.get_san_state_label(),
+			"route": arena.player.get_san_route_label(),
 			"level": arena.player.level,
 		})
 		_telemetry.commit(run_summary)

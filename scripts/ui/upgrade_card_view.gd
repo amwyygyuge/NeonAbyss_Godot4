@@ -2,7 +2,7 @@ class_name UpgradeCardView
 extends PanelContainer
 
 ## 单张奖励芯片卡：只负责排版，数值语义全部来自 UpgradeDetailFormatter。
-## 卡面结构：阵营标签 + 已装层数 → 理智 chip → 图标 → 名称 → 触发窗口分组行 → 收益行 → 代价行 → 选择按钮。
+## 卡面结构：阵营标签 + 已装层数 → 理智 chip → 理智预测行 → 图标 → 名称 → 触发窗口分组行 → 收益行 → 代价行 → 选择按钮。
 ## 行内只放「名词 + 数值」，不再把一串数字塞进同一段说明。
 
 const CARD_SIZE := Vector2(324, 512)
@@ -25,6 +25,7 @@ const FONT_NAME := 18
 const FONT_GROUP := 11
 const FONT_ROW := 13
 const FONT_NOTE := 10
+const FONT_PREVIEW := 12
 const FONT_BUTTON := 14
 const ROW_SEPARATION := 4
 ## 卡面贴图内窗比 content_margin 更窄：数值行再向内收，避免压在边框倒角上。
@@ -41,7 +42,9 @@ var _upgrade: Dictionary = {}
 var _accent: Color = Color.WHITE
 
 
-func configure(upgrade: Dictionary, index: int, stacks: int, is_cyber: bool) -> void:
+## san_preview 来自 PlayerActor.preview_upgrade_san：预测 SAN / 路线 / 蓝紫芯片档位。
+## 拿不到玩家时传空字典，卡面只显示原本的理智 chip。
+func configure(upgrade: Dictionary, index: int, stacks: int, is_cyber: bool, san_preview: Dictionary = {}) -> void:
 	_upgrade = upgrade
 	_accent = GameData.COLOR_CYBER_CYAN if is_cyber else GameData.COLOR_ABYSS_PURPLE
 	custom_minimum_size = CARD_SIZE
@@ -53,6 +56,9 @@ func configure(upgrade: Dictionary, index: int, stacks: int, is_cyber: bool) -> 
 	add_child(column)
 	column.add_child(_inset(_build_tag_row(index, stacks)))
 	column.add_child(_build_san_chip())
+	var preview_lines: Array = _build_san_preview_lines(san_preview)
+	for line in preview_lines:
+		column.add_child(line)
 	var icon := _build_icon()
 	if icon != null:
 		column.add_child(icon)
@@ -114,6 +120,55 @@ func _build_san_chip() -> Control:
 	_style_label(lbl, FONT_SAN, _accent, 2)
 	chip.add_child(lbl)
 	return chip
+
+
+## 预测区块：路线归属 + 蓝/紫芯片「当前→装载后」档位。只读预览数据，不碰玩家状态。
+func _build_san_preview_lines(san_preview: Dictionary) -> Array:
+	var lines: Array = []
+	if san_preview.is_empty():
+		return lines
+	var predicted: float = float(san_preview.get("predicted_san", 0.0))
+	var route_label: String = str(san_preview.get("route_label", ""))
+	var route_color: Color = _route_color(int(san_preview.get("route", 0)))
+	var moves_san: bool = not is_equal_approx(float(san_preview.get("delta", 0.0)), 0.0)
+	# 不动理智的卡不重复一遍当前值，只留芯片档位那一行。
+	if moves_san:
+		lines.append(_build_preview_row(
+			"→ 理智 %d · %s" % [int(round(predicted)), route_label],
+			route_color,
+			bool(san_preview.get("route_changed", false))
+		))
+	var impact: Array = san_preview.get("impact", [])
+	if impact.is_empty():
+		var chip_parts := PackedStringArray()
+		for chip in san_preview["chips"]:
+			chip_parts.append("%s %s" % [_faction_short(chip.faction), chip.after_text])
+		lines.append(_build_preview_row("  ·  ".join(chip_parts), MUTED_TEXT, false))
+	else:
+		for part in impact:
+			lines.append(_build_preview_row(part, MUTED_TEXT, false))
+	return lines
+
+
+func _build_preview_row(text: String, color: Color, emphasize: bool) -> Label:
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_style_label(lbl, FONT_PREVIEW, color.lightened(0.12) if emphasize else color, 1)
+	return lbl
+
+
+func _route_color(route: int) -> Color:
+	if route == PlayerActor.SanRoute.CYBER_SYNC:
+		return GameData.COLOR_CYBER_CYAN
+	if route == PlayerActor.SanRoute.ABYSS_FRENZY:
+		return GameData.COLOR_ABYSS_PURPLE
+	return MUTED_TEXT
+
+
+func _faction_short(faction: String) -> String:
+	return "蓝" if faction == "cyber" else "紫"
 
 
 func _build_icon() -> Control:

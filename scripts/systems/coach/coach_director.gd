@@ -17,8 +17,8 @@ const KIND_CRIMSON: String = "unblockable"
 const RULES: Dictionary = {
 	"parry": {
 		"trigger": "gold_telegraph",
-		"text": "黄光前摇 · 按 [L] 精准弹反破防",
-		"retry": "现在按 [L]！晚了只是普通格挡",
+		"text": "黄光转白时按 [L] 弹反破防",
+		"retry": "面向敌人，等黄光闪白再按 [L]",
 		"success": ["parry"],
 	},
 	"dodge": {

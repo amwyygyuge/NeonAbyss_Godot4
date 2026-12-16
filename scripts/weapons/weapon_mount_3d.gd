@@ -8,6 +8,9 @@ extends Node3D
 const HAND_TEX_PATH := "res://assets/weapons/cyber_grip_hand.png"
 const KATANA_TEX_PATH := "res://assets/weapons/weapon_cyber_katana.png"
 const WEAPON_SHADER_PATH := "res://shaders/weapon_emissive_2d.gdshader"
+## 神经标记只对可受伤目标生效：Boss 转幕无敌等情况下不白扣标记。
+const MARK_CHECK_RANGE := 660.0
+const MARK_CHECK_CONE_DOT := 0.86
 
 var weapon_id: String = "cyber_katana"
 var active_melee_id: String = "cyber_katana"
@@ -328,8 +331,8 @@ func trigger_katana_combo(
 	_melee_combo_sign = -swing_sign
 	_recoil_dist = -8.0 if is_iai else -4.5
 
-	var col: Color = GameData.COLOR_GOLD if is_iai else (GameData.COLOR_ABYSS_PURPLE if is_overdrive else GameData.COLOR_CYBER_CYAN)
-	var accent: Color = GameData.COLOR_CYBER_MAGENTA if is_overdrive else GameData.COLOR_CYBER_MAGENTA
+	var col := player.get_trail_color()
+	var accent := GameData.COLOR_CYBER_MAGENTA if player.is_abyss_frenzy() else GameData.COLOR_CYBER_CYAN
 
 	var dmg_mult_step: float = 1.0
 	var stagger_mult: float = 1.0
@@ -363,12 +366,16 @@ func trigger_katana_combo(
 		dmg_mult_step *= 1.18
 
 	var parry_riposte: bool = player.consume_parry_counter()
-	var neural_marked_melee: bool = is_finisher and (not parry_riposte) and player.consume_neural_mark()
-	if neural_marked_melee:
-		dmg_mult_step *= 1.20
+	if player.consume_pursuit():
+		const PURSUIT_REACH_MULT := 1.45
+		dmg_mult_step *= PlayerActor.PURSUIT_DAMAGE_MULT
+		radius_mult *= PURSUIT_REACH_MULT
 	var slash_r: float = (92.0 + float(player.pulse_extra_proj) * 8.0) * radius_mult * (1.16 if parry_riposte else 1.0)
 	var min_arc: float = 72.0
 	var arc_rad: float = deg_to_rad(clampf(78.0 + arc_bonus + float(player.pulse_pierce) * 6.0, min_arc, 200.0))
+	var neural_marked_melee: bool = is_finisher and (not parry_riposte) and player.neural_mark_charges > 0 and _has_damageable_in_arc(player, arena, _aim_dir, slash_r, arc_rad) and player.consume_neural_mark()
+	if neural_marked_melee:
+		dmg_mult_step *= 1.20
 	var base_dmg: float = 22.0 * dmg_mult_step * (player.get_riposte_damage_mult() if parry_riposte else 1.0) * (1.0 + float(player.pulse_extra_proj) * 0.08) * player.get_effective_damage_mult()
 	var katana_stagger: float = float(GameData.PRIMARY_WEAPONS["cyber_katana"].get("stagger_damage", 8.0))
 	var stagger_val: float = (katana_stagger * stagger_mult + (35.0 if parry_riposte else 0.0) + (28.0 if neural_marked_melee else 0.0)) * player.get_effective_stagger_mult()
@@ -491,7 +498,7 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 	player.on_sidearm_fired()
 
 	var parry_riposte: bool = player.consume_parry_counter()
-	var neural_marked: bool = (not is_hc) and player.consume_neural_mark()
+	var neural_marked: bool = (not is_hc) and player.neural_mark_charges > 0 and _has_damageable_in_cone(player, arena, dir) and player.consume_neural_mark()
 	var super_shot: bool = is_hc or neural_marked or parry_riposte
 	var riposte_dmg_mult: float = (player.get_riposte_damage_mult() if parry_riposte else 1.0) * (1.20 if neural_marked else 1.0)
 
@@ -521,7 +528,7 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 		var base_dmg: float = float(scfg.get("base_damage", 165.0)) * dmg_bonus * player.get_effective_damage_mult()
 		var roll: Dictionary = player.roll_damage(base_dmg, super_shot)
 		var boss_stagger_bonus: float = float(scfg.get("staggered_boss_mult", 1.40))
-		arena.call("fire_rail_laser", muzzle_pos, _aim_dir, range_len, beam_w, float(roll["damage"]), bool(roll["crit"]), stagger_val, launches_bomber, boss_stagger_bonus)
+		arena.call("fire_rail_laser", muzzle_pos, _aim_dir, range_len, beam_w, float(roll["damage"]), bool(roll["crit"]), stagger_val, launches_bomber, boss_stagger_bonus, cost)
 		_recoil_dist = float(scfg.get("recoil_kick", 15.0))
 		_recoil_rot = float(scfg.get("recoil_rot", 0.26))
 		player.on_weapon_action("fire_rail", 2.0, _aim_dir, col)
@@ -561,7 +568,8 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 				homing_val,
 				stagger_val,
 				launches_bomber,
-				""
+				"",
+				cost / float(count)
 			)
 			if arena.get("vfx") != null:
 				var tracer_len: float = 82.0 if sidearm_id == "neon_shotgun" else 120.0
@@ -580,6 +588,18 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 	if arena.has_method("add_style_points"):
 		arena.call("add_style_points", "sidearm_" + sidearm_id, 9.0 if sidearm_id == "pulse_rifle" else 15.0)
 	return true
+
+
+func _has_damageable_in_arc(player: PlayerActor, arena: Node, dir: Vector2, radius: float, arc_rad: float) -> bool:
+	if arena == null or not arena.has_method("has_damageable_enemy_in_arc"):
+		return true
+	return bool(arena.call("has_damageable_enemy_in_arc", player.pos2d, dir, radius, arc_rad))
+
+
+func _has_damageable_in_cone(player: PlayerActor, arena: Node, dir: Vector2) -> bool:
+	if arena == null or not arena.has_method("has_damageable_enemy_in_cone"):
+		return true
+	return bool(arena.call("has_damageable_enemy_in_cone", player.pos2d, dir, MARK_CHECK_RANGE, MARK_CHECK_CONE_DOT))
 
 
 func step_mount(
@@ -775,7 +795,8 @@ func trigger_dash_thrust(dir: Vector2, player: PlayerActor, arena: Node) -> bool
 	_apply_visual_weapon("cyber_katana")
 	melee_cooldown = 0.28 / maxf(player.get_effective_attack_speed(), 0.35)
 	var riposte: bool = player.consume_parry_counter()
-	var roll: Dictionary = player.roll_damage(22.0 * 1.35 * player.get_effective_damage_mult() * (player.get_riposte_damage_mult() if riposte else 1.0), riposte)
+	var pursuit_mult := PlayerActor.PURSUIT_DAMAGE_MULT if player.consume_pursuit() else 1.0
+	var roll: Dictionary = player.roll_damage(22.0 * 1.35 * pursuit_mult * player.get_effective_damage_mult() * (player.get_riposte_damage_mult() if riposte else 1.0), riposte)
 	player.on_weapon_action("melee_heavy", 1.0, _aim_dir, GameData.COLOR_GOLD if riposte else GameData.COLOR_CYBER_CYAN)
 	player._slash_lunge_vel = Vector2.ZERO
 	arena.call("perform_dash_thrust", player.pos2d, _aim_dir, float(roll.damage), bool(roll.crit), 52.0 * player.get_effective_stagger_mult())

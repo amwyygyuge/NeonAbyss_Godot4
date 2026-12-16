@@ -43,6 +43,7 @@ const RANGED_TELEGRAPH_AI: Array[String] = ["shooter", "hazard_caster", "brood_c
 const EXEC_LOW_HP_RATIO: float = 0.20
 ## 金招最后 0.14 秒爆白闪，锚定按 [L] 弹反的精准拍点。
 const PARRY_FLASH_LEAD: float = 0.14
+const PARRY_FLASH_REACH := 105.0
 ## 未拿到攻击令牌的近战怪在外围环伺游走，不贴脸堆叠。
 const OUTER_ORBIT_MIN: float = 195.0
 const OUTER_ORBIT_MAX: float = 265.0
@@ -52,9 +53,6 @@ const CHARGE_ORB_MIN_SCALE: float = 0.45
 const CHARGE_ORB_GROWTH: float = 1.05
 const CHARGE_ORB_ALPHA_MIN: float = 0.50
 const CHARGE_ORB_ALPHA_MAX: float = 0.95
-## 理智幻影是贴身骚扰，不是处决级威胁。
-const PHANTOM_CONTACT_DAMAGE: float = 4.0
-const PHANTOM_ATTACK_DAMAGE: float = 14.0
 ## 同波敌人接近时按实例 id 各取一个扇区角，避免多只共用同一条 nav 射线叠成一坨。
 const FLANK_MAX_ANGLE: float = 0.96
 const FLANK_RADIUS: float = 300.0
@@ -68,8 +66,6 @@ var ai_type: String = "chaser"
 ## 训练关当前课目：passive / parry / dodge / execute；普通敌人始终为空。
 var training_lesson: String = ""
 var is_boss: bool = false
-var is_phantom: bool = false
-var _phantom_life: float = 0.0
 var cryo_timer: float = 0.0
 var drone_slow_timer: float = 0.0
 var bleed_timer: float = 0.0
@@ -143,7 +139,6 @@ var _hitstun_timer: float = 0.0
 var _hit_shake_timer: float = 0.0
 var _hit_tilt_z: float = 0.0
 var _hit_squash: Vector2 = Vector2.ONE
-var last_hit_interrupted: bool = false
 
 var _time: float = 0.0
 var _knockback: Vector2 = Vector2.ZERO
@@ -628,8 +623,30 @@ func can_lethal_execute() -> bool:
 	return hp <= max_hp * EXEC_LOW_HP_RATIO
 
 
+## 阶段演出等无敌窗口：子类覆写；无敌期间不受伤、不叠失衡、不可处决。
+func is_damage_immune() -> bool:
+	return false
+
+
+## 无敌期间命中反馈钩子（由竞技场在伤害入口调用，子类可播护盾/提示）。
+func on_immune_hit(_arena: Node) -> void:
+	pass
+
+
+## 前摇期间移动钩子：首领可在蓄力时缓步压位/追踪，普通敌人默认原地不动。
+func _step_telegraph_movement(_delta: float, _player_pos: Vector2, _dir: Vector2, _arena: Node) -> void:
+	pass
+
+
+## 受伤后钩子：首领据此在跨血线的同一帧立刻进幕/开无敌，避免爆发放血跳过整幕。
+func on_damage_applied(_arena: Node) -> void:
+	# 多幕首领在重写的钩子里先设转幕无敌，再广播阶段事件。
+	if is_boss and _boss_phase == 1 and hp <= max_hp * boss_phase_two_ratio:
+		force_boss_phase_two()
+
+
 func is_executable() -> bool:
-	if hp <= 0.0 or is_launched_bomb or execution_lock_timer > 0.0:
+	if hp <= 0.0 or is_launched_bomb or execution_lock_timer > 0.0 or is_damage_immune():
 		return false
 	if staggered_timer > 0.0:
 		return true
@@ -716,7 +733,7 @@ func on_player_parried() -> void:
 
 
 func add_stagger(amount: float) -> bool:
-	if amount <= 0.0 or hp <= 0.0 or staggered_timer > 0.0:
+	if amount <= 0.0 or hp <= 0.0 or staggered_timer > 0.0 or is_damage_immune():
 		return false
 	stagger = minf(stagger + amount, max_stagger)
 	_refresh_bars()
@@ -735,24 +752,6 @@ func force_stagger(duration: float = 3.5) -> void:
 	lunge_timer = 0.0
 	lunge_hit_done = true
 	_refresh_bars()
-
-
-func setup_as_phantom(spawn_pos: Vector2) -> void:
-	setup("cyber_husk", spawn_pos, 1.0)
-	is_phantom = true
-	_phantom_life = 5.6
-	display_name = "深渊理智幻影"
-	max_hp = 1.0
-	hp = 1.0
-	max_stagger = 20.0
-	speed = 278.0
-	contact_damage = PHANTOM_CONTACT_DAMAGE
-	attack_damage = PHANTOM_ATTACK_DAMAGE
-	xp_value = 0
-	score_value = 0
-	body_color = GameData.COLOR_ABYSS_PURPLE
-	accent_color = GameData.COLOR_CYBER_MAGENTA
-	_melee_cd = 0.05
 
 
 func launch_as_bomb(dir: Vector2, launch_speed: float = 740.0) -> void:
@@ -788,6 +787,8 @@ func take_damage(
 	is_heavy_melee: bool = false,
 	ignores_armor: bool = false
 ) -> bool:
+	if is_damage_immune():
+		return false
 	var armor_mult: float = 1.0
 	if front_armor_ratio > 0.0 and not ignores_armor and staggered_timer <= 0.0 and kb_dir.length_squared() > 0.001:
 		var incoming_from_front: bool = facing_dir.normalized().dot(-kb_dir.normalized()) >= 0.50
@@ -799,7 +800,6 @@ func take_damage(
 	hp -= final_dmg
 	hit_received.emit(amount)
 	_hp_trail_delay = 0.14
-	last_hit_interrupted = false
 
 	_hit_flash_max = 0.20 if is_heavy_melee else 0.15
 	_hit_flash = _hit_flash_max
@@ -821,19 +821,11 @@ func take_damage(
 	if hitstun_dur > 0.0 and hp > 0.0 and not is_boss and not is_launched_bomb:
 		var stun_mult: float = 0.45 if ai_type == "elite_reaper" else 1.0
 		_hitstun_timer = maxf(_hitstun_timer, hitstun_dur * stun_mult)
-		if is_heavy_melee and ai_type != "elite_reaper" and (telegraph_timer > 0.0 or lunge_timer > 0.0):
-			telegraph_timer = 0.0
-			telegraph_kind = ""
-			lunge_timer = 0.0
-			lunge_hit_done = true
-			last_hit_interrupted = true
 
 	if stagger_dmg > 0.0 and hp > 0.0:
 		var cryo_stag_mult: float = 1.40 if cryo_timer > 0.0 else 1.0
 		add_stagger(stagger_dmg * cryo_stag_mult)
 	_refresh_bars()
-	if is_boss and _boss_phase == 1 and hp <= max_hp * boss_phase_two_ratio:
-		force_boss_phase_two()
 	return hp <= 0.0
 
 
@@ -899,11 +891,13 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 		drone_slow_timer = maxf(0.0, drone_slow_timer - delta)
 	if bleed_timer > 0.0:
 		bleed_timer = maxf(0.0, bleed_timer - delta)
-		hp -= bleed_dps * delta
-		_refresh_bars()
-		if hp <= 0.0:
-			arena.call("_on_enemy_killed", self, Vector2.RIGHT, false)
-			return false
+		if not is_damage_immune():
+			hp -= bleed_dps * delta
+			_refresh_bars()
+			if hp <= 0.0:
+				arena.call("_on_enemy_killed", self, Vector2.RIGHT, false)
+				return false
+			on_damage_applied(arena)
 	_hit_squash = _hit_squash.lerp(Vector2.ONE, minf(delta * 16.0, 1.0))
 	_hit_tilt_z = lerpf(_hit_tilt_z, 0.0, minf(delta * 13.0, 1.0))
 
@@ -983,20 +977,14 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 		pos2d += lunge_dir * (get_move_speed() * (3.55 if not lunge_parryable else 3.20)) * delta
 		if not lunge_hit_done and dist <= radius + 26.0:
 			lunge_hit_done = true
-			var lunge_dmg: float = attack_damage * (LUNGE_DMG_MULT_UNBLOCKABLE if not lunge_parryable else LUNGE_DMG_MULT_PARRYABLE)
-			arena.call("resolve_enemy_melee_attack", self, lunge_dmg, lunge_dir, lunge_parryable)
+			# 训练机偶只演示判读：命中不结算伤害/理智，由训练导演按真实时刻给时机反馈。
+			if ai_type != "training":
+				var lunge_dmg: float = attack_damage * (LUNGE_DMG_MULT_UNBLOCKABLE if not lunge_parryable else LUNGE_DMG_MULT_PARRYABLE)
+				arena.call("resolve_enemy_melee_attack", self, lunge_dmg, lunge_dir, lunge_parryable)
 		if lunge_timer <= 0.0 and _has_attack_token and arena.has_method("release_attack_token"):
 			arena.call("release_attack_token", self)
 		_clamp_and_sync_visuals(delta, lunge_dir, arena)
 		return true
-
-	# Sanity Phantom (low SAN <= 35): sprints in, counterable via Parry / Dash-Through / Slash!
-	if is_phantom:
-		_phantom_life -= delta
-		if _phantom_life <= 0.0:
-			if arena.get("vfx") != null:
-				arena.get("vfx").spawn_ring(pos2d, 6.0, 44.0, GameData.COLOR_ABYSS_PURPLE, 0.22, 2.2)
-			return false
 
 	# Active attack telegraph wind-up
 	if telegraph_timer > 0.0:
@@ -1016,15 +1004,8 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 			_execute_telegraphed_attack(player_pos, dir, arena)
 			if lunge_timer <= 0.0 and _has_attack_token and arena.has_method("release_attack_token"):
 				arena.call("release_attack_token", self)
-		_clamp_and_sync_visuals(delta, dir, arena)
-		return true
-
-	if is_phantom:
-		if dist <= 165.0 and _melee_cd <= 0.0:
-			_begin_telegraph(0.54, "parryable", dir, arena)
-			_melee_cd = 2.0
 		else:
-			pos2d += nav_dir * get_move_speed() * delta
+			_step_telegraph_movement(delta, player_pos, dir, arena)
 		_clamp_and_sync_visuals(delta, dir, arena)
 		return true
 
@@ -1120,7 +1101,8 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 func _step_training(delta: float, dir: Vector2, dist: float, arena: Node) -> void:
 	if training_lesson != "parry" and training_lesson != "dodge":
 		return
-	var desired_dist: float = 150.0 if training_lesson == "parry" else 190.0
+	# 白闪扫击的射程是 105 + 半径(18)：机偶必须停在射程内，玩家按下才可能弹到。
+	var desired_dist: float = 104.0 if training_lesson == "parry" else 118.0
 	if dist > desired_dist:
 		pos2d += dir * get_move_speed() * 0.72 * delta
 		return
@@ -1290,14 +1272,11 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 			var p_blink: float = 1.45 + 0.45 * sin(_time * 18.0)
 			_sprite.modulate = Color(p_blink * 1.15, p_blink * 0.85, p_blink * 0.35, 1.0)
 		elif telegraph_timer > 0.0:
-			_sprite.modulate = Color(1.08, 1.08, 1.10, 0.88 if is_phantom else 1.0)
+			_sprite.modulate = Color(1.08, 1.08, 1.10, 1.0)
 		elif cryo_timer > 0.0:
 			_sprite.modulate = Color(0.55, 1.25, 1.75, 0.28 if _deep_one_stealthed else 1.0)
 		elif _deep_one_stealthed:
 			_sprite.modulate = Color(0.32, 0.95, 0.82, 0.28)
-		elif is_phantom:
-			var ph_a: float = 0.56 + 0.14 * sin(_time * 12.0)
-			_sprite.modulate = Color(1.45, 0.42, 1.85, ph_a)
 		elif is_boss and _boss_phase == 2:
 			_sprite.modulate = Color(1.32, 0.82, 1.18, 1.0)
 		else:

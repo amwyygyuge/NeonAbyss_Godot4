@@ -1170,7 +1170,7 @@ func spawn_tentacle_whip(from_pos: Vector2, to_pos: Vector2, color: Color, durat
 	spawn_glow(to_pos, color, 95.0, duration, 0.55)
 
 
-func spawn_afterimage(pos: Vector2, _angle: float, color: Color, tex: Texture2D = null, flip_h: bool = false, frame_idx: int = 0, hframes: int = 1, vframes: int = 1, pixel_sz: float = 0.0026) -> void:
+func spawn_afterimage(pos: Vector2, _angle: float, color: Color, tex: Texture2D = null, flip_h: bool = false, frame_idx: int = 0, hframes: int = 1, vframes: int = 1, pixel_sz: float = 0.0026, y_level: float = 0.55) -> void:
 	if _afterimages.size() >= 18:
 		var old: Dictionary = _afterimages.pop_front()
 		if is_instance_valid(old["node"]):
@@ -1189,7 +1189,7 @@ func spawn_afterimage(pos: Vector2, _angle: float, color: Color, tex: Texture2D 
 	sp.shaded = false
 	sp.transparent = true
 	sp.rotation_degrees.x = -34.0
-	sp.position = Arena3DStage.to_world(pos, 0.55)
+	sp.position = Arena3DStage.to_world(pos, y_level)
 	sp.modulate = Color(color.r * 1.4, color.g * 1.4, color.b * 1.4, 0.58)
 	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(sp)

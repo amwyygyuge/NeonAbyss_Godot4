@@ -7,9 +7,9 @@ extends RefCounted
 
 const SOURCE_COOLDOWN: float = 0.10
 const DURATION_BY_KIND: Dictionary = {
-	"melee_slash": 0.022,
-	"melee_crit": 0.030,
-	"melee_heavy": 0.045,
+	"melee_slash": 0.018,
+	"melee_crit": 0.025,
+	"melee_heavy": 0.050,
 	"melee_riposte": 0.065,
 	"guard_block": 0.040,
 	"crit_hit": 0.016,
@@ -18,10 +18,11 @@ const DURATION_BY_KIND: Dictionary = {
 	"kill": 0.042,
 	"elite_kill": 0.062,
 	"bomber_kill": 0.036,
-	"boss_kill": 0.120,
+	"boss_kill": 0.150,
 	"parry_bullet": 0.048,
-	"parry_melee": 0.072,
-	"execution": 0.085,
+	"parry_melee": 0.080,
+	"execution": 0.075,
+	"execution_finish": 0.110,
 	"bomber_launch": 0.032,
 	"bomber_detonate": 0.055,
 	"shotgun_recoil": 0.018,
