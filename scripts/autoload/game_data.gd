@@ -376,7 +376,8 @@ const WEAPONS: Dictionary = {
 		"faction": "eldritch",
 		"desc": "触手抽打周围叠失衡，低理智增伤。",
 		"color": Color(0.58, 0.22, 0.96, 1.0),
-		"base_damage": 30.0,
+		# P2 平衡：深渊触手占 Boss 伤害 18%，基础伤害减半，避免单武器压过主武与处决。
+		"base_damage": 15.0,
 		"base_cooldown": 1.75,
 		"base_strikes": 2,
 		"range": 250.0,

@@ -28,6 +28,10 @@ static func format_summary(summary: Dictionary) -> String:
 			text += "%s 等级 %d/%d\n" % [GameData.CHASSIS_UPGRADES[cid].name, lv, GameData.CHASSIS_UPGRADES[cid].prices.size()]
 	if not any_chassis:
 		text += "尚未购买底盘插件\n"
+	if bool(summary.get("revive_used", false)):
+		text += "紧急备用义心：已消耗\n"
+	elif bool(summary.get("revive_available", false)):
+		text += "紧急备用义心：就绪（1 次免死）\n"
 	text += "\n本局动作战术模组\n"
 	var actions: Dictionary = summary.get("actions", {})
 	var any_action: bool = false

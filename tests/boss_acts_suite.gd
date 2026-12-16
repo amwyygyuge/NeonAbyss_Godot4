@@ -55,6 +55,14 @@ func _run() -> void:
 	check(bool(Ch1BossActs.def_at(1)["laser_enabled"]), "act 2 unlocks the laser")
 	check(bool(Ch1BossActs.def_at(1)["eye_enabled"]) and not bool(Ch1BossActs.def_at(2)["eye_enabled"]), "eye lives only in act 2")
 	check(Ch1BossActs.tide_interval_for_ratio(0.30) < Ch1BossActs.tide_interval_for_ratio(1.0), "act 3 tightens the tide")
+	var act2_def: Dictionary = Ch1BossActs.def_at(1)
+	var act1_def: Dictionary = Ch1BossActs.def_at(0)
+	var act3_def: Dictionary = Ch1BossActs.def_at(2)
+	check(float(act2_def["recovery_cd"]) > float(act1_def["recovery_cd"]), "act 2 recovery window is longer than act 1")
+	check(float(act2_def["tide_interval"]) > 8.5 and float(act2_def["tide_interval"]) < float(act1_def["tide_interval"]), "act 2 tide is less dense than before but still tighter than act 1")
+	check(float(act2_def["tentacle_cd"]) > 3.4 and float(act2_def["laser_cd"]) > 10.5, "act 2 tentacle and laser cooldowns are relaxed")
+	check(float(act2_def["blink_cd"]) >= 4.0 and float(act2_def["laser_initial_delay"]) >= 4.5, "act 2 blink and first laser are delayed")
+	check(float(act3_def["recovery_cd"]) < float(act2_def["recovery_cd"]) and float(act3_def["tide_interval"]) < float(act2_def["tide_interval"]), "act 3 remains the densest act")
 	check(Ch1BossActs.accent_for(0) != Ch1BossActs.accent_for(1) and Ch1BossActs.accent_for(1) != Ch1BossActs.accent_for(2), "three acts read with three distinct accent colors")
 	check(
 		float(Ch1BossActs.def_at(0)["shift_shake"]) < float(Ch1BossActs.def_at(1)["shift_shake"])
@@ -298,6 +306,7 @@ func _run() -> void:
 	check(boss.pos2d.distance_to(player.pos2d) > 100.0, "phase blink relocates boss to a flank")
 	check(arena.vfx._afterimages.size() >= blink_ghosts_before + 4, "phase blink leaves a dash-like afterimage trail")
 	check(boss._combo_queue.size() == 1 and boss._combo_queue[0] == "blink_sweep", "phase blink queues follow-up sweep")
+	check(boss._blink_cd > 4.0, "act 2 phase blink starts its own cooldown")
 	boss.step_enemy(0.02, player.pos2d, 0.0, arena)
 	check(boss.telegraph_kind == "boss_tentacle_sweep" and boss.telegraph_duration <= 0.45, "blink follow-up is a short wind-up sweep")
 

@@ -103,6 +103,7 @@ var _laser_hint_shown: bool = false
 
 # 动作博弈状态机（单一招式循环：起手 -> 执行 -> 收招喘息）
 var _action_cd: float = 1.2
+var _blink_cd: float = 0.0
 var phase_invuln_timer: float = 0.0
 var _immune_fx_cd: float = 0.0
 var _immune_text_cd: float = 0.0
@@ -210,6 +211,7 @@ func setup(id: String, spawn_pos: Vector2, difficulty_scale: float = 1.0) -> voi
 	_action_cd = 1.15
 	_recovery_timer = 0.0
 	_last_move_id = ""
+	_blink_cd = 0.0
 	_combo_queue.clear()
 	_echo_shots_left = 0
 	_echo_shot_timer = 0.0
@@ -319,6 +321,7 @@ func _step_boss(delta: float, player_pos: Vector2, dir: Vector2, dist: float, ar
 	_arm_laser()
 	_laser_cd = maxf(0.0, _laser_cd - cadence_delta(delta))
 	tentacle_cooldown = maxf(0.0, tentacle_cooldown - cadence_delta(delta))
+	_blink_cd = maxf(0.0, _blink_cd - cadence_delta(delta))
 	_action_cd = maxf(0.0, _action_cd - cadence_delta(delta))
 
 	# 收招硬直窗（如虚空重砸后 / 被弹反后）：原地喘息，给近战清晰的输出窗口
@@ -463,8 +466,9 @@ func _choose_act1_move(dist: float, dir: Vector2, arena: Node) -> void:
 
 ## 第二幕·凝视：二连金扫 / 跃砸 / 侧翼折跃突袭 / 回响弹 + 激光；不再铺设直线裂隙。
 func _choose_act2_move(dist: float, dir: Vector2, arena: Node) -> void:
+	var can_blink: bool = _blink_cd <= 0.0 and _last_move_id != "phase_blink"
 	if dist <= MELEE_ENGAGE_RANGE:
-		if _last_move_id != "phase_blink":
+		if can_blink:
 			_begin_phase_blink(dir, arena)
 		elif tentacle_cooldown <= 0.0 and _last_move_id != "tentacle":
 			_begin_tentacle_combo(dir, arena)
@@ -473,7 +477,7 @@ func _choose_act2_move(dist: float, dir: Vector2, arena: Node) -> void:
 	else:
 		if _last_move_id != "echo_volleys":
 			_begin_echo_volleys(dir, arena)
-		elif _last_move_id != "phase_blink":
+		elif can_blink:
 			_begin_phase_blink(dir, arena)
 		else:
 			_begin_void_slam(dir, arena)
@@ -624,6 +628,7 @@ func _execute_phase_blink(player_pos: Vector2, arena: Node) -> void:
 		arena.get("vfx").spawn_ring(old_pos, 10.0, 90.0, GameData.COLOR_ABYSS_PURPLE, 0.22, 3.5)
 		arena.get("vfx").spawn_glitch_cubes(old_pos, GameData.COLOR_ABYSS_PURPLE, 8)
 		arena.get("vfx").spawn_ring(pos2d, 8.0, 115.0, GameData.COLOR_CYBER_MAGENTA, 0.24, 4.0)
+	_blink_cd = float(_act_def("blink_cd"))
 	_combo_queue.clear()
 	_combo_queue.append("blink_sweep")
 
@@ -821,6 +826,7 @@ func _begin_phase_shift(arena: Node) -> void:
 	_echo_shots_left = 0
 	_recovery_timer = 0.0
 	_last_move_id = ""
+	_blink_cd = 0.0
 	if is_laser_active():
 		_end_laser()
 	_hide_cone_telegraph()
@@ -872,10 +878,13 @@ func _arm_laser() -> void:
 	if _laser_armed or not acts.is_enabled("laser_enabled"):
 		return
 	_laser_armed = true
-	_laser_cd = LASER_PHASE2_DELAY
+	_laser_cd = float(acts.def().get("laser_initial_delay", LASER_PHASE2_DELAY))
 
 
 func _try_begin_laser(player_pos: Vector2, arena: Node) -> bool:
+	# 激光不能插在招式收招/硬直窗口中：先让上一招完整收尾，避免第二幕连续压迫。
+	if _action_cd > 0.0:
+		return false
 	if not _laser_armed or not acts.is_enabled("laser_enabled") or _laser_cd > 0.0:
 		return false
 	var to_player: Vector2 = player_pos - pos2d

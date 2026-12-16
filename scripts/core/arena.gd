@@ -1469,6 +1469,8 @@ func _store_checkpoint() -> void:
 		"chassis_levels": player.chassis_levels.duplicate(),
 		"actions": player.unlocked_run_actions.duplicate(),
 		"run_seed": run_seed,
+		"revive_available": player.revive_available,
+		"revive_used": player.revive_used,
 	})
 
 
@@ -1520,6 +1522,10 @@ func _restore_player_build(snapshot: Dictionary) -> void:
 	for chassis_id in chassis.keys():
 		for _i in range(int(chassis[chassis_id])):
 			player.apply_chassis_upgrade(str(chassis_id))
+	var has_revive_core: bool = player.get_chassis_level("revive_core") > 0
+	var saved_revive_used: bool = bool(snapshot.get("revive_used", false))
+	var saved_revive_available: bool = bool(snapshot.get("revive_available", has_revive_core and not saved_revive_used))
+	player.restore_revive_state(saved_revive_available and has_revive_core, saved_revive_used)
 	var actions: Dictionary = snapshot.get("actions", {})
 	for action_id in actions.keys():
 		if bool(actions[action_id]):
@@ -2923,6 +2929,15 @@ func fire_dash_nova(from_pos: Vector2, nova_lv: int) -> void:
 func on_player_neural_restart(origin: Vector2) -> void:
 	vfx.spawn_ring(origin, 8.0, 220.0, GameData.COLOR_CYBER_CYAN, 0.4, 5.0)
 	vfx.spawn_text(origin + Vector2(0, -52), "◆ 神经重启!", GameData.COLOR_GOLD, true)
+	banner_requested.emit("紧急备用义心触发 · 恢复 40% 生命 · 1.4s 无敌", GameData.COLOR_GOLD)
+	coach_hint_requested.emit("备用义心已消耗，本局不会再次触发")
+	if telemetry != null:
+		telemetry.record("revive_triggered", {
+			"wave": director.wave_number,
+			"hp": player.hp,
+			"max_hp": player.max_hp,
+			"elapsed": elapsed,
+		})
 	for enemy in _enemies:
 		if is_instance_valid(enemy) and enemy.pos2d.distance_to(origin) <= 220.0:
 			enemy.take_damage(0.0, (enemy.pos2d - origin).normalized(), 560.0, 30.0, 0.5, true)

@@ -75,6 +75,7 @@ func _run() -> void:
 
 	_test_ledger()
 	_test_boss_balance()
+	_test_revive_and_tentacle()
 	_test_archetypes()
 	_test_resonance()
 	_test_wave_events()
@@ -153,6 +154,40 @@ func _test_boss_balance() -> void:
 	check(arena._boss_exec_count_in_act == 2, "same-act boss execution counter increments")
 	var analysis: Dictionary = arena.build_combat_analysis()
 	check(float(analysis.get("boss_total_sec", -1.0)) < 0.0, "boss kill time stays unset when boss is alive")
+
+
+func _test_revive_and_tentacle() -> void:
+	clean_combat()
+	var seen_before: int = arena.telemetry._events.size() if arena.telemetry != null else 0
+	player.apply_chassis_upgrade("revive_core")
+	check(player.revive_available and not player.revive_used, "revive core is ready after purchase")
+	player.invuln_timer = 0.0
+	player.hp = 1.0
+	player.take_damage(1000.0, arena, false)
+	check(not player.is_dead() and player.revive_used and not player.revive_available, "lethal hit consumes revive core once")
+	check(approx(player.hp, player.max_hp * 0.4, 0.5), "revive restores 40% max HP")
+	var saw_revive_event: bool = false
+	if arena.telemetry != null:
+		for i in range(seen_before, arena.telemetry._events.size()):
+			if str(arena.telemetry._events[i].get("kind", "")) == "revive_triggered":
+				saw_revive_event = true
+	check(saw_revive_event, "revive trigger writes revive_triggered telemetry")
+	var summary: Dictionary = player.get_build_summary()
+	check(bool(summary.get("revive_used", false)) and not bool(summary.get("revive_available", true)), "build summary exposes spent revive state")
+
+	player.reset_for_run()
+	arena._restore_player_build({
+		"upgrade_stacks": {},
+		"level": 1,
+		"chassis_levels": {"revive_core": 1},
+		"actions": {},
+		"revive_available": false,
+		"revive_used": true,
+		"hp": 100.0,
+	})
+	check(player.revive_used and not player.revive_available, "checkpoint restore keeps revive core consumed")
+	clean_combat()
+	check(approx(float(GameData.WEAPONS["abyss_tentacle"]["base_damage"]), 15.0, 0.01), "abyss tentacle base damage halved from 30 to 15")
 
 
 func _test_archetypes() -> void:

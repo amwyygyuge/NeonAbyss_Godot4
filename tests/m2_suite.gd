@@ -276,6 +276,14 @@ func _run() -> void:
 	boss.reset_laser_state()
 	boss._laser_armed = true
 	boss._laser_cd = 0.0
+	boss._action_cd = 0.6
+	boss._recovery_timer = 0.0
+	boss.telegraph_timer = 0.0
+	boss._combo_queue.clear()
+	boss._echo_shots_left = 0
+	boss.step_enemy(0.02, player.pos2d, 0.0, arena)
+	check(not boss.is_laser_active(), "act 2 laser waits until current recovery cooldown is clear")
+	boss._action_cd = 0.0
 	boss.step_enemy(0.02, player.pos2d, 0.0, arena)
 	check(boss.is_laser_charging() and not boss.is_laser_lethal(), "act 2 crimson telegraph before the sweep")
 	var hp_laser: float = player.hp
@@ -301,6 +309,8 @@ func _run() -> void:
 	boss.reset_laser_state()
 	boss._laser_armed = true
 	boss._laser_cd = 0.0
+	boss._action_cd = 0.0
+	boss._recovery_timer = 0.0
 	boss.pos2d = Vector2(440.0, -760.0)
 	player.pos2d = Vector2(440.0, 60.0)
 	boss.step_enemy(0.02, player.pos2d, 0.0, arena)
@@ -317,6 +327,8 @@ func _run() -> void:
 	boss.reset_laser_state()
 	boss._laser_armed = true
 	boss._laser_cd = 0.0
+	boss._action_cd = 0.0
+	boss._recovery_timer = 0.0
 	boss.step_enemy(0.02, player.pos2d, 0.0, arena)
 	boss.force_stagger(3.2)
 	check(not boss.is_laser_active(), "posture break cancels the committed laser")

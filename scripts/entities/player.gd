@@ -913,6 +913,8 @@ func get_build_summary() -> Dictionary:
 		"actions": unlocked_run_actions.duplicate(),
 		"archetypes": BuildArchetypeRules.summary_lines(upgrade_stacks, BuildArchetypeRules.efficiency_map(peek_chip_efficiency("cyber"), peek_chip_efficiency("eldritch"))),
 		"resonance_stacks": resonance_stacks,
+		"revive_available": revive_available,
+		"revive_used": revive_used,
 	}
 
 
@@ -1753,6 +1755,7 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 		arena.call("on_player_damaged", dmg_taken, threat_dir)
 	if hp <= 0.0 and revive_available and not revive_used:
 		revive_used = true
+		revive_available = false
 		hp = max_hp * 0.4
 		invuln_timer = 1.4
 		_hit_anim_timer = 0.0
@@ -2726,6 +2729,11 @@ func apply_chassis_upgrade(chassis_id: String) -> bool:
 			revive_available = true
 	emit_all_hud_signals()
 	return true
+func restore_revive_state(available: bool, used: bool) -> void:
+	revive_used = used
+	revive_available = available and not used
+	emit_all_hud_signals()
+
 
 ## 读档恢复：按快照里的路线重建滞回起点（旧档没存路线就按 SAN 推断），再对齐芯片。
 ## 少了这一步，从快照回到 SAN 40 会被当成「以 LIMINAL 为起点」重新判定，丢掉深渊路线的滞回。

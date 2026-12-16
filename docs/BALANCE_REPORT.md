@@ -161,6 +161,9 @@
 - 修正「对失衡增伤」对 Boss 全程生效与首领处决双重乘算：现在只在真正失衡时增伤；处决首刀为最大生命 `2% × (1 + 对失衡增伤)`，同一幕连续处决 `×0.65^n` 衰减、锁定时间递增；眩晕 `1.5s → 1.15s`。
 - 终局输出封顶：有效攻速 `≤1.55`、暴击率 `≤66%`、狂躁连斩总增伤 `≤20%`。
 - `CombatLedger` 引入 `summary.combat_analysis`：`damage_by_source`、`boss_damage_by_source`、`damage_taken_by_source`、`boss_duration_by_act`、`boss_total_sec`、`boss_executions`、`arena_combo_*`；结算页展示伤害构成前二、首领各幕/处决与场地连锁摘要。
+- 复活核心：触发时新增 `revive_triggered` 遥测与横幅提示，`revive_available/revive_used` 写入构筑摘要与断点存档，避免续跑恢复已消耗的复活次数。
+- 深渊触手鞭（`abyss_tentacle`）基础伤害 `30 → 15`，其余段数、射程、冷却与低理智增伤公式不变。
+- 第二幕连招密度：后摇 `0.90 → 1.35s`，井潮 `7.4 → 9.5s`，触手 `2.9 → 4.0s`，激光 `10.5 → 14.0s`；首次激光延迟 `3.0 → 5.0s`；相位折跃新增 `4.5s` 冷却；激光必须等当前招式收招结束后才能起手。
 - 自动对局复测（`godot --headless --fixed-fps 60 --path . res://tools/autoplay_bot.tscn -- --runs=1 --strategy=abyss/cyber/auto --seed=20261216 --dev`）：
   - 高上限深渊构筑 Boss TTK：`14.83s → 29.83s`（首领 HP 42000，攻速 1.55、暴击 66%）。
   - 精密义体：`33.5s`；自动混合构筑：`32.0s`。

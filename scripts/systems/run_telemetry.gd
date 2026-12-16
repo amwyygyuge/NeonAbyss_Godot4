@@ -26,7 +26,7 @@ const SOURCE_UNKNOWN: String = "unknown"
 const SOURCES: Array[String] = [SOURCE_HUMAN, SOURCE_BOT, SOURCE_DEBUG, SOURCE_UNKNOWN]
 
 ## 结算关键事件不受 MAX_EVENTS 限制：小怪击杀刷屏后仍必须留下 Boss 击破/死亡/结束时间。
-const CRITICAL_KINDS: Array[String] = ["boss_start", "boss_kill", "player_death", "run_end", "abandon"]
+const CRITICAL_KINDS: Array[String] = ["boss_start", "boss_kill", "player_death", "revive_triggered", "run_end", "abandon"]
 
 ## 进程级落盘路径覆盖：测试/探针把遥测隔离到独立文件，避免污染生产 JSONL。
 static var path_override: String = ""
