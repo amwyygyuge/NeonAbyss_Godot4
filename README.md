@@ -64,7 +64,7 @@ godot --headless --fixed-fps 60 --path . res://tools/autoplay_bot.tscn -- --runs
 | 切朝向模式 | Tab / 右键 | 右摇杆按下 |
 | 暂停 / 操作说明 | ESC / H | Start |
 
-标题页另有：`G` 遗物、`P` 协议、`T` 今日挑战、`Y` Boss 挑战、`M` 静音。
+标题页另有：`G` 遗物、`P` 协议、`T` 今日挑战、`Y` Boss 挑战、`M` 静音。选卡界面可按 `R` 免费重选本组一次。
 
 ## Demo 功能
 
@@ -75,7 +75,7 @@ godot --headless --fixed-fps 60 --path . res://tools/autoplay_bot.tscn -- --runs
 - **Boss 挑战**：标题页直接带一套固定构筑进入 Boss 战；不计入最高分与首通解锁。
 - **波间断点续跑**：每波开始存快照（构筑/经济/统计/血量），标题页可继续；死亡、通关或开新标准局会清除。
 - **结算评价**：S/A/B/C 档位、新纪录差值；每日挑战另记今日纪录。
-- **平衡遥测**：每局写入 `user://balance_runs.jsonl`。`TelemetryAnalyzer` 默认汇总从头开始的真人对局，自动对局可用 `TelemetryAnalyzer.summarize_file("user://balance_runs.jsonl", "bot")` 单独统计。胜利局记录 Boss 击杀用时，战败局记录存活时间。静态基准见 `docs/BALANCE_REPORT.md`。
+- **平衡遥测**：每局写入 `user://balance_runs.jsonl`。`TelemetryAnalyzer` 默认汇总从头开始的真人对局，自动对局可用 `TelemetryAnalyzer.summarize_file("user://balance_runs.jsonl", "bot")` 单独统计。胜利局记录 Boss 击杀用时，战败局记录存活时间；`summary.combat_analysis` 含伤害来源、首领各幕用时、处决次数与场地连锁。静态基准见 `docs/BALANCE_REPORT.md`。
 
 ## 目录
 

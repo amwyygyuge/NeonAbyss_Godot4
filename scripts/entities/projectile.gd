@@ -32,6 +32,8 @@ var ignores_armor: bool = false
 var speed_scale: float = 1.0
 var hit_ids: Dictionary = {}
 var style: String = "pulse"
+## 伤害来源标签：由发射方传入，结算账本按它归因；旧调用为空时按 style 回退。
+var damage_source: String = ""
 ## 发射时预扣的弹药份额；命中无敌目标（如 Boss 转幕）时返还，避免资源被吞。
 var ammo_refund: float = 0.0
 
@@ -75,7 +77,8 @@ func setup(
 	p_stagger: float = 12.0,
 	p_launches_bomber: bool = false,
 	p_style: String = "",
-	p_ammo_refund: float = 0.0
+	p_ammo_refund: float = 0.0,
+	p_damage_source: String = ""
 ) -> void:
 	_ensure_shared()
 	pos2d = start_pos
@@ -92,6 +95,7 @@ func setup(
 	homing_strength = p_homing
 	parryable = not p_is_player
 	ammo_refund = p_ammo_refund
+	damage_source = p_damage_source
 	is_reflected = false
 	explosion_radius = 0.0
 	arc_bounce = 0
@@ -122,6 +126,7 @@ func reflect_by_parry(new_dir: Vector2, new_dmg: float) -> void:
 	is_crit = false
 	launches_bomber = false
 	style = "reflected_dart"
+	damage_source = CombatLedger.SOURCE_PARRY_REFLECT
 	hit_ids.clear()
 	var spd: float = maxf(velocity.length() * 2.15, 720.0)
 	velocity = new_dir.normalized() * spd

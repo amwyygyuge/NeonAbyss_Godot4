@@ -718,7 +718,7 @@ func _detonate_canister(index: int, arena: CombatArena) -> void:
 			continue
 		if e.pos2d.distance_to(pos) <= 155.0 + e.radius:
 			var push_d: Vector2 = (e.pos2d - pos).normalized() if e.pos2d.distance_squared_to(pos) > 1.0 else Vector2.RIGHT
-			arena._apply_damage_to_enemy(e, 85.0, push_d, true, GameData.COLOR_GOLD, 75.0, 420.0, 0.35, true)
+			arena._apply_damage_to_enemy(e, 85.0, push_d, true, GameData.COLOR_GOLD, 75.0, 420.0, 0.35, true, false, CombatLedger.SOURCE_CANISTER)
 
 
 func damage_egg_sac(index: int, dmg: float, arena: CombatArena) -> bool:
@@ -737,7 +737,22 @@ func damage_egg_sac(index: int, dmg: float, arena: CombatArena) -> bool:
 		AudioSfx.play("kill", 0.1, -1.0)
 		if arena.vfx != null:
 			arena.vfx.spawn_burst(pos, GameData.COLOR_ABYSS_GREEN, 12, 120.0, 320.0, 4.0)
-			arena.vfx.spawn_text(pos + Vector2(0, -26), "斩碎卵囊！+8 弹药", GameData.COLOR_CYBER_CYAN, false)
+			arena.vfx.spawn_text(pos + Vector2(0, -26), "斩碎卵囊！爆破 +8 弹药", GameData.COLOR_CYBER_CYAN, false)
+		# 场地连锁：破坏卵囊同时炸伤周围敌人，把「清卵囊」从单纯补弹变成清怪手段。
+		const EGG_BURST_RADIUS := 125.0
+		const EGG_BURST_STAGGER := 35.0
+		var egg_burst_dmg: float = 48.0 * arena.player.get_effective_damage_mult()
+		for j in range(arena._enemies.size() - 1, -1, -1):
+			var nearby: EnemyActor = arena._enemies[j]
+			if not is_instance_valid(nearby) or nearby.hp <= 0.0:
+				continue
+			var rel: Vector2 = nearby.pos2d - pos
+			if rel.length() <= EGG_BURST_RADIUS + nearby.radius:
+				var push_d: Vector2 = rel.normalized() if rel.length_squared() > 1.0 else Vector2.RIGHT
+				arena._apply_damage_to_enemy(
+					nearby, egg_burst_dmg, push_d * 1.8, false, GameData.COLOR_ABYSS_GREEN,
+					EGG_BURST_STAGGER, -1.0, 0.0, false, false, CombatLedger.SOURCE_EGG_SAC
+				)
 		return true
 	return false
 
@@ -781,7 +796,10 @@ func _shatter_eye(arena: CombatArena, boss: EnemyActor) -> void:
 	if boss == null or not is_instance_valid(boss) or boss.hp <= 0.0:
 		return
 	var chunk: float = boss.max_hp * 0.10
-	boss.hp = maxf(0.0, boss.hp - chunk)
+	var actual_chunk: float = minf(chunk, boss.hp)
+	boss.hp = maxf(0.0, boss.hp - actual_chunk)
+	arena.combat_ledger.record_damage(CombatLedger.SOURCE_BOSS_EYE, actual_chunk, true)
+	boss.set_meta("last_damage_source", CombatLedger.SOURCE_BOSS_EYE)
 	arena.boss_hp_updated.emit(boss.hp, boss.max_hp, boss._boss_phase)
 	if boss.hp <= 0.0:
 		arena._on_enemy_killed(boss)

@@ -155,12 +155,25 @@
 
 ---
 
+## 5.1 本轮修订（P2 / 伤害来源 / Boss 平衡）
+
+- 首领基础 HP `24800 → 40000`（场地 `×1.05` 后 `42000`），失衡上限 `400 → 560`。
+- 修正「对失衡增伤」对 Boss 全程生效与首领处决双重乘算：现在只在真正失衡时增伤；处决首刀为最大生命 `2% × (1 + 对失衡增伤)`，同一幕连续处决 `×0.65^n` 衰减、锁定时间递增；眩晕 `1.5s → 1.15s`。
+- 终局输出封顶：有效攻速 `≤1.55`、暴击率 `≤66%`、狂躁连斩总增伤 `≤20%`。
+- `CombatLedger` 引入 `summary.combat_analysis`：`damage_by_source`、`boss_damage_by_source`、`damage_taken_by_source`、`boss_duration_by_act`、`boss_total_sec`、`boss_executions`、`arena_combo_*`；结算页展示伤害构成前二、首领各幕/处决与场地连锁摘要。
+- 自动对局复测（`godot --headless --fixed-fps 60 --path . res://tools/autoplay_bot.tscn -- --runs=1 --strategy=abyss/cyber/auto --seed=20261216 --dev`）：
+  - 高上限深渊构筑 Boss TTK：`14.83s → 29.83s`（首领 HP 42000，攻速 1.55、暴击 66%）。
+  - 精密义体：`33.5s`；自动混合构筑：`32.0s`。
+  - 上述为高操作自动 bot 的上限值，人类实机应更长；请继续用 `user://balance_runs.jsonl` 中 `source=human` 样本校准。
+
+---
+
 ## 6. 结论与下一步
 
 1. **接触税已恢复走位压力**，但不会把普通接触变成不可控连拍。
 2. **SAN 1 点腰斩构筑的问题已消除**，路线仍有身份和滞回。
 3. **深渊承伤回调后有效生命 +2.8%**，Boss 难度系数从 14.17 降到 13.78，幅度克制。
-4. **静态模型下 Boss 裸装 TTK 仍偏长**（精密 424s、深渊 318s）。这是无卡、无超载、无眼睛击破的保守值；满构筑目标仍以 `game_data.gd` 的 140~160s 为准。下一步用 `user://balance_runs.jsonl` 统计实机 Boss TTK，再决定是否降 HP 或加幕间软锁。
+4. **静态模型下 Boss 裸装 TTK 偏长**（本轮 HP 上调后精密 684s、深渊 512s）。这是无卡、无超载、无眼睛击破的保守值；实机满构筑目标为 90~120s，并按 5.1 的自动对局结果继续观测。下一步用 `user://balance_runs.jsonl` 的真人样本校准。
 5. **终端/卡池调整不进入静态模型**，已由 `balance_suite` 与回归套件覆盖；下一步看真实卡牌选取率与终端选择率。
 6. **实机汇总已接入**：`TelemetryAnalyzer.summarize_file()` 可直接读取 `user://balance_runs.jsonl`，输出胜率、时长、波次、路线与 Boss TTK。
 

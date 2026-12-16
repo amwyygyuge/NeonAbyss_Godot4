@@ -22,6 +22,7 @@ signal toggle_aim_pressed()
 signal toggle_mute_pressed()
 signal reduce_flash_toggled(enabled: bool)
 signal upgrade_chosen(upgrade: Dictionary)
+signal upgrade_reroll_requested()
 signal upgrade_focus_changed(idx: int)
 signal weapon_slot_clicked(slot_idx: int)
 
@@ -108,8 +109,12 @@ var _upgrade_cards: Array[PanelContainer] = []
 var _upgrade_pick_btns: Array[Button] = []
 var _upgrade_lock_lbl: Label = null
 var _upgrade_lock_bar: UIKit.SkewedGauge = null
+var _upgrade_reroll_btn: Button = null
+var _upgrade_reroll_available: bool = false
 var _upgrade_focus_idx: int = 1
 var _upgrade_locked: bool = false
+var _resonance_label: Label = null
+var _resonance_stacks: int = 0
 var _result_title: Label = null
 var _result_body: Label = null
 var _title_meta_label: Label = null
@@ -670,6 +675,10 @@ func _build_ui() -> void:
 	od_blk.add_child(_overdrive_label)
 	_overdrive_bar = _make_skew_gauge(Color(0.46, 0.10, 0.78), GameData.COLOR_CYBER_MAGENTA, 198.0, 10.0, 7.0, 0)
 	od_blk.add_child(_overdrive_bar)
+	_resonance_label = Label.new()
+	_resonance_label.text = ""
+	_style_label(_resonance_label, 10, Color(0.72, 0.86, 1.0, 0.95), 2)
+	od_blk.add_child(_resonance_label)
 
 	# === BOTTOM-CENTER: Pure Unobstructed Zone — Only [U] Execute Blade & Contextual Coach Hint ===
 	_coach_label = Label.new()
@@ -937,6 +946,16 @@ func _build_upgrade_screen() -> void:
 	_upgrade_lock_bar.max_value = 1.0
 	_upgrade_lock_bar.value = 0.0
 	lock_wrap.add_child(_upgrade_lock_bar)
+	var reroll_wrap := CenterContainer.new()
+	hdr_vb.add_child(reroll_wrap)
+	_upgrade_reroll_btn = _make_button("重选本组 [R] · 剩 1", GameData.COLOR_CYBER_CYAN, Vector2(230, 32), 12)
+	_upgrade_reroll_btn.disabled = true
+	_upgrade_reroll_btn.focus_mode = Control.FOCUS_NONE
+	_upgrade_reroll_btn.pressed.connect(func() -> void:
+		if not _upgrade_locked and _upgrade_reroll_available:
+			upgrade_reroll_requested.emit()
+	)
+	reroll_wrap.add_child(_upgrade_reroll_btn)
 
 	_upgrade_cards_box = HBoxContainer.new()
 	_upgrade_cards_box.add_theme_constant_override("separation", 26)
@@ -1248,7 +1267,9 @@ func _build_result_screen() -> void:
 
 	_result_body = Label.new()
 	_result_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_label(_result_body, 16, Color(0.88, 0.94, 1.0), 2)
+	_result_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_result_body.custom_minimum_size = Vector2(520, 0)
+	_style_label(_result_body, 15, Color(0.88, 0.94, 1.0), 2)
 	vbox.add_child(_result_body)
 
 	var btn_row := HBoxContainer.new()
@@ -1413,9 +1434,19 @@ func set_upgrade_lock_progress(progress: float, focus_idx: int) -> void:
 			_upgrade_lock_lbl.text = "防误触锁定中…"
 			_upgrade_lock_lbl.add_theme_color_override("font_color", GameData.COLOR_GOLD)
 		else:
-			_upgrade_lock_lbl.text = "A / D 切换  ·  回车装载"
+			_upgrade_lock_lbl.text = "A / D 切换  ·  回车装载  ·  R 重选本组"
 			_upgrade_lock_lbl.add_theme_color_override("font_color", GameData.COLOR_CYBER_CYAN)
+	if _upgrade_reroll_btn != null:
+		_upgrade_reroll_btn.disabled = _upgrade_locked or not _upgrade_reroll_available
 	set_upgrade_focus(focus_idx)
+
+
+func set_upgrade_reroll_state(available: bool, remaining: int) -> void:
+	_upgrade_reroll_available = available and remaining > 0
+	if _upgrade_reroll_btn == null:
+		return
+	_upgrade_reroll_btn.text = ("重选本组 [R] · 剩 %d" % remaining) if _upgrade_reroll_available else "本组已重选"
+	_upgrade_reroll_btn.disabled = _upgrade_locked or not _upgrade_reroll_available
 
 
 func set_upgrade_focus(focus_idx: int) -> void:
@@ -1483,12 +1514,43 @@ func show_result(victory: bool, elapsed: float, kills: int, score: int, level: i
 			unlock_names.append(str(cfg.get("name", relic_id)))
 		var reward_text: String = "、".join(unlock_names) if not unlock_names.is_empty() else "古神遗物"
 		unlock_line = "\n★ 首通解锁：%s · 古神协议已开放（返回主界面装备）" % reward_text
+	var analysis: Dictionary = run_summary.get("combat_analysis", {})
+	var analysis_text: String = ""
+	if not analysis.is_empty():
+		var src_lines: Array[String] = CombatLedger.format_source_lines(
+			analysis.get("damage_by_source", {}), float(analysis.get("total_damage", 0.0)), 2
+		)
+		if not src_lines.is_empty():
+			analysis_text += "\n伤害构成：" + "  ·  ".join(src_lines)
+		var boss_sec: float = float(analysis.get("boss_total_sec", -1.0))
+		if boss_sec >= 0.0:
+			var acts: Dictionary = analysis.get("boss_duration_by_act", {})
+			analysis_text += "\n首领 %.1f 秒（一幕 %.1f / 二幕 %.1f / 三幕 %.1f）· 处决 %d 次" % [
+				boss_sec,
+				float(acts.get("1", 0.0)),
+				float(acts.get("2", 0.0)),
+				float(acts.get("3", 0.0)),
+				int(analysis.get("boss_executions", 0)),
+			]
+		var combo_count: int = int(analysis.get("arena_combo_count", 0))
+		var env_kills: int = int(analysis.get("environment_kills", 0))
+		if combo_count > 0 or env_kills > 0:
+			analysis_text += "\n场地连锁 %d 次 · 环境击杀 %d · 额外赏金 ¢%d" % [
+				combo_count, env_kills, int(analysis.get("arena_combo_bonus_credits", 0))
+			]
+		var archetypes: Array = analysis.get("archetypes", [])
+		if not archetypes.is_empty():
+			var arch_names := PackedStringArray()
+			for arch_line in archetypes:
+				arch_names.append(str(arch_line).get_slice("：", 0))
+			analysis_text += "\n流派：" + " / ".join(arch_names)
 	_result_body.text = (
 		grade_line +
 		progress_line +
 		"击杀 %d · 弹反 %d · 斩杀 %d\n" % [kills, parries, executions] +
 		"得分 %d (×%.2f) · 理智 %d%s\n" % [score, s_mult, int(round(san)), mode_note] +
 		"本局黑市经济：赚 ¢%d / 花 ¢%d · 最高分 %d · 通关 %d 次%s" % [c_earned, c_spent, SaveManager.best_score, SaveManager.runs_cleared, (" · 热力 %d" % heat_lv) if heat_lv > 0 else ""] +
+		analysis_text +
 		unlock_line
 	)
 
@@ -1529,6 +1591,7 @@ func update_san(san: float, max_san: float, state_name: String) -> void:
 	var is_cyber: bool = _san_route_name == "精密义体"
 	var is_abyss: bool = _san_route_name == "深渊狂化"
 	_san_label.text = "理智 %d · %s" % [int(round(san)), state_name]
+	_refresh_resonance_label()
 	var col: Color = GameData.COLOR_CYBER_CYAN if is_cyber else (GameData.COLOR_ABYSS_CRIMSON if is_abyss else Color(0.70, 0.82, 0.96))
 	_san_label.add_theme_color_override("font_color", col)
 	_san_bar.set_colors(col.darkened(0.45), col)
@@ -1757,6 +1820,21 @@ func set_pause_build_summary(summary: Dictionary) -> void:
 
 
 ## 底部情境教学条：文案由 `CoachDirector` 决定，HUD 只负责淡入淡出。
+func update_resonance(stacks: int) -> void:
+	_resonance_stacks = stacks
+	_refresh_resonance_label()
+
+
+func _refresh_resonance_label() -> void:
+	if _resonance_label == null:
+		return
+	if _san_route_name == "边缘共振":
+		_resonance_label.text = "边缘共振 %d/%d · 三态积蓄" % [_resonance_stacks, PlayerActor.RESONANCE_MAX_STACKS]
+		_resonance_label.add_theme_color_override("font_color", Color(0.72, 0.86, 1.0, 0.95))
+	else:
+		_resonance_label.text = ""
+
+
 func show_coach_hint(text: String) -> void:
 	if _coach_label == null or text == "":
 		return

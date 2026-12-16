@@ -380,7 +380,9 @@ func trigger_katana_combo(
 	var katana_stagger: float = float(GameData.PRIMARY_WEAPONS["cyber_katana"].get("stagger_damage", 8.0))
 	var stagger_val: float = (katana_stagger * stagger_mult + (35.0 if parry_riposte else 0.0) + (28.0 if neural_marked_melee else 0.0)) * player.get_effective_stagger_mult()
 
-	var force_crit: bool = parry_riposte or neural_marked_melee
+	var archetype_katana: bool = is_finisher and player.is_archetype_active(BuildArchetypeRules.TAG_KATANA)
+	var execution_archetype_crit: bool = player.consume_execution_archetype_crit()
+	var force_crit: bool = parry_riposte or neural_marked_melee or archetype_katana or execution_archetype_crit
 	var roll: Dictionary = player.roll_damage(base_dmg, force_crit)
 	var is_crit_final: bool = bool(roll["crit"]) or force_crit or (is_iai and randf() < 0.35)
 	var final_dmg: float = float(roll["damage"]) if bool(roll["crit"]) else (base_dmg * player.get_effective_crit_mult() if is_crit_final else base_dmg)
@@ -425,7 +427,7 @@ func trigger_katana_combo(
 			)
 
 		if parry_riposte and player.has_run_action("act_riposte_wave"):
-			arena.call("spawn_projectile", player.pos2d + attack_dir * 26.0, attack_dir, 860.0, final_dmg * 1.2, GameData.COLOR_GOLD, true, 18.0, 2, 0.72, true, 0.0, stagger_val * 0.7, true, "crescent")
+			arena.call("spawn_projectile", player.pos2d + attack_dir * 26.0, attack_dir, 860.0, final_dmg * 1.2, GameData.COLOR_GOLD, true, 18.0, 2, 0.72, true, 0.0, stagger_val * 0.7, true, "crescent", 0.0, CombatLedger.SOURCE_KATANA_WAVE)
 
 		# Bullet-Harvest Wave (at 3 sliced bullets), Overdrive Finisher Wave, or Iai Afterimage Protocol side-waves!
 		var fire_overdrive_wave: bool = is_overdrive and (is_finisher or is_iai)
@@ -446,7 +448,10 @@ func trigger_katana_combo(
 				false,
 				0.0,
 				stagger_val * 0.70,
-				true
+				true,
+				"wave",
+				0.0,
+				CombatLedger.SOURCE_KATANA_WAVE
 			)
 			if arena.get("vfx") != null:
 				arena.get("vfx").spawn_vertical_ring(player.pos2d + attack_dir * 22.0, attack_dir, 14.0, 52.0, wave_col, 0.22)
@@ -470,7 +475,36 @@ func trigger_katana_combo(
 					false,
 					0.0,
 					stagger_val * 0.45,
-					true
+					true,
+					"crescent",
+					0.0,
+					CombatLedger.SOURCE_KATANA_WAVE
+				)
+		# 太刀质变：终结重斩追加 2 道残影剑气（不占剑气层数，不重复消耗资源）。
+		if archetype_katana:
+			const ARCHETYPE_WAVE_COUNT := 2
+			const ARCHETYPE_WAVE_DAMAGE_MULT := 0.50
+			for wi in range(ARCHETYPE_WAVE_COUNT):
+				var arc_spread: float = (float(wi) - 0.5) * 0.30
+				var arc_dir: Vector2 = attack_dir.rotated(arc_spread)
+				arena.call(
+					"spawn_projectile",
+					player.pos2d + arc_dir * 26.0,
+					arc_dir,
+					860.0,
+					final_dmg * ARCHETYPE_WAVE_DAMAGE_MULT,
+					GameData.COLOR_GOLD,
+					true,
+					11.0,
+					2,
+					0.56,
+					false,
+					0.0,
+					stagger_val * 0.35,
+					true,
+					"crescent",
+					0.0,
+					CombatLedger.SOURCE_KATANA_WAVE
 				)
 
 		# Abyss Frenzy (SAN <= 30) / Abyss Overdrive Signature: Void Tentacle Follow-up Strike!
@@ -553,6 +587,7 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 			var spd_i: float = speed * (randf_range(0.88, 1.12) if (sidearm_id == "neon_shotgun") else 1.0)
 			var roll: Dictionary = player.roll_damage(base_dmg, super_shot)
 			var bullet_col: Color = GameData.COLOR_GOLD if parry_riposte else (GameData.COLOR_CYBER_CYAN if super_shot else col)
+			var sidearm_source: String = CombatLedger.SOURCE_NEON_SHOTGUN if sidearm_id == "neon_shotgun" else CombatLedger.SOURCE_PULSE_RIFLE
 			arena.call(
 				"spawn_projectile",
 				muzzle_pos,
@@ -569,7 +604,8 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 				stagger_val,
 				launches_bomber,
 				"",
-				cost / float(count)
+				cost / float(count),
+				sidearm_source
 			)
 			if arena.get("vfx") != null:
 				var tracer_len: float = 82.0 if sidearm_id == "neon_shotgun" else 120.0
@@ -801,6 +837,6 @@ func trigger_dash_thrust(dir: Vector2, player: PlayerActor, arena: Node) -> bool
 	player._slash_lunge_vel = Vector2.ZERO
 	arena.call("perform_dash_thrust", player.pos2d, _aim_dir, float(roll.damage), bool(roll.crit), 52.0 * player.get_effective_stagger_mult())
 	if riposte and player.has_run_action("act_riposte_wave"):
-		arena.call("spawn_projectile", player.pos2d, _aim_dir, 860.0, float(roll.damage) * 1.2, GameData.COLOR_GOLD, true, 18.0, 2, 0.72, true, 0.0, 35.0, true, "crescent")
+		arena.call("spawn_projectile", player.pos2d, _aim_dir, 860.0, float(roll.damage) * 1.2, GameData.COLOR_GOLD, true, 18.0, 2, 0.72, true, 0.0, 35.0, true, "crescent", 0.0, CombatLedger.SOURCE_KATANA_WAVE)
 	AudioSfx.play("katana_slash", 0.05, 1.0)
 	return true

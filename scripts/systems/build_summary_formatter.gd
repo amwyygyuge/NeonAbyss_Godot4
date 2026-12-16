@@ -37,6 +37,11 @@ static func format_summary(summary: Dictionary) -> String:
 			text += str(GameData.ACTION_UNLOCKS[aid].name) + "\n"
 	if not any_action:
 		text += "尚未购买动作模组\n"
+	var archetypes: Array = summary.get("archetypes", [])
+	if not archetypes.is_empty():
+		text += "\n质变流派\n"
+		for line in archetypes:
+			text += str(line) + "\n"
 	text += "\n已选芯片与层数\n"
 	var stacks: Dictionary = summary.get("upgrade_stacks", {})
 	if stacks.is_empty():

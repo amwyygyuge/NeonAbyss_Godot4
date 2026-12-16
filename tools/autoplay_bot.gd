@@ -67,7 +67,7 @@ const MOVE_AXIS_THRESHOLD: float = 0.25
 
 # Intermission policy.
 const LOW_HP_RATIO: float = 0.45
-const SAN_CYBER_BIAS: float = 55.0
+const SAN_CYBER_BIAS: float = 50.0
 const TERMINAL_SUPPLY: String = "supply_cache"
 const TERMINAL_CYBER_VAULT: String = "cyber_overclock_vault"
 const TERMINAL_BLOOD_SACRIFICE: String = "blood_sacrifice"

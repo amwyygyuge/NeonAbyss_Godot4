@@ -59,6 +59,8 @@ func configure(upgrade: Dictionary, index: int, stacks: int, is_cyber: bool, san
 	var preview_lines: Array = _build_san_preview_lines(san_preview)
 	for line in preview_lines:
 		column.add_child(line)
+	for synergy_line in san_preview.get("synergy", []):
+		column.add_child(_build_preview_row(str(synergy_line), GameData.COLOR_GOLD, true))
 	var icon := _build_icon()
 	if icon != null:
 		column.add_child(icon)

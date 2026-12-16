@@ -18,6 +18,7 @@ signal level_up_requested(level: int)
 signal aim_mode_changed(is_forward: bool)
 signal primary_weapon_changed(active_id: String, weapon_order: Array[String])
 signal combat_meters_changed(ammo: float, max_ammo: float, guard: float, max_guard: float, overdrive: float, od_active: bool, waves: int, exec_ready: bool, is_cyber_ult: bool)
+signal resonance_changed(stacks: int)
 signal died()
 signal clean_parry()
 
@@ -104,6 +105,19 @@ var parry_slowmo_bonus: float = 0.0
 var _frenzy_lifesteal_cd: float = 0.0
 var frenzy_lifesteal_cd_reduction: float = 0.0
 var _meter_emit_timer: float = 0.0
+const RESONANCE_MAX_STACKS: int = 3
+const DODGE_ARCHETYPE_PURSUIT_EXTRA: float = 0.4
+const EXECUTION_ARCHETYPE_LETHAL_RATIO: float = 0.25
+## 终局输出上限：避免 3 狂躁 + 3 血瞳 + 风格/超载叠乘把 Boss 压成十秒战。
+const ATTACK_SPEED_CAP: float = 1.55
+const CRIT_CHANCE_CAP: float = 0.66
+const FRENZY_COMBO_BONUS_CAP: float = 0.20
+var resonance_stacks: int = 0
+var _exec_archetype_crit_ready: bool = false
+## 波次异变只在本波生效，每波开始由 Arena 重置，不污染永久属性。
+var wave_event_overdrive_mult: float = 1.0
+var wave_event_stagger_mult: float = 1.0
+var wave_event_parry_add: float = 0.0
 
 # Core Stats & Action Archetype Upgrades
 var move_speed: float = 318.0
@@ -698,6 +712,12 @@ func reset_for_run() -> void:
 	overdrive_meter = 0.0
 	overdrive_timer = 0.0
 	overdrive_mode = OverdriveMode.NONE
+	resonance_stacks = 0
+	_exec_archetype_crit_ready = false
+	wave_event_overdrive_mult = 1.0
+	wave_event_stagger_mult = 1.0
+	wave_event_parry_add = 0.0
+	resonance_changed.emit(0)
 	wave_charges = 0
 	neural_mark_charges = 0
 	neural_mark_max = 2
@@ -891,6 +911,8 @@ func get_build_summary() -> Dictionary:
 		"equipped_relic": active_relic_id,
 		"chassis_levels": chassis_levels.duplicate(),
 		"actions": unlocked_run_actions.duplicate(),
+		"archetypes": BuildArchetypeRules.summary_lines(upgrade_stacks, BuildArchetypeRules.efficiency_map(peek_chip_efficiency("cyber"), peek_chip_efficiency("eldritch"))),
+		"resonance_stacks": resonance_stacks,
 	}
 
 
@@ -1143,6 +1165,13 @@ func preview_upgrade_san(upg: Dictionary, stacks: Dictionary = {}) -> Dictionary
 			describe_chip_status(from_eff),
 			describe_chip_status(to_eff),
 		])
+	var current_eff: Dictionary = BuildArchetypeRules.efficiency_map(
+		peek_chip_efficiency("cyber"), peek_chip_efficiency("eldritch")
+	)
+	var predicted_eff: Dictionary = BuildArchetypeRules.efficiency_map(
+		chip_efficiency_for_route(predicted_route, "cyber"),
+		chip_efficiency_for_route(predicted_route, "eldritch")
+	)
 	return {
 		"id": uid,
 		"delta": delta,
@@ -1155,6 +1184,7 @@ func preview_upgrade_san(upg: Dictionary, stacks: Dictionary = {}) -> Dictionary
 		"max_san": max_san,
 		"chips": chips,
 		"impact": impact,
+		"synergy": BuildArchetypeRules.preview_lines(merged, current_eff, predicted_eff, upg),
 	}
 
 
@@ -1285,7 +1315,8 @@ func get_san_state_label() -> String:
 
 
 func get_effective_damage_mult() -> float:
-	var bonus: float = style_dmg_bonus + float(_frenzy_combo_stacks) * frenzy_combo_dmg_per_stack
+	var frenzy_bonus: float = minf(float(_frenzy_combo_stacks) * frenzy_combo_dmg_per_stack, FRENZY_COMBO_BONUS_CAP)
+	var bonus: float = style_dmg_bonus + frenzy_bonus
 	if is_cyber_sync():
 		bonus += 0.18
 	elif is_abyss_frenzy():
@@ -1308,11 +1339,11 @@ func get_effective_attack_speed() -> float:
 		m *= 1.22
 	if _dash_haste_timer > 0.0 and dash_haste_bonus > 0.0:
 		m *= (1.0 + dash_haste_bonus)
-	return m
+	return minf(m, ATTACK_SPEED_CAP)
 
 
 func get_effective_stagger_mult() -> float:
-	var m: float = stagger_bonus_mult * (1.0 + style_stagger_bonus)
+	var m: float = stagger_bonus_mult * (1.0 + style_stagger_bonus) * wave_event_stagger_mult
 	if is_cyber_sync():
 		m *= 1.30
 	if is_hyperclock():
@@ -1332,7 +1363,7 @@ func get_effective_crit_chance() -> float:
 		bonus += 0.16
 	if _quickdraw_timer > 0.0:
 		bonus += quickdraw_crit_bonus
-	return clampf(crit_chance + bonus + protocols.crit_chance_add(), 0.0, 0.92)
+	return clampf(crit_chance + bonus + protocols.crit_chance_add(), 0.0, CRIT_CHANCE_CAP)
 
 
 func get_effective_crit_mult() -> float:
@@ -1351,7 +1382,7 @@ func get_effective_damage_taken_mult() -> float:
 
 func get_parry_window() -> float:
 	var assist_bonus: float = ASSIST_PARRY_WINDOW_ADD if assist_mode else 0.0
-	return PARRY_WINDOW_BASE + parry_window_bonus + protocols.parry_window_delta() + assist_bonus
+	return PARRY_WINDOW_BASE + parry_window_bonus + protocols.parry_window_delta() + assist_bonus + wave_event_parry_add
 
 
 ## 金光反击倍率：协议「铁壁严苛」在基础 1.65 上再加 20%。
@@ -1401,6 +1432,12 @@ func refill_combat_reserves() -> void:
 	emit_all_hud_signals()
 
 
+func reset_wave_event_modifiers() -> void:
+	wave_event_overdrive_mult = 1.0
+	wave_event_stagger_mult = 1.0
+	wave_event_parry_add = 0.0
+
+
 func add_sidearm_ammo(val: float) -> void:
 	sidearm_ammo = clampf(sidearm_ammo + val, 0.0, max_sidearm_ammo)
 
@@ -1425,7 +1462,7 @@ func fill_overdrive() -> void:
 func add_overdrive(val: float) -> void:
 	if is_overdrive():
 		return
-	var mult: float = (1.22 if style_dmg_bonus >= 0.20 else 1.0) * overdrive_gain_mult * 0.82
+	var mult: float = (1.22 if style_dmg_bonus >= 0.20 else 1.0) * overdrive_gain_mult * wave_event_overdrive_mult * 0.82
 	overdrive_meter = clampf(overdrive_meter + val * mult, 0.0, 100.0)
 
 
@@ -1522,6 +1559,7 @@ func modify_san(delta_san: float, bypass_firewall: bool = false) -> void:
 	var new_route: int = get_san_route()
 	if new_route != _last_san_tier:
 		_last_san_tier = new_route
+		_reset_resonance()
 		# 路由刚切换：重构从旧档开始，重算基准跟着当前效率走，避免重复重算。
 		_sync_applied_chip_efficiency()
 		_sync_visual_form(true)
@@ -1567,8 +1605,12 @@ func try_perfect_dodge(arena: Node) -> void:
 		return
 	_has_dodged_hit = true
 	_pursuit_remaining = PURSUIT_DURATION
+	if is_archetype_active(BuildArchetypeRules.TAG_DODGE):
+		_dash_cd_timer = 0.0
+		_pursuit_remaining = maxf(_pursuit_remaining, PURSUIT_DURATION + DODGE_ARCHETYPE_PURSUIT_EXTRA)
 	add_wave_charge()
 	arena.on_perfect_dodge(_dash_dir)
+	add_resonance_stack(arena)
 
 
 func consume_pursuit() -> bool:
@@ -1576,6 +1618,53 @@ func consume_pursuit() -> bool:
 		return false
 	_pursuit_remaining = 0.0
 	return true
+func get_archetype_stacks() -> Dictionary:
+	return BuildArchetypeRules.calculate_effective_stacks(
+		upgrade_stacks,
+		BuildArchetypeRules.efficiency_map(peek_chip_efficiency("cyber"), peek_chip_efficiency("eldritch"))
+	)
+
+
+func is_archetype_active(tag: String) -> bool:
+	return int(get_archetype_stacks().get(tag, 0)) >= BuildArchetypeRules.THRESHOLD
+
+
+func get_execute_lethal_ratio() -> float:
+	return EXECUTION_ARCHETYPE_LETHAL_RATIO if is_archetype_active(BuildArchetypeRules.TAG_EXECUTION) else 0.20
+
+
+func arm_execution_archetype_crit() -> void:
+	if is_archetype_active(BuildArchetypeRules.TAG_EXECUTION):
+		_exec_archetype_crit_ready = true
+
+
+func consume_execution_archetype_crit() -> bool:
+	if not _exec_archetype_crit_ready:
+		return false
+	_exec_archetype_crit_ready = false
+	return is_archetype_active(BuildArchetypeRules.TAG_EXECUTION)
+
+
+func _reset_resonance() -> void:
+	if resonance_stacks == 0:
+		return
+	resonance_stacks = 0
+	resonance_changed.emit(0)
+
+
+## 边缘共振专属：弹反 / 完美闪避 / 处决各叠 1 层；满 3 层自动释放双相脉冲。
+func add_resonance_stack(arena: Node = null) -> void:
+	if _is_dead or get_san_route() != SanRoute.LIMINAL:
+		return
+	resonance_stacks += 1
+	if resonance_stacks >= RESONANCE_MAX_STACKS:
+		resonance_stacks = 0
+		resonance_changed.emit(0)
+		if arena != null and arena.has_method("trigger_resonance_pulse"):
+			arena.call("trigger_resonance_pulse", pos2d)
+		return
+	resonance_changed.emit(resonance_stacks)
+
 
 
 func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker: Node = null, hit_dir: Vector2 = Vector2.ZERO) -> bool:
@@ -2559,7 +2648,7 @@ func _step_support_weapons(delta: float, arena: Node, nearest: Node3D) -> void:
 					var d_pos: Vector2 = pos2d + Vector2.from_angle(ang) * 38.0
 					var dir: Vector2 = (t_pos - d_pos).normalized()
 					# 无人机定位为低伤辅助控场/补削韧：不触发暴击，不喧宾夺主抢主武器输出。
-					arena.call("spawn_projectile", d_pos, dir, float(cfg_d["base_speed"]), base_d_dmg, GameData.COLOR_CYBER_MAGENTA, true, 4.2, 0, 0.78, false, 0.0, 4.5 * eff_dmg_mult, false, "drone_slow")
+					arena.call("spawn_projectile", d_pos, dir, float(cfg_d["base_speed"]), base_d_dmg, GameData.COLOR_CYBER_MAGENTA, true, 4.2, 0, 0.78, false, 0.0, 4.5 * eff_dmg_mult, false, "drone_slow", 0.0, CombatLedger.SOURCE_SUPPORT_DRONE)
 
 	var laser_lv: int = int(weapon_levels.get("rail_laser", 0))
 	if laser_lv > 0 and cyber_eff > 0.0:
@@ -2572,7 +2661,7 @@ func _step_support_weapons(delta: float, arena: Node, nearest: Node3D) -> void:
 			var l_dmg: float = float(cfg_l["base_damage"]) * (1.0 + float(laser_lv - 1) * 0.35) * get_effective_damage_mult()
 			var roll: Dictionary = roll_damage(l_dmg)
 			AudioSfx.play("laser", 0.06, -1.0)
-			arena.call("fire_rail_laser", pos2d, dir, float(cfg_l["range"]), float(cfg_l["width"]) + float(laser_lv - 1) * 4.0, float(roll["damage"]), bool(roll["crit"]), 40.0, true, 1.25)
+			arena.call("fire_rail_laser", pos2d, dir, float(cfg_l["range"]), float(cfg_l["width"]) + float(laser_lv - 1) * 4.0, float(roll["damage"]), bool(roll["crit"]), 40.0, true, 1.25, 0.0, CombatLedger.SOURCE_SUPPORT_LASER)
 
 	var tent_lv: int = int(weapon_levels.get("abyss_tentacle", 0))
 	var eldritch_eff: float = get_faction_chip_efficiency("eldritch")
@@ -2643,6 +2732,9 @@ func apply_chassis_upgrade(chassis_id: String) -> bool:
 func restore_san_state(value: float, route_hint: int = -1) -> void:
 	san = clampf(value, 0.0, max_san)
 	_san_route = route_hint if route_hint >= 0 else route_for_san(san)
+	resonance_stacks = 0
+	_exec_archetype_crit_ready = false
+	resonance_changed.emit(0)
 	_last_san_tier = get_san_route()
 	_cyber_firewall_cd = 0.0
 	snap_chip_efficiency_to_route()
@@ -2655,6 +2747,7 @@ func apply_san_calibration(target_san: float) -> bool:
 	if not has_run_action("act_san_preset") or target_san not in [60.0, 80.0, 25.0]:
 		return false
 	san = clampf(target_san, 0.0, max_san)
+	_reset_resonance()
 	_san_route = route_for_san(san)
 	var new_route: int = get_san_route()
 	_last_san_tier = new_route

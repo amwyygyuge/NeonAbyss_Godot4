@@ -145,6 +145,8 @@ var _knockback: Vector2 = Vector2.ZERO
 var _boss_phase: int = 1
 ## 二阶段入场阈值：默认半血；第一章首领改成七成血以对齐三幕剧本。
 var boss_phase_two_ratio: float = 0.5
+## 处决血线：默认 20%，玩家「处决流派」质变后由 Arena 同步为 25%。
+var execute_threshold_ratio: float = EXEC_LOW_HP_RATIO
 var _boss_pattern_idx: int = 0
 var _pending_boss_pattern: int = -1
 var _boss_spiral_angle: float = 0.0
@@ -620,7 +622,7 @@ func _build_telegraph_visuals() -> void:
 func can_lethal_execute() -> bool:
 	if hp <= 0.0 or is_launched_bomb or is_boss:
 		return false
-	return hp <= max_hp * EXEC_LOW_HP_RATIO
+	return hp <= max_hp * execute_threshold_ratio
 
 
 ## 阶段演出等无敌窗口：子类覆写；无敌期间不受伤、不叠失衡、不可处决。

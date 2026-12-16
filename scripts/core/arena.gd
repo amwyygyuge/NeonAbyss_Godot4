@@ -47,11 +47,14 @@ const EXEC_CHAIN_SHOCKWAVE_RADIUS: float = 280.0
 const EXEC_CHAIN_SHOCKWAVE_DAMAGE: float = 12.0
 const EXEC_CHAIN_SHOCKWAVE_STAGGER: float = 18.0
 ## Boss 处决扣最大生命比例；非 Boss 高于 20% 血量破防处决造成高额伤害 + 晕眩 + 重置架势条。
-const EXEC_BOSS_DAMAGE_RATIO: float = 0.04
+## 每次首领处决扣最大生命比例（首刀）；同一幕重复处决逐次衰减并延长锁定。
+const EXEC_BOSS_DAMAGE_RATIO: float = 0.02
+const EXEC_BOSS_DIMINISHING: float = 0.65
+const EXEC_BOSS_LOCK_GROWTH: float = 0.35
 const EXEC_STAGGER_BREAK_DMG_RATIO: float = 0.28
 const EXEC_STAGGER_BREAK_STUN_SEC: float = 2.2
-const EXEC_BOSS_STUN_SEC: float = 1.5
-const EXEC_BOSS_LOCK_SEC: float = 1.8
+const EXEC_BOSS_STUN_SEC: float = 1.15
+const EXEC_BOSS_LOCK_SEC: float = 1.6
 const ABYSS_BOSS_STAGGER_MULT: float = 1.25
 const TRAINING_HEADER: String = "零九训练舱 · 基础战斗"
 ## Boss 击破后的终结演出（真实秒）：先看消亡爆散、慢动作与横幅，再进结算画面。
@@ -71,6 +74,15 @@ var coach: CoachDirector = null
 var tutorial: CombatTutorial = null
 ## 平衡遥测：由 Main 在开局时注入；为空时所有记录自动跳过。
 var telemetry: RunTelemetry = null
+## 本局伤害/首领阶段账本（结算写入 summary，不逐击刷 JSONL）。
+var combat_ledger: CombatLedger = CombatLedger.new()
+## 本局种子：驱动波次异变等确定性随机；由 Main 在 start_new_run 前写入。
+var run_seed: int = 0
+var active_wave_event: Dictionary = {}
+var _wave_event_credit_mult: float = 1.0
+var _wave_event_score_mult: float = 1.0
+var _longest_exec_chain: int = 0
+var _boss_exec_count_in_act: int = 0
 
 var _enemies: Array[EnemyActor] = []
 var _projectiles: Array[Projectile] = []
@@ -225,6 +237,12 @@ func _reset_run_state() -> void:
 	score = 0
 	parries = 0
 	executions = 0
+	_longest_exec_chain = 0
+	_boss_exec_count_in_act = 0
+	combat_ledger.reset()
+	active_wave_event = {}
+	_wave_event_credit_mult = 1.0
+	_wave_event_score_mult = 1.0
 	waves_cleared = 0
 	elite_waves_cleared = 0
 	survived_seconds = 0.0
@@ -356,6 +374,7 @@ func waves_reached() -> int:
 
 
 func _on_wave_started() -> void:
+	_apply_wave_event()
 	mechanics.on_wave_start(director.wave_number, self)
 	_spawn_protocol_elites()
 	if telemetry != null:
@@ -369,6 +388,36 @@ func _on_wave_started() -> void:
 			"route": player.get_san_route_label(),
 			"level": player.level,
 		})
+
+
+## 每波重置临时异变修正，并为本波普通战抽取一个确定性事件（第 1 波、首领波为空）。
+func _apply_wave_event() -> void:
+	player.reset_wave_event_modifiers()
+	var normal_waves: int = maxi(director.total_waves - 1, 0)
+	active_wave_event = WaveEventRules.event_for_wave(run_seed, director.wave_number, normal_waves)
+	_wave_event_credit_mult = float(active_wave_event.get("credit_mult", 1.0))
+	_wave_event_score_mult = float(active_wave_event.get("score_mult", 1.0))
+	player.wave_event_overdrive_mult = float(active_wave_event.get("overdrive_mult", 1.0))
+	player.wave_event_stagger_mult = float(active_wave_event.get("stagger_mult", 1.0))
+	player.wave_event_parry_add = float(active_wave_event.get("parry_add", 0.0))
+	if active_wave_event.is_empty():
+		return
+	if telemetry != null:
+		telemetry.record("wave_event", {
+			"id": str(active_wave_event.get("id", "")),
+			"name": str(active_wave_event.get("name", "")),
+			"wave": director.wave_number,
+		})
+	coach_hint_requested.emit("本波异变 · %s：%s" % [
+		str(active_wave_event.get("name", "")),
+		str(active_wave_event.get("desc", "")),
+	])
+
+
+func _scaled_credits(base: int) -> int:
+	if base <= 0:
+		return 0
+	return maxi(1, roundi(float(base) * _wave_event_credit_mult))
 
 
 ## 眷属潮涌：每波额外多刷 1 名精英（首领波不叠，避免挤占 Boss 演出）。
@@ -455,7 +504,11 @@ func advance_after_terminal_reward() -> void:
 	else:
 		AudioSfx.play_ui("wave_banner", 0.03, 0.0)
 		var col: Color = GameData.COLOR_GOLD if director.current_wave_is_elite else GameData.COLOR_CYBER_CYAN
-		banner_requested.emit(director.current_wave_title, col)
+		var wave_banner: String = director.current_wave_title
+		if not active_wave_event.is_empty():
+			wave_banner += " // " + str(active_wave_event.get("name", ""))
+			coach_hint_requested.emit(WaveEventRules.label_for(active_wave_event))
+		banner_requested.emit(wave_banner, col)
 	_emit_radar_layout()
 	wave_updated.emit(director.get_header_text(), elapsed, kills, score)
 	_store_checkpoint()
@@ -667,6 +720,11 @@ func _process(delta: float) -> void:
 		stage.step_stage(delta, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, 0.0, 0.0)
 		return
 
+	# 处决流派阈值可随构筑实时变化：每帧同步到现有敌人。
+	for existing in _enemies:
+		if is_instance_valid(existing):
+			existing.execute_threshold_ratio = player.get_execute_lethal_ratio()
+
 	if not player.is_dead():
 		survived_seconds += delta
 	if _is_combat_state() and not player.is_dead():
@@ -856,8 +914,9 @@ func _process(delta: float) -> void:
 						var impact_pos: Vector2 = e.pos2d
 						if pr.style == "drone_slow":
 							e.apply_drone_slow(1.8)
-						_apply_damage_to_enemy(e, pr.damage, pr.velocity, pr.is_crit, pr.color, pr.stagger_damage, -1.0, 0.0, false, pr.ignores_armor)
-						_apply_projectile_special(pr, impact_pos, eid)
+						var projectile_source: String = _projectile_damage_source(pr)
+						_apply_damage_to_enemy(e, pr.damage, pr.velocity, pr.is_crit, pr.color, pr.stagger_damage, -1.0, 0.0, false, pr.ignores_armor, projectile_source)
+						_apply_projectile_special(pr, impact_pos, eid, projectile_source)
 					if pr.pierce_left > 0:
 						pr.pierce_left -= 1
 					else:
@@ -915,6 +974,50 @@ func _process(delta: float) -> void:
 		if has_exec:
 			coach.notice_executable()
 		radar_updated.emit(p_pos, player.facing_angle, pts, _enemies.size())
+
+
+## 结算/分析统一出口：遥测 summary 与 HUD 读取同一份账本快照。
+func build_combat_analysis() -> Dictionary:
+	var out: Dictionary = combat_ledger.to_summary()
+	out["longest_exec_chain"] = _longest_exec_chain
+	if player != null:
+		out["archetypes"] = player.get_build_summary().get("archetypes", [])
+		out["resonance_stacks"] = player.resonance_stacks
+	return out
+
+
+func trigger_resonance_pulse(origin: Vector2) -> void:
+	if player == null or player.is_dead() or player.get_san_route() != PlayerActor.SanRoute.LIMINAL:
+		return
+	const PULSE_RADIUS := 235.0
+	const PULSE_BASE_DAMAGE := 46.0
+	const PULSE_LEVEL_DAMAGE := 8.0
+	const PULSE_STAGGER := 55.0
+	const PULSE_GUARD_GAIN := 18.0
+	const PULSE_OVERDRIVE_GAIN := 8.0
+	var pulse_damage: float = (PULSE_BASE_DAMAGE + PULSE_LEVEL_DAMAGE * float(player.level)) * player.get_effective_damage_mult()
+	var cyan: Color = GameData.COLOR_CYBER_CYAN
+	var purple: Color = GameData.COLOR_ABYSS_PURPLE
+	vfx.spawn_ring(origin, 12.0, PULSE_RADIUS, cyan, 0.34, 4.5)
+	vfx.spawn_ring(origin, 24.0, PULSE_RADIUS * 0.72, purple, 0.30, 4.0)
+	vfx.spawn_glow(origin, Color(0.72, 0.78, 1.0, 1.0), 140.0, 0.28, 0.9)
+	vfx.spawn_text(origin + Vector2(0.0, -48.0), "边缘共振 · 双相脉冲", Color(0.78, 0.84, 1.0, 1.0), true)
+	player.add_guard_energy(PULSE_GUARD_GAIN)
+	player.add_overdrive(PULSE_OVERDRIVE_GAIN)
+	add_style_points("resonance_pulse", 24.0)
+	add_shake(7.0)
+	AudioSfx.play("parry", 0.06, 1.5)
+	for i in range(_enemies.size() - 1, -1, -1):
+		var e: EnemyActor = _enemies[i]
+		if not is_instance_valid(e) or e.is_launched_bomb:
+			continue
+		var rel: Vector2 = e.pos2d - origin
+		if rel.length() <= PULSE_RADIUS + e.radius:
+			var push_dir: Vector2 = rel.normalized() if rel.length_squared() > 1.0 else Vector2.RIGHT
+			_apply_damage_to_enemy(
+				e, pulse_damage, push_dir * 1.6, false, Color(0.78, 0.84, 1.0, 1.0),
+				PULSE_STAGGER, 260.0, 0.22, false, false, CombatLedger.SOURCE_RESONANCE_PULSE
+			)
 
 
 func _step_map_gimmick(delta: float) -> void:
@@ -1234,7 +1337,7 @@ func _on_wave_cleared() -> void:
 	var wave_credit_base: int = 50 if director.current_wave_is_elite else 30
 	if director.current_wave_is_elite:
 		elite_waves_cleared += 1
-	var wave_credits: int = shop_mgr.add_credits(wave_credit_base)
+	var wave_credits: int = shop_mgr.add_credits(_scaled_credits(wave_credit_base))
 	if wave_credits > 0 and vfx != null:
 		vfx.spawn_text(player.pos2d + Vector2(0, -56), "+¢%d 清波赏金" % wave_credits, GameData.COLOR_GOLD, true)
 	for i in range(_enemies.size() - 1, -1, -1):
@@ -1269,6 +1372,7 @@ func _on_wave_cleared() -> void:
 
 func _trigger_boss() -> void:
 	_boss_triggered = true
+	_boss_exec_count_in_act = 0
 	AudioSfx.play("boss_alarm", 0.02, 1.5)
 	AudioSfx.switch_to_boss_bgm("boss")
 	add_shake(14.0)
@@ -1277,6 +1381,7 @@ func _trigger_boss() -> void:
 	var spawn_pos: Vector2 = st.spawn_points[0] if (st != null and not st.spawn_points.is_empty()) else Vector2(0.0, -340.0)
 	var pos: Vector2 = stage.resolve_obstacle_push(spawn_pos, 64.0)
 	_boss_ref = _spawn_enemy(boss_id, pos, 1.0)
+	combat_ledger.record_boss_start(combat_seconds)
 	var hp_mult: float = (st.boss_hp_mult if st != null else 1.0) * protocols.boss_hp_mult()
 	if hp_mult > 1.01:
 		_boss_ref.max_hp *= hp_mult
@@ -1363,6 +1468,7 @@ func _store_checkpoint() -> void:
 		"upgrade_stacks": player.upgrade_stacks.duplicate(),
 		"chassis_levels": player.chassis_levels.duplicate(),
 		"actions": player.unlocked_run_actions.duplicate(),
+		"run_seed": run_seed,
 	})
 
 
@@ -1460,6 +1566,9 @@ func _on_boss_phase_changed(phase: int) -> void:
 ## 幕推进演出：三幕各用一套强调色/震屏/冲击帧强度（数据在 `Ch1BossActs`），
 ## 最后一幕额外叠猩红电弧与更大一圈冲击波；具体机关开关交给章节插件。
 func _on_boss_act_changed(act: int, def: Dictionary) -> void:
+	if act > 1:
+		_boss_exec_count_in_act = 0
+		combat_ledger.record_boss_act(act, combat_seconds)
 	if telemetry != null:
 		telemetry.record("boss_act", {
 			"act": act,
@@ -1513,7 +1622,12 @@ func _spawn_enemy(eid: String, pos: Vector2, diff_scale: float) -> EnemyActor:
 	var e: EnemyActor = EnemyActorFactory.create(eid)
 	e.setup(eid, pos, diff_scale)
 	e.apply_wave_hp_scale(director.get_wave_hp_scale())
+	var event_hp_mult: float = float(active_wave_event.get("enemy_hp_mult", 1.0))
+	if event_hp_mult != 1.0:
+		e.max_hp *= event_hp_mult
+		e.hp *= event_hp_mult
 	_apply_run_modifiers(e)
+	e.execute_threshold_ratio = player.get_execute_lethal_ratio() if player != null else 0.20
 	_entity_root.add_child(e)
 	_enemies.append(e)
 	vfx.spawn_ring(pos, 8.0, e.radius * 2.2, e.body_color, 0.28, 2.5)
@@ -1524,7 +1638,7 @@ func _spawn_enemy(eid: String, pos: Vector2, diff_scale: float) -> EnemyActor:
 func _apply_run_modifiers(e: EnemyActor) -> void:
 	e.protocols = protocols
 	e.attack_rate_mult = protocols.enemy_attack_rate_mult() * GameData.BASE_ENEMY_CADENCE
-	e.speed *= protocols.enemy_speed_mult()
+	e.speed *= protocols.enemy_speed_mult() * float(active_wave_event.get("enemy_speed_mult", 1.0))
 
 
 func _separate_enemies(delta: float) -> void:
@@ -1677,7 +1791,7 @@ func spawn_abyss_frenzy_tentacles(origin: Vector2, dir: Vector2, base_dmg: float
 			var ang_diff: float = absf(wrapf(rel.angle() - norm_d.angle(), -PI, PI))
 			if ang_diff <= 0.74:
 				hit_any = true
-				_apply_damage_to_enemy(e, tent_dmg, rel.normalized() if d > 1.0 else norm_d, false, GameData.COLOR_ABYSS_PURPLE, 14.0, 185.0, 0.12, false)
+				_apply_damage_to_enemy(e, tent_dmg, rel.normalized() if d > 1.0 else norm_d, false, GameData.COLOR_ABYSS_PURPLE, 14.0, 185.0, 0.12, false, false, CombatLedger.SOURCE_KATANA_TENTACLE)
 	if hit_any:
 		player.try_frenzy_lifesteal(self)
 
@@ -1696,7 +1810,7 @@ func on_player_overdrive_start(pos: Vector2, is_hyperclock: bool = false) -> voi
 		for e in _enemies:
 			if is_instance_valid(e) and e.pos2d.distance_to(pos) <= 230.0:
 				var push_d: Vector2 = (e.pos2d - pos).normalized()
-				_apply_damage_to_enemy(e, 28.0, push_d * 2.0, true, GameData.COLOR_CYBER_CYAN, 70.0)
+				_apply_damage_to_enemy(e, 28.0, push_d * 2.0, true, GameData.COLOR_CYBER_CYAN, 70.0, -1.0, 0.0, false, false, CombatLedger.SOURCE_OVERDRIVE_BURST)
 		add_style_points("hyperclock", 32.0)
 	else:
 		vfx.spawn_explosion(pos, 175.0, GameData.COLOR_ABYSS_PURPLE, false, 8)
@@ -1705,7 +1819,7 @@ func on_player_overdrive_start(pos: Vector2, is_hyperclock: bool = false) -> voi
 		for e in _enemies:
 			if is_instance_valid(e) and e.pos2d.distance_to(pos) <= 210.0:
 				var push_d: Vector2 = (e.pos2d - pos).normalized()
-				_apply_damage_to_enemy(e, 38.0, push_d * 2.0, true, GameData.COLOR_ABYSS_PURPLE, 65.0)
+				_apply_damage_to_enemy(e, 38.0, push_d * 2.0, true, GameData.COLOR_ABYSS_PURPLE, 65.0, -1.0, 0.0, false, false, CombatLedger.SOURCE_OVERDRIVE_BURST)
 		add_style_points("overdrive", 32.0)
 
 
@@ -1738,7 +1852,8 @@ func sweep_active_parry(p_pos: Vector2, aim_dir: Vector2, parry_radius: float) -
 			var launch_d: Vector2 = rel_e.normalized() if d > 2.0 else aim_dir
 			_launch_bomber_into_pack(e, launch_d)
 			parries += 1
-			shop_mgr.add_credits(4)
+			shop_mgr.add_credits(_scaled_credits(4))
+			player.add_resonance_stack(self)
 			parried_total += 1
 			break
 		elif (in_close_parry and e.lunge_timer > 0.0 and e.lunge_parryable) or in_flash_beat:
@@ -1752,7 +1867,8 @@ func sweep_active_parry(p_pos: Vector2, aim_dir: Vector2, parry_radius: float) -
 func _reflect_projectile_by_parry(pr: Projectile, p_pos: Vector2) -> void:
 	parries += 1
 	score += 80
-	shop_mgr.add_credits(4)
+	shop_mgr.add_credits(_scaled_credits(4))
+	player.add_resonance_stack(self)
 	# Aimed directional reflection with gentle +/-24 deg forward cone aim-assist (feels crisp, no 360 auto-aim!)
 	var fwd: Vector2 = player.aim_dir.normalized() if player.aim_dir.length_squared() > 0.01 else -pr.velocity.normalized()
 	var reflect_dir: Vector2 = fwd
@@ -1813,7 +1929,8 @@ func on_player_parry_melee(p_pos: Vector2, attacker: Node, hit_dir: Vector2) -> 
 		tutorial.notify_parried()
 	parries += 1
 	score += 100
-	shop_mgr.add_credits(4)
+	shop_mgr.add_credits(_scaled_credits(4))
+	player.add_resonance_stack(self)
 	var dir_out: Vector2 = hit_dir.normalized() if hit_dir.length_squared() > 0.01 else player.aim_dir
 	AudioSfx.play("parry", 0.04, 2.0)
 	trigger_hitstop("parry_melee")
@@ -1880,7 +1997,7 @@ func _trigger_parry_lightning(origin: Vector2, lv: int) -> void:
 			vfx.spawn_arc_lightning(prev_pt, target_pos, GameData.COLOR_CYBER_CYAN, 6, 16.0, 0.22)
 			vfx.spawn_impact_star(target_pos, GameData.COLOR_CYBER_CYAN, 1.05, 0.08)
 			var safe_dmg: float = minf(arc_dmg, maxf(0.0, e.hp - 1.0))
-			_apply_damage_to_enemy(e, safe_dmg, (target_pos - prev_pt).normalized(), false, GameData.COLOR_CYBER_CYAN, arc_stagger)
+			_apply_damage_to_enemy(e, safe_dmg, (target_pos - prev_pt).normalized(), false, GameData.COLOR_CYBER_CYAN, arc_stagger, -1.0, 0.0, false, false, CombatLedger.SOURCE_PARRY_LIGHTNING)
 			prev_pt = target_pos
 			struck += 1
 
@@ -1934,9 +2051,12 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 	if tutorial != null:
 		tutorial.notify_executed()
 	executions += 1
-	score += 150 + chain_idx * 60
-	shop_mgr.add_credits(5)
+	_longest_exec_chain = maxi(_longest_exec_chain, chain_idx)
+	score += int(round(float(150 + chain_idx * 60) * _wave_event_score_mult))
+	shop_mgr.add_credits(_scaled_credits(5))
 	var enemy := target as EnemyActor
+	if is_instance_valid(enemy):
+		enemy.execute_threshold_ratio = player.get_execute_lethal_ratio()
 	var is_lethal := is_instance_valid(enemy) and enemy.can_lethal_execute()
 	var slash_dir: Vector2 = (end_pos - start_pos).normalized() if start_pos.distance_squared_to(end_pos) > 4.0 else player.aim_dir
 	var exec_col := player.get_trail_color() if is_lethal else GameData.COLOR_GOLD
@@ -1946,27 +2066,40 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 		"elite_kill": is_lethal and enemy.ai_type == "elite_reaper",
 	})
 	add_style_points("execute_" + str(chain_idx), 32.0 + float(chain_idx) * 8.0)
+	player.add_resonance_stack(self)
 
-	# <=20% HP non-boss: lethal execution (instant kill).
-	# >20% HP staggered (or Boss): heavy damage + real stun + reset stagger bar!
+	# <=20%(处决流派 25%) non-boss: lethal execution (instant kill).
+	# >阈值 staggered (or Boss): heavy damage + real stun + reset stagger bar!
 	if target != null and is_instance_valid(target) and target is EnemyActor:
 		var e := target as EnemyActor
 		if e.can_lethal_execute():
+			combat_ledger.record_damage(CombatLedger.SOURCE_EXECUTION, maxf(0.0, e.hp), e.is_boss)
+			e.set_meta("last_damage_source", CombatLedger.SOURCE_EXECUTION)
 			_on_enemy_killed(e, slash_dir, true)
 		else:
 			release_attack_token(e)
 			e.reset_stagger()
 			var break_dmg: float
+			var boss_lock_sec: float = EXEC_BOSS_LOCK_SEC
 			if e.is_boss:
-				break_dmg = e.max_hp * EXEC_BOSS_DAMAGE_RATIO * (1.0 + player.staggered_dmg_bonus)
+				# 只在这里乘一次对失衡增伤；reset_stagger 之后 _apply_damage_to_enemy 不会再乘。
+				# 同一幕连续处决按 0.65^n 衰减，避免高速构筑无限刷新眩晕窗口。
+				var exec_scale: float = pow(EXEC_BOSS_DIMINISHING, float(_boss_exec_count_in_act))
+				break_dmg = e.max_hp * EXEC_BOSS_DAMAGE_RATIO * (1.0 + player.staggered_dmg_bonus) * exec_scale
+				boss_lock_sec = EXEC_BOSS_LOCK_SEC + EXEC_BOSS_LOCK_GROWTH * float(_boss_exec_count_in_act)
+				_boss_exec_count_in_act += 1
+				combat_ledger.record_boss_execution()
+				if _boss_exec_count_in_act > 1:
+					vfx.spawn_text(e.pos2d + Vector2(0.0, -64.0), "首领处决抗性 ×%.2f" % exec_scale, GameData.COLOR_CYBER_CYAN, false)
 			else:
 				var raw_chunk: float = maxf(e.max_hp * EXEC_STAGGER_BREAK_DMG_RATIO, 55.0 * player.get_effective_damage_mult())
 				break_dmg = raw_chunk * (1.0 + player.staggered_dmg_bonus)
-			_apply_damage_to_enemy(e, break_dmg, slash_dir, true, GameData.COLOR_GOLD, 0.0, 220.0, 0.0, false, true)
+			_apply_damage_to_enemy(e, break_dmg, slash_dir, true, GameData.COLOR_GOLD, 0.0, 220.0, 0.0, false, true, CombatLedger.SOURCE_EXECUTION)
 			if is_instance_valid(e) and e.hp > 0.0:
 				e.apply_stun(EXEC_BOSS_STUN_SEC if e.is_boss else EXEC_STAGGER_BREAK_STUN_SEC)
 				if e.is_boss:
-					e.lock_execution(EXEC_BOSS_LOCK_SEC)
+					e.lock_execution(boss_lock_sec)
+	player.arm_execution_archetype_crit()
 
 	# Execution Shockwave: primes weakened enemies for Chain Execute without
 	# auto-staggering full-health packs into an infinite invuln loop!
@@ -1988,7 +2121,38 @@ func resolve_flash_execution(start_pos: Vector2, target_pos: Vector2, end_pos: V
 				false,
 				GameData.COLOR_GOLD if third_chain else exec_col,
 				EXEC_CHAIN_SHOCKWAVE_STAGGER if third_chain else EXEC_SHOCKWAVE_STAGGER,
+				-1.0,
+				0.0,
+				false,
+				false,
+				CombatLedger.SOURCE_EXECUTION_SHOCKWAVE,
 			)
+
+
+func _slash_damage_source(slash_kind: String) -> String:
+	if slash_kind == "heavy":
+		return CombatLedger.SOURCE_KATANA_HEAVY
+	if slash_kind == "iai":
+		return CombatLedger.SOURCE_KATANA_IAI
+	if slash_kind == "riposte":
+		return CombatLedger.SOURCE_KATANA_RIPOSTE
+	return CombatLedger.SOURCE_KATANA_SLASH
+
+
+func _projectile_damage_source(pr: Projectile) -> String:
+	if pr.damage_source != "":
+		return pr.damage_source
+	if pr.is_reflected:
+		return CombatLedger.SOURCE_PARRY_REFLECT
+	if pr.style == "crescent" or pr.style == "wave":
+		return CombatLedger.SOURCE_KATANA_WAVE
+	if pr.style == "drone_slow" or pr.style == "drone":
+		return CombatLedger.SOURCE_SUPPORT_DRONE
+	if pr.style == "neon_shotgun":
+		return CombatLedger.SOURCE_NEON_SHOTGUN
+	if pr.style == "pulse_rifle":
+		return CombatLedger.SOURCE_PULSE_RIFLE
+	return CombatLedger.SOURCE_OTHER
 
 
 func _launch_bomber_into_pack(bomber: EnemyActor, dir: Vector2) -> void:
@@ -2040,6 +2204,7 @@ func detonate_launched_bomber(bomber: EnemyActor) -> void:
 	request_impact_frame(ImpactFrameRequest.new(0.75, pos, Color(1.0, 0.48, 0.10, 1.0)))
 
 	var blast_dmg: float = 125.0 * player.get_effective_damage_mult()
+	var blast_hits: int = 0
 	for i in range(_enemies.size() - 1, -1, -1):
 		var other: EnemyActor = _enemies[i]
 		if not is_instance_valid(other) or other == bomber:
@@ -2050,7 +2215,19 @@ func detonate_launched_bomber(bomber: EnemyActor) -> void:
 			if other.ai_type == "bomber" and not other.is_launched_bomb:
 				_launch_bomber_into_pack(other, push_d)
 			else:
-				_apply_damage_to_enemy(other, blast_dmg, push_d * 2.2, true, Color(1.0, 0.58, 0.16, 1.0), 110.0)
+				blast_hits += 1
+				_apply_damage_to_enemy(
+					other, blast_dmg, push_d * 2.2, true, Color(1.0, 0.58, 0.16, 1.0), 110.0,
+					-1.0, 0.0, false, false, CombatLedger.SOURCE_BOMBER_EXPLOSION
+				)
+	if blast_hits >= 2:
+		var combo_credits: int = _scaled_credits(mini(4 + blast_hits * 2, 18))
+		shop_mgr.add_credits(combo_credits)
+		score += blast_hits * 25
+		combat_ledger.record_arena_combo(combo_credits)
+		vfx.spawn_text(pos + Vector2(0.0, -48.0), "连锁爆破 ×%d · +¢%d" % [blast_hits, combo_credits], GameData.COLOR_GOLD, true)
+		if telemetry != null:
+			telemetry.record("arena_combo", {"combo": "bomber_chain", "hits": blast_hits, "credits": combo_credits, "wave": director.wave_number})
 
 
 # --- Damage & Kill Feedback ---
@@ -2065,7 +2242,8 @@ func _apply_damage_to_enemy(
 	kb_override: float = -1.0,
 	hitstun_dur: float = 0.0,
 	is_heavy_melee: bool = false,
-	ignores_armor: bool = false
+	ignores_armor: bool = false,
+	source: String = CombatLedger.SOURCE_OTHER
 ) -> void:
 	if not is_instance_valid(e):
 		return
@@ -2074,14 +2252,19 @@ func _apply_damage_to_enemy(
 		return
 	var was_staggered: bool = e.is_staggered()
 	var final_amount: float = amount
-	if (was_staggered or e.is_boss) and player.staggered_dmg_bonus > 0.0:
+	# 对失衡目标增伤只在目标真正失衡时生效；旧版对 Boss 全程生效并造成处决双乘。
+	if was_staggered and player.staggered_dmg_bonus > 0.0:
 		final_amount *= (1.0 + player.staggered_dmg_bonus)
 	var shot_dir: Vector2 = kb_dir.normalized() if kb_dir.length_squared() > 0.01 else Vector2.RIGHT
 	var kb_val: float = kb_override if kb_override >= 0.0 else (190.0 if is_crit else 108.0)
 	var effective_stagger: float = stagger_dmg
 	if e.is_boss and stagger_dmg > 0.0 and player.is_abyss_frenzy():
 		effective_stagger *= ABYSS_BOSS_STAGGER_MULT
+	var hp_before: float = e.hp
 	var died_now: bool = e.take_damage(final_amount, shot_dir, kb_val, effective_stagger, hitstun_dur, is_heavy_melee, ignores_armor)
+	var dealt: float = maxf(0.0, hp_before - maxf(e.hp, 0.0))
+	e.set_meta("last_damage_source", source)
+	combat_ledger.record_damage(source, dealt, e.is_boss)
 	if not died_now:
 		e.on_damage_applied(self)
 	player.on_attack_hit_enemy()
@@ -2126,22 +2309,36 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 	release_attack_token(e)
 	var pos: Vector2 = e.pos2d
 	mechanics.on_enemy_killed(e, self)
+	var was_boss: bool = e.is_boss
+	var was_elite: bool = e.ai_type == "elite_reaper"
+	var was_bomber: bool = e.ai_type == "bomber"
+	var kill_source: String = str(e.get_meta("last_damage_source", CombatLedger.SOURCE_OTHER))
+	if was_executed:
+		kill_source = CombatLedger.SOURCE_EXECUTION
+	var is_environment_kill: bool = (not was_boss) and CombatLedger.ENVIRONMENT_SOURCES.has(kill_source)
 	if telemetry != null:
 		telemetry.record("kill", {
 			"enemy": e.enemy_id,
-			"elite": e.ai_type == "elite_reaper",
-			"boss": e.is_boss,
+			"elite": was_elite,
+			"boss": was_boss,
 			"executed": was_executed,
+			"source": kill_source,
 			"wave": director.wave_number,
 			"hp": player.hp,
 			"san": player.san,
 		})
-	var was_boss: bool = e.is_boss
-	var was_elite: bool = e.ai_type == "elite_reaper"
-	var was_bomber: bool = e.ai_type == "bomber"
 	kills += 1
-	score += e.score_value * (2 if was_executed else 1)
-	shop_mgr.add_credits(80 if was_boss else (24 if was_elite else 8))
+	score += int(round(float(e.score_value * (2 if was_executed else 1)) * _wave_event_score_mult))
+	shop_mgr.add_credits(_scaled_credits(80 if was_boss else (24 if was_elite else 8)))
+	if is_environment_kill:
+		var env_credits: int = _scaled_credits(4 if was_elite else 3)
+		shop_mgr.add_credits(env_credits)
+		score += 30
+		combat_ledger.record_environment_kill(kill_source)
+		combat_ledger.record_arena_combo(env_credits)
+		vfx.spawn_text(pos + Vector2(0.0, -34.0), "环境处决 +¢%d" % env_credits, GameData.COLOR_GOLD, false)
+		if telemetry != null:
+			telemetry.record("arena_combo", {"combo": "environment_kill", "source": kill_source, "credits": env_credits, "wave": director.wave_number})
 	_combo_count += 1
 	_combo_timer = 2.8
 	chain_updated.emit(_combo_count, 1.0)
@@ -2151,6 +2348,7 @@ func _on_enemy_killed(e: EnemyActor, kill_dir: Vector2 = Vector2.RIGHT, was_exec
 		player.try_frenzy_lifesteal(self)
 
 	if was_boss:
+		combat_ledger.record_boss_kill(combat_seconds, true)
 		if telemetry != null:
 			# 真正的击杀帧：Boss TTK 用它收尾，而不是结算画面出现时的 run_end。
 			telemetry.record("boss_kill", {
@@ -2316,6 +2514,7 @@ func on_player_dash_start(pos: Vector2, dir: Vector2) -> void:
 
 
 func on_player_damaged(amount: float, threat_dir: Vector2 = Vector2.ZERO) -> void:
+	combat_ledger.record_damage_taken(CombatLedger.SOURCE_ENEMY_HIT, amount)
 	if telemetry != null:
 		telemetry.record("player_hit", {
 			"amount": amount,
@@ -2344,6 +2543,7 @@ func on_player_damaged(amount: float, threat_dir: Vector2 = Vector2.ZERO) -> voi
 
 
 func on_player_contact_damage(amount: float) -> void:
+	combat_ledger.record_damage_taken(CombatLedger.SOURCE_CONTACT_DAMAGE, amount)
 	if telemetry != null:
 		telemetry.record("contact_hit", {
 			"amount": amount,
@@ -2466,7 +2666,7 @@ func perform_melee_slash(
 		var cleave_mult: float = GameData.melee_cleave_mult(damaged_rank)
 		var stagger_cleave: float = GameData.melee_cleave_stagger_mult(damaged_rank)
 		damaged_rank += 1
-		_apply_damage_to_enemy(e, dmg * cleave_mult, hit_dir, is_crit, col, stagger_dmg * stagger_cleave, melee_kb, melee_hitstun, is_heavy_slash)
+		_apply_damage_to_enemy(e, dmg * cleave_mult, hit_dir, is_crit, col, stagger_dmg * stagger_cleave, melee_kb, melee_hitstun, is_heavy_slash, false, _slash_damage_source(slash_kind))
 		if slash_kind == "heavy" and player.has_relic("relic_cthulhu_eye"):
 			_emit_relic_water_ring(e.pos2d)
 
@@ -2543,12 +2743,13 @@ func spawn_projectile(
 	stagger_dmg: float = 12.0,
 	launches_bomber: bool = false,
 	p_style: String = "",
-	p_ammo_refund: float = 0.0
+	p_ammo_refund: float = 0.0,
+	p_damage_source: String = ""
 ) -> Projectile:
 	if _projectiles.size() > 420:
 		return null
 	var pr := Projectile.new()
-	pr.setup(start_pos, dir, speed, dmg, color, is_player, rad, pierce, life, is_crit, homing, stagger_dmg, launches_bomber, p_style, p_ammo_refund)
+	pr.setup(start_pos, dir, speed, dmg, color, is_player, rad, pierce, life, is_crit, homing, stagger_dmg, launches_bomber, p_style, p_ammo_refund, p_damage_source)
 	_entity_root.add_child(pr)
 	_projectiles.append(pr)
 	return pr
@@ -2615,7 +2816,7 @@ func _on_hazard_detonated(zone: HazardZone) -> void:
 			var e: EnemyActor = _enemies[i]
 			if is_instance_valid(e) and e.pos2d.distance_to(zone.pos2d) <= zone.radius + e.radius:
 				var kdir: Vector2 = (e.pos2d - zone.pos2d).normalized()
-				_apply_damage_to_enemy(e, 95.0, kdir * 420.0, true, GameData.COLOR_GOLD, 72.0)
+				_apply_damage_to_enemy(e, 95.0, kdir * 420.0, true, GameData.COLOR_GOLD, 72.0, -1.0, 0.0, false, false, CombatLedger.SOURCE_PIT_HAZARD)
 
 
 func find_nearest_enemy(from_pos: Vector2, max_range: float) -> Node3D:
@@ -2641,7 +2842,8 @@ func fire_rail_laser(
 	stagger_dmg: float = 65.0,
 	launches_bomber: bool = false,
 	staggered_boss_mult: float = 1.15,
-	p_ammo_refund: float = 0.0
+	p_ammo_refund: float = 0.0,
+	source: String = CombatLedger.SOURCE_RAIL_CANNON
 ) -> void:
 	var norm_dir: Vector2 = dir.normalized()
 	var end_pos: Vector2 = from_pos + norm_dir * length
@@ -2683,7 +2885,7 @@ func fire_rail_laser(
 				if launches_bomber and e.ai_type == "bomber":
 					_launch_bomber_into_pack(e, norm_dir)
 				else:
-					_apply_damage_to_enemy(e, shot_dmg, norm_dir, is_crit or bonus_hit, hit_col, stagger_dmg)
+					_apply_damage_to_enemy(e, shot_dmg, norm_dir, is_crit or bonus_hit, hit_col, stagger_dmg, -1.0, 0.0, false, false, source)
 	if rail_hit_any:
 		trigger_hitstop("rail_crit" if is_crit else "rail_hit")
 
@@ -2705,7 +2907,7 @@ func fire_abyss_tentacles(from_pos: Vector2, strikes: int, range_r: float, base_
 		var t_pos: Vector2 = target.pos2d
 		vfx.spawn_tentacle_whip(from_pos, t_pos, GameData.COLOR_ABYSS_PURPLE, 0.28)
 		var roll: Dictionary = p_actor.roll_damage(base_dmg)
-		_apply_damage_to_enemy(target, float(roll["damage"]), t_pos - from_pos, bool(roll["crit"]), GameData.COLOR_ABYSS_PURPLE, 22.0)
+		_apply_damage_to_enemy(target, float(roll["damage"]), t_pos - from_pos, bool(roll["crit"]), GameData.COLOR_ABYSS_PURPLE, 22.0, -1.0, 0.0, false, false, CombatLedger.SOURCE_SUPPORT_TENTACLE)
 	return true
 
 
@@ -2715,7 +2917,7 @@ func fire_dash_nova(from_pos: Vector2, nova_lv: int) -> void:
 	AudioSfx.play("tentacle", 0.14, -3.5)
 	for i in range(count):
 		var ang: float = float(i) * (TAU / float(count))
-		spawn_projectile(from_pos, Vector2.from_angle(ang), 520.0, dmg, GameData.COLOR_ABYSS_PURPLE, true, 5.5, 1, 0.9, false, 0.0, 14.0, false)
+		spawn_projectile(from_pos, Vector2.from_angle(ang), 520.0, dmg, GameData.COLOR_ABYSS_PURPLE, true, 5.5, 1, 0.9, false, 0.0, 14.0, false, "void", 0.0, CombatLedger.SOURCE_DASH_NOVA)
 
 
 func on_player_neural_restart(origin: Vector2) -> void:
@@ -2736,7 +2938,7 @@ func perform_dash_thrust(origin: Vector2, dir: Vector2, damage: float, is_crit: 
 		var closest: Vector2 = Geometry2D.get_closest_point_to_segment(enemy.pos2d, origin, end)
 		if enemy.pos2d.distance_to(closest) <= enemy.radius + 22.0:
 			hits += 1
-			_apply_damage_to_enemy(enemy, damage, dir, is_crit, GameData.COLOR_CYBER_CYAN, stagger_damage, 540.0, 0.36, true)
+			_apply_damage_to_enemy(enemy, damage, dir, is_crit, GameData.COLOR_CYBER_CYAN, stagger_damage, 540.0, 0.36, true, false, CombatLedger.SOURCE_DASH_THRUST)
 	player.pos2d = end
 	player.position = Arena3DStage.to_world(end)
 	if hits > 0:
@@ -2753,18 +2955,18 @@ func _emit_relic_water_ring(origin: Vector2) -> void:
 		if is_instance_valid(e) and e.pos2d.distance_to(origin) <= 170.0 + e.radius:
 			e.take_damage(0.0, (e.pos2d - origin).normalized(), 220.0, 22.0)
 
-func _apply_projectile_special(pr: Projectile, origin: Vector2, exclude_id: int) -> void:
+func _apply_projectile_special(pr: Projectile, origin: Vector2, exclude_id: int, source: String = CombatLedger.SOURCE_OTHER) -> void:
 	if pr.explosion_radius > 0.0:
 		vfx.spawn_explosion(origin, pr.explosion_radius, pr.color, false, 5)
 		for e in _enemies.duplicate():
 			if is_instance_valid(e) and e.get_instance_id() != exclude_id and e.pos2d.distance_to(origin) <= pr.explosion_radius + e.radius:
-				_apply_damage_to_enemy(e, pr.damage * 0.55, (e.pos2d - origin).normalized(), false, pr.color, pr.stagger_damage * 0.65)
+				_apply_damage_to_enemy(e, pr.damage * 0.55, (e.pos2d - origin).normalized(), false, pr.color, pr.stagger_damage * 0.65, -1.0, 0.0, false, false, source)
 	if pr.arc_bounce > 0:
 		var count: int = 0
 		for e in _enemies.duplicate():
 			if is_instance_valid(e) and e.get_instance_id() != exclude_id and e.pos2d.distance_to(origin) <= 180.0:
 				vfx.spawn_arc_lightning(origin, e.pos2d, pr.color, 5, 12.0, 0.18)
-				_apply_damage_to_enemy(e, pr.damage * 0.6, (e.pos2d - origin).normalized(), false, pr.color, 12.0)
+				_apply_damage_to_enemy(e, pr.damage * 0.6, (e.pos2d - origin).normalized(), false, pr.color, 12.0, -1.0, 0.0, false, false, source)
 				count += 1
 				if count >= pr.arc_bounce:
 					break

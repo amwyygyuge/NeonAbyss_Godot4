@@ -66,7 +66,7 @@ func _run() -> void:
 	check(float(cyber["estimated_duration_sec"]) > 8.0 * 60.0, "estimated run duration is at least 8 minutes")
 	check(float(cyber["estimated_duration_sec"]) < 40.0 * 60.0, "estimated run duration is below 40 minutes")
 	check(float(cyber["boss"]["clear_time"]) >= 60.0, "boss TTK model is not trivially short")
-	check(float(cyber["boss"]["clear_time"]) <= 600.0, "boss TTK model is within 10 minutes")
+	check(float(cyber["boss"]["clear_time"]) <= 720.0, "boss TTK model is within 12 minutes")
 	check(float(abyss["player"]["sustained_dps"]) > float(cyber["player"]["sustained_dps"]), "Abyss reference DPS exceeds Cyber")
 	check(float(abyss["estimated_duration_sec"]) < float(cyber["estimated_duration_sec"]), "Abyss reference clears faster than Cyber")
 	check(is_finite(float(cyber["waves"][0]["difficulty_coefficient"])), "difficulty coefficient is finite")

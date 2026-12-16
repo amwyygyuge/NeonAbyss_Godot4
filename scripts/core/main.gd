@@ -21,6 +21,7 @@ var _unlock_doors_after_modal: bool = false
 var _current_choices: Array[Dictionary] = []
 var _levelup_lock_timer: float = 0.0
 var _upgrade_focus_idx: int = 1
+var _upgrade_rerolls_left: int = 0
 var _boot_ready: bool = false
 
 const RUN_MODE_STANDARD: String = "standard"
@@ -245,6 +246,7 @@ func _connect_signals() -> void:
 	hud.reduce_flash_toggled.connect(_on_reduce_flash_toggled)
 	hud.upgrade_chosen.connect(_on_upgrade_chosen)
 	hud.upgrade_focus_changed.connect(func(idx: int) -> void: _upgrade_focus_idx = idx)
+	hud.upgrade_reroll_requested.connect(_on_upgrade_reroll)
 	hud.weapon_slot_clicked.connect(func(slot_idx: int) -> void:
 		if state == GameState.PLAYING:
 			arena.player.equip_primary_by_index(slot_idx, arena)
@@ -256,6 +258,7 @@ func _connect_signals() -> void:
 	arena.player.aim_mode_changed.connect(hud.update_aim_mode)
 	arena.player.primary_weapon_changed.connect(hud.update_primary_weapon)
 	arena.player.combat_meters_changed.connect(hud.update_combat_meters)
+	arena.player.resonance_changed.connect(hud.update_resonance)
 	arena.player.level_up_requested.connect(_on_neural_sync_level_up)
 	arena.player.died.connect(_on_player_died)
 
@@ -407,6 +410,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif state == GameState.LEVEL_UP:
 			if _levelup_lock_timer > 0.0 or _current_choices.is_empty():
 				return
+			if key_ev.keycode == KEY_R:
+				_on_upgrade_reroll()
+				return
 			var n_c: int = _current_choices.size()
 			if key_ev.keycode == KEY_A or key_ev.keycode == KEY_LEFT:
 				_upgrade_focus_idx = posmod(_upgrade_focus_idx - 1, n_c)
@@ -518,6 +524,12 @@ func _start_run(run_mode: String = RUN_MODE_STANDARD, skip_tutorial: bool = fals
 	if run_mode == RUN_MODE_DAILY:
 		run_seed = _daily_seed()
 		seed(run_seed)
+	elif run_mode == RUN_MODE_CONTINUE and checkpoint.has("run_seed"):
+		run_seed = int(checkpoint.get("run_seed", 0))
+	elif run_mode != RUN_MODE_TUTORIAL:
+		run_seed = absi(int(Time.get_unix_time_from_system()) ^ int(Time.get_ticks_msec() * 31)) % 2147483647
+		if run_seed == 0:
+			run_seed = 1
 	_telemetry = null
 	if run_mode != RUN_MODE_TUTORIAL:
 		_telemetry = RunTelemetry.new()
@@ -534,8 +546,10 @@ func _start_run(run_mode: String = RUN_MODE_STANDARD, skip_tutorial: bool = fals
 		_telemetry.clock = func() -> float: return arena.elapsed
 		_telemetry.combat_clock = func() -> float: return arena.combat_seconds
 	arena.telemetry = _telemetry
+	arena.run_seed = run_seed
 	_pending_reward_pools.clear()
 	_unlock_doors_after_modal = false
+	_upgrade_rerolls_left = 0
 	_current_choices.clear()
 	_injury_smooth = 0.0
 	_screen_fx.reset()
@@ -559,6 +573,7 @@ func _start_run(run_mode: String = RUN_MODE_STANDARD, skip_tutorial: bool = fals
 		arena.force_spawn_boss()
 	hud.update_credits(arena.shop_mgr.abyss_credits)
 	hud.update_weapons(arena.player.weapon_levels)
+	hud.update_resonance(arena.player.resonance_stacks)
 
 
 func _start_tutorial() -> void:
@@ -655,6 +670,7 @@ func _return_to_title() -> void:
 			"survival_sec": arena.survived_seconds,
 			"score": arena.score,
 			"mode": _run_mode,
+			"combat_analysis": arena.build_combat_analysis(),
 		})
 		_telemetry = null
 		arena.telemetry = null
@@ -662,6 +678,7 @@ func _return_to_title() -> void:
 	_pending_reward_pools.clear()
 	_unlock_doors_after_modal = false
 	_current_choices.clear()
+	_upgrade_rerolls_left = 0
 	_levelup_lock_timer = 0.0
 	_injury_smooth = 0.0
 	_san_route_pulse = 0.0
@@ -733,6 +750,12 @@ func _on_room_reward_triggered(_reward_type: String, pool_mode: String, card_pic
 
 
 func _open_next_upgrade_modal() -> void:
+	_upgrade_rerolls_left = 1
+	_refresh_upgrade_choices()
+
+
+## 抽取/重选共用入口：混池先按当前芯片效率过滤 0% 阵营，再组成三选一。
+func _refresh_upgrade_choices() -> void:
 	var pool_mode: String = _pending_reward_pools[0] if not _pending_reward_pools.is_empty() else "mixed"
 	var pool: Array[Dictionary] = []
 	for u in GameData.UPGRADES:
@@ -740,6 +763,11 @@ func _open_next_upgrade_modal() -> void:
 		var stacks: int = int(arena.player.upgrade_stacks.get(uid, 0))
 		if stacks < int(u["max_stacks"]):
 			pool.append(u)
+	pool = UpgradePoolPolicy.filter_candidates(
+		pool, pool_mode,
+		arena.player.get_faction_chip_efficiency("cyber"),
+		arena.player.get_faction_chip_efficiency("eldritch")
+	)
 	if pool.is_empty():
 		_pending_reward_pools.clear()
 		if _unlock_doors_after_modal:
@@ -757,16 +785,17 @@ func _open_next_upgrade_modal() -> void:
 	cyber_pool.shuffle()
 	eldritch_pool.shuffle()
 
+	const MAX_CHOICES := 3
 	_current_choices.clear()
 	if pool_mode == "cyber":
-		while _current_choices.size() < 3 and not cyber_pool.is_empty():
+		while _current_choices.size() < MAX_CHOICES and not cyber_pool.is_empty():
 			_current_choices.append(cyber_pool.pop_back())
-		while _current_choices.size() < 3 and not eldritch_pool.is_empty():
+		while _current_choices.size() < MAX_CHOICES and not eldritch_pool.is_empty():
 			_current_choices.append(eldritch_pool.pop_back())
 	elif pool_mode == "eldritch":
-		while _current_choices.size() < 3 and not eldritch_pool.is_empty():
+		while _current_choices.size() < MAX_CHOICES and not eldritch_pool.is_empty():
 			_current_choices.append(eldritch_pool.pop_back())
-		while _current_choices.size() < 3 and not cyber_pool.is_empty():
+		while _current_choices.size() < MAX_CHOICES and not cyber_pool.is_empty():
 			_current_choices.append(cyber_pool.pop_back())
 	else:
 		if not cyber_pool.is_empty():
@@ -775,7 +804,7 @@ func _open_next_upgrade_modal() -> void:
 			_current_choices.append(eldritch_pool.pop_back())
 		var remainder: Array[Dictionary] = cyber_pool + eldritch_pool
 		remainder.shuffle()
-		while _current_choices.size() < 3 and not remainder.is_empty():
+		while _current_choices.size() < MAX_CHOICES and not remainder.is_empty():
 			_current_choices.append(remainder.pop_back())
 		_current_choices.shuffle()
 
@@ -785,7 +814,21 @@ func _open_next_upgrade_modal() -> void:
 	get_tree().paused = true
 	AudioSfx.set_menu_duck(true)
 	hud.show_upgrade_choices(_current_choices, arena.player.upgrade_stacks, arena.player)
+	hud.set_upgrade_reroll_state(_upgrade_rerolls_left > 0, _upgrade_rerolls_left)
 	hud.set_upgrade_lock_progress(0.0, _upgrade_focus_idx)
+
+
+func _on_upgrade_reroll() -> void:
+	if state != GameState.LEVEL_UP or _levelup_lock_timer > 0.0 or _upgrade_rerolls_left <= 0:
+		return
+	_upgrade_rerolls_left -= 1
+	AudioSfx.play_ui("ui_click", 0.04)
+	if _telemetry != null:
+		_telemetry.record("card_reroll", {
+			"wave": arena.director.wave_number,
+			"remaining": _upgrade_rerolls_left,
+		})
+	_refresh_upgrade_choices()
 
 
 func _on_upgrade_chosen(upg: Dictionary) -> void:
@@ -809,6 +852,7 @@ func _on_upgrade_chosen(upg: Dictionary) -> void:
 	if not _pending_reward_pools.is_empty():
 		_open_next_upgrade_modal()
 	else:
+		_upgrade_rerolls_left = 0
 		hud.hide_upgrade_choices()
 		state = GameState.PLAYING
 		get_tree().paused = false
@@ -880,6 +924,7 @@ func _end_run(victory: bool) -> void:
 	run_summary["level"] = arena.player.level
 	run_summary["build"] = arena.player.get_build_summary()
 	run_summary["credits"] = arena.shop_mgr.abyss_credits
+	run_summary["combat_analysis"] = arena.build_combat_analysis()
 	if _telemetry != null:
 		_telemetry.record("run_end", {
 			"victory": victory,
