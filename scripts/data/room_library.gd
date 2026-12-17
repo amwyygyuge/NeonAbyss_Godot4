@@ -190,16 +190,18 @@ const STAGE_BLUEPRINTS: Dictionary = {
 				],
 			},
 			{
+				# P2 平衡：第 3 波同时引入梦境潮汐与卵囊，人类样本清波 P50 约 51s（其余普通波 29–40s）。
+				# 减少 1 只卵囊母体与 1 只邪眼无人机，保留机制教学但压低清波峰值。
 				"title": "第 3 波 · 卵囊梦潮",
 				"is_elite": false,
 				"batches": [
 					{"delay": 0.40, "trigger_remaining": 0, "spawns": [
-						{"id": "star_spawn_brood", "count": 2, "sp": 2},
+						{"id": "star_spawn_brood", "count": 1, "sp": 2},
 						{"id": "cyber_husk", "count": 3, "sp": 1},
 					]},
 					{"delay": 0.85, "trigger_remaining": 2, "spawns": [
 						{"id": "deep_one_raider", "count": 2, "sp": 4},
-						{"id": "eyeball_drone", "count": 4, "sp": 3},
+						{"id": "eyeball_drone", "count": 3, "sp": 3},
 					]},
 					{"delay": 0.75, "trigger_remaining": 2, "spawns": [
 						{"id": "neon_bomber", "count": 4, "sp": 7},

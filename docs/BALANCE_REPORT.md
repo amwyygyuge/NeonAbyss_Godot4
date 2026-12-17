@@ -214,11 +214,11 @@ jq -c '.' ~/Library/Application\ Support/Godot/app_userdata/霓虹深渊/balance
 
 | 指标 | 目标区间 |
 | :--- | :--- |
-| 普通波清场 | 15–30s |
+| 普通波清场 | 25–45s |
 | 精英波清场 | 35–55s |
 | Boss TTK | 90–120s |
 | Boss 单幕时长 | 30–40s |
-| 整局时长 | 10–15 分钟 |
+| 整局时长 | 6–8 分钟（真实战斗时钟 `combat_sec`） |
 
 `BalanceAnalyzer.analyze_run()` 输出 `pacing` 判定；`TelemetryAnalyzer` 用同一组区间标记 P50 结果。静态模型当前 Boss TTK 仍显示「过慢」，这是无卡、无超载的保守值，实机以真人样本为准。
 
@@ -228,7 +228,7 @@ jq -c '.' ~/Library/Application\ Support/Godot/app_userdata/霓虹深渊/balance
 
 > 建议 Boss HP = `P50 Boss DPS × 105s`，取整到 500。
 
-当前仅有 bot 上限样本，尚不足以校准；需继续用 `user://balance_runs.jsonl` 中 `source=human` 样本更新建议值。
+已收集到 2 局人类通关样本（精密义体 SAN100 / 深渊狂化 SAN0），据此完成 8.6 的首次目标校准；继续用 `user://balance_runs.jsonl` 中 `source=human` 样本更新建议值。
 
 ### 8.3 卡牌强度预算（`CardBudget`）
 
@@ -280,3 +280,11 @@ jq -c '.' ~/Library/Application\ Support/Godot/app_userdata/霓虹深渊/balance
    - 场地倍率 `×1.05 → ×1.0`，实装 Boss HP `42000 → 40000`（两局实测 335 / 381 DPS，合并建议约 37500–40000）；
    - 第三幕阈值 `40% → 35%`，三幕血量占比由 30/30/40 变为 30/35/35；
    - 第三幕招式冷却 `0.90 → 1.00s`、后摇 `0.70 → 0.85s`，缓解真人样本第三幕 DPS 掉到 227–311 的拖尾；仍保持三幕中最密节奏。
+
+### 8.7 第 3 波清波峰值收敛
+
+全部 5 局有波次事件的人类样本中，第 3 波清波用时 `39 / 51 / 51 / 65 / 72s`（P50 约 51s），显著高于第 2 波（28–40s）与第 5 波（30–54s）。第 3 波同时引入梦境潮汐与卵囊母体，形成前期机制叠加峰值。
+
+- 第 3 波 `star_spawn_brood` 数量 `2 → 1`，首批 `eyeball_drone` 数量 `4 → 3`。
+- 保留梦境潮汐、卵囊孵化与触手宿主教学，不改变后续波次与 Boss 节奏。
+- 静态模型第 3 波敌人 HP 随之下调，后续以新人类样本复查清波 P50 是否回到 25–45s。
