@@ -47,6 +47,19 @@ func add_credits(base_amount: int, apply_protocol_mult: bool = true) -> int:
 	return gained
 
 
+func can_afford(amount: int) -> bool:
+	return amount >= 0 and abyss_credits >= amount
+
+
+func spend_credits(amount: int) -> bool:
+	if amount < 0 or abyss_credits < amount:
+		return false
+	abyss_credits -= amount
+	credits_spent += amount
+	credits_changed.emit(abyss_credits)
+	return true
+
+
 func ensure_wave_stock(wave_number: int, player: PlayerActor) -> void:
 	if _stock_wave == wave_number and not shelf.is_empty():
 		return
@@ -56,16 +69,13 @@ func ensure_wave_stock(wave_number: int, player: PlayerActor) -> void:
 
 
 func refresh_stock(player: PlayerActor) -> bool:
-	if abyss_credits < refresh_cost:
+	if not spend_credits(refresh_cost):
 		return false
 	var prev_ids: Array[String] = []
 	for offer in shelf:
 		prev_ids.append(str(offer.get("id", "")))
-	abyss_credits -= refresh_cost
-	credits_spent += refresh_cost
 	refresh_cost += REFRESH_STEP_COST
 	_roll_stock(player, prev_ids)
-	credits_changed.emit(abyss_credits)
 	return true
 
 
@@ -163,15 +173,13 @@ func buy_offer(index: int, player: PlayerActor) -> Dictionary:
 	if bool(offer.get("sold", false)):
 		return {"ok": false, "reason": "sold"}
 	var price: int = int(offer.get("price", 0))
-	if price < 0 or abyss_credits < price:
+	if price < 0 or not can_afford(price):
 		return {"ok": false, "reason": "insufficient_credits"}
 	var applied: bool = _apply_item(str(offer.category), str(offer.id), player)
 	if not applied:
 		return {"ok": false, "reason": "cannot_apply"}
-	abyss_credits -= price
-	credits_spent += price
+	spend_credits(price)
 	offer["sold"] = true
-	credits_changed.emit(abyss_credits)
 	stock_changed.emit()
 	return {"ok": true, "offer": offer}
 

@@ -50,7 +50,8 @@ func _run() -> void:
 	check(Ch1BossActs.index_for_ratio(1.0) == 0, "full hp sits in act 1")
 	check(Ch1BossActs.index_for_ratio(0.71) == 0, "71% still act 1")
 	check(Ch1BossActs.index_for_ratio(0.70) == 1, "70% enters act 2")
-	check(Ch1BossActs.index_for_ratio(0.40) == 2, "40% enters act 3")
+	check(Ch1BossActs.index_for_ratio(0.36) == 1, "36% still act 2")
+	check(Ch1BossActs.index_for_ratio(0.35) == 2, "35% enters act 3")
 	check(not bool(Ch1BossActs.def_at(0)["laser_enabled"]), "act 1 locks the laser")
 	check(bool(Ch1BossActs.def_at(1)["laser_enabled"]), "act 2 unlocks the laser")
 	check(bool(Ch1BossActs.def_at(1)["eye_enabled"]) and not bool(Ch1BossActs.def_at(2)["eye_enabled"]), "eye lives only in act 2")
@@ -139,9 +140,9 @@ func _run() -> void:
 	var hp_immune: float = boss.hp
 	check(not boss.take_damage(1000.0, Vector2.RIGHT, 0.0, 50.0) and is_equal_approx(boss.hp, hp_immune), "phase-shift invulnerability rejects damage and stagger")
 	check(not boss.is_executable(), "phase-shift invulnerability blocks execution")
-	boss.hp = boss.max_hp * 0.39
+	boss.hp = boss.max_hp * 0.34
 	boss.step_enemy(0.02, player.pos2d, 0.0, arena)
-	check(boss.acts.act_number() == 3 and seen.has(3), "40% crossing enters act 3 and broadcasts")
+	check(boss.acts.act_number() == 3 and seen.has(3), "34% crossing enters act 3 and broadcasts")
 	check(boss._boss_light != null and boss._boss_light.light_energy > 5.4, "act 3 burns the boss core hotter than phase two")
 	check(_count_banners(banners, "第三幕") == 1, "act 3 shift shows exactly one act banner")
 	check(seen.size() == 2, "each act broadcasts exactly once")

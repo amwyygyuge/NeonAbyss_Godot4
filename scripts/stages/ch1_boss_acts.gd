@@ -13,7 +13,7 @@ const ACT_COUNT: int = 3
 
 ## 每幕除能力开关外还带一组「转幕演出」参数（强调色 / 震屏 / 顿帧 / 冲击帧强度）：
 ## 三幕读起来必须是三种不同的场面，而不是同一段特效播三遍。
-## 七成血进第二幕（替代原来的一刀 50% 硬切），四成血进第三幕。
+## 七成血进第二幕（替代原来的一刀 50% 硬切），三成五血进第三幕。
 const ACTS: Array[Dictionary] = [
 	{
 		"act": 1,
@@ -63,7 +63,7 @@ const ACTS: Array[Dictionary] = [
 	{
 		"act": 3,
 		"id": "collapse",
-		"enter_ratio": 0.40,
+		"enter_ratio": 0.35,
 		"title": "第三幕 // 失控",
 		"banner": "第三幕 · 金金红三连斩与激光交错，穿身绕背找收招窗口！",
 		"accent": Color(1.0, 0.12, 0.26, 1.0),
@@ -73,8 +73,9 @@ const ACTS: Array[Dictionary] = [
 		"laser_enabled": true,
 		"eye_enabled": false,
 		"tide_interval": 3.6,
-		"pattern_cooldown": 0.90,
-		"recovery_cd": 0.70,
+		# P2 平衡：真人样本第三幕 DPS 比前两幕低 30%~70%，适当放宽招式间隔与后摇，保留最密一幕的定位。
+		"pattern_cooldown": 1.00,
+		"recovery_cd": 0.85,
 		"tentacle_cd": 2.4,
 		"laser_cd": 8.0,
 		"laser_initial_delay": 3.0,

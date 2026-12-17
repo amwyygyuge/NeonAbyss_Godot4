@@ -47,6 +47,8 @@ func _run() -> void:
 
 	_test_telemetry_roundtrip()
 	_test_telemetry_semantics()
+	_test_pacing_targets()
+	_test_telemetry_calibration()
 	_test_contact_damage()
 
 	BalanceAnalyzer.make_reference_player(player)
@@ -74,6 +76,7 @@ func _run() -> void:
 	_test_terminal_normalization()
 	_test_elite_surge_gate()
 	_test_balance_adjustments()
+	_test_card_budget()
 
 	_save_report({"cyber": cyber, "liminal": liminal, "abyss": abyss})
 	_test_live_run_telemetry()
@@ -242,6 +245,133 @@ func _test_telemetry_semantics() -> void:
 	check(int(empty.get("runs", 0)) == 0 and is_equal_approx(float(empty.get("win_rate", 1.0)), 0.0), "empty input yields a zero summary")
 	check(TelemetryAnalyzer.format_report(empty).contains("Boss TTK"), "empty summary still formats a report")
 	check(TelemetryAnalyzer.format_report(human).contains("实战时长"), "report shows the unscaled combat duration")
+
+
+func _test_pacing_targets() -> void:
+	check(BalanceTargets.wave_clear_status(30.0, false) == BalanceTargets.STATUS_IN_RANGE, "30s normal wave clear is in target range")
+	check(BalanceTargets.wave_clear_status(20.0, false) == BalanceTargets.STATUS_TOO_FAST, "20s normal wave clear is too fast")
+	check(BalanceTargets.wave_clear_status(50.0, false) == BalanceTargets.STATUS_TOO_SLOW, "50s normal wave clear is too slow")
+	check(BalanceTargets.wave_clear_status(40.0, true) == BalanceTargets.STATUS_IN_RANGE, "40s elite wave clear is in target range")
+	check(BalanceTargets.boss_ttk_status(80.0) == BalanceTargets.STATUS_TOO_FAST, "80s boss TTK is too fast")
+	check(BalanceTargets.boss_ttk_status(105.0) == BalanceTargets.STATUS_IN_RANGE, "105s boss TTK is in target range")
+	check(BalanceTargets.boss_ttk_status(140.0) == BalanceTargets.STATUS_TOO_SLOW, "140s boss TTK is too slow")
+	check(BalanceTargets.boss_act_status(35.0) == BalanceTargets.STATUS_IN_RANGE, "35s boss act is in target range")
+	check(BalanceTargets.run_duration_status(420.0) == BalanceTargets.STATUS_IN_RANGE, "7min combat run is in target range")
+	check(BalanceTargets.run_duration_status(300.0) == BalanceTargets.STATUS_TOO_FAST, "5min combat run is too fast")
+	check(BalanceTargets.run_duration_status(540.0) == BalanceTargets.STATUS_TOO_SLOW, "9min combat run is too slow")
+	check(is_equal_approx(BalanceTargets.boss_hp_for_ttk(381.818), 40000.0), "boss HP calibration rounds to nearest 500")
+	check(is_equal_approx(BalanceTargets.boss_hp_for_ttk(0.0), 0.0), "boss HP calibration needs DPS samples")
+
+
+func _test_telemetry_calibration() -> void:
+	var records: Array[Dictionary] = []
+	var runs: Array[Dictionary] = [
+		{"ttk": 100.0, "damage": 40000.0, "route": "精密义体", "extra_card": "eldritch_void_echo", "victory": true},
+		{"ttk": 110.0, "damage": 42000.0, "route": "精密义体", "extra_card": "", "victory": true},
+		{"ttk": 120.0, "damage": 45000.0, "route": "精密义体", "extra_card": "", "victory": true},
+	]
+	for run in runs:
+		var ttk: float = float(run["ttk"])
+		var events: Array = [
+			{"t": 500.0, "c": 100.0, "kind": "boss_start", "data": {"max_hp": 42000.0}},
+			{"t": 500.0 + ttk, "c": 100.0 + ttk, "kind": "boss_kill", "data": {}},
+			{"t": 650.0, "c": 400.0, "kind": "run_end", "data": {"victory": true}},
+			{"t": 200.0, "c": 50.0, "kind": "card", "data": {"id": "cyber_resonance_blade"}},
+			{"t": 10.0, "c": 10.0, "kind": "wave_start", "data": {"wave": 1}},
+			{"t": 40.0, "c": 40.0, "kind": "wave_clear", "data": {"wave": 1, "elite": false}},
+			{"t": 60.0, "c": 60.0, "kind": "wave_start", "data": {"wave": 4}},
+			{"t": 100.0, "c": 100.0, "kind": "wave_clear", "data": {"wave": 4, "elite": true}},
+		]
+		if str(run["extra_card"]) != "":
+			events.append({"t": 220.0, "c": 60.0, "kind": "card", "data": {"id": str(run["extra_card"])}})
+		records.append({
+			"schema": RunTelemetry.SCHEMA_VERSION,
+			"mode": "standard",
+			"source": RunTelemetry.SOURCE_HUMAN,
+			"continuation": false,
+			"duration_sec": 700.0,
+			"combat_sec": 400.0,
+			"events": events,
+			"summary": {
+				"victory": true,
+				"elapsed": 700.0,
+				"wave": 7,
+				"route": str(run["route"]),
+				"source": RunTelemetry.SOURCE_HUMAN,
+				"combat_analysis": {
+					"boss_total_damage": float(run["damage"]),
+					"boss_duration_by_act": {"1": 34.0, "2": 36.0, "3": 38.0},
+				},
+			},
+		})
+	records.append({
+		"schema": RunTelemetry.SCHEMA_VERSION,
+		"mode": "standard",
+		"source": RunTelemetry.SOURCE_HUMAN,
+		"continuation": false,
+		"duration_sec": 300.0,
+		"combat_sec": 160.0,
+		"events": [
+			{"t": 90.0, "c": 45.0, "kind": "card", "data": {"id": "eldritch_void_echo"}},
+			{"t": 260.0, "c": 150.0, "kind": "player_death", "data": {"survived": 150.0}},
+			{"t": 300.0, "c": 160.0, "kind": "run_end", "data": {"victory": false}},
+		],
+		"summary": {
+			"victory": false,
+			"elapsed": 300.0,
+			"wave": 5,
+			"route": "深渊狂化",
+			"source": RunTelemetry.SOURCE_HUMAN,
+		},
+	})
+	var summary: Dictionary = TelemetryAnalyzer.summarize(records)
+	check(is_equal_approx(float(summary.get("boss_ttk_p25", 0.0)), 105.0), "boss TTK P25 interpolates sorted samples")
+	check(is_equal_approx(float(summary.get("boss_ttk_p50", 0.0)), 110.0), "boss TTK P50 reports the median")
+	check(is_equal_approx(float(summary.get("boss_ttk_p75", 0.0)), 115.0), "boss TTK P75 interpolates sorted samples")
+	check(str(summary.get("boss_ttk_p50_status", "")) == BalanceTargets.STATUS_IN_RANGE, "median boss TTK is classified against the target window")
+	check(int(summary.get("combat_samples", 0)) == 4, "run pacing samples come from the real combat clock")
+	check(is_equal_approx(float(summary.get("run_duration_p50", 0.0)), 400.0), "run duration P50 uses combat_sec instead of the scaled world clock")
+	check(str(summary.get("run_duration_status", "")) == BalanceTargets.STATUS_IN_RANGE, "400s combat run lands inside the 6-8 minute target")
+	var wave_stats: Dictionary = summary.get("wave_clear_stats", {})
+	check(is_equal_approx(float(wave_stats.get("1", {}).get("p50", 0.0)), 30.0), "wave clear stats derive from wave_start to wave_clear on the combat clock")
+	check(str(wave_stats.get("1", {}).get("status", "")) == BalanceTargets.STATUS_IN_RANGE, "normal wave clear is judged against the recalibrated window")
+	check(bool(wave_stats.get("4", {}).get("is_elite", false)) and str(wave_stats.get("4", {}).get("status", "")) == BalanceTargets.STATUS_IN_RANGE, "elite wave clear uses the elite window")
+	check(int(summary.get("boss_dps_samples", 0)) == 3, "victory runs with boss damage produce DPS samples")
+	check(is_equal_approx(float(summary.get("boss_dps_p50", 0.0)), 42000.0 / 110.0), "boss DPS P50 derives from boss damage over TTK")
+	check(is_equal_approx(float(summary.get("recommended_boss_hp", 0.0)), 40000.0), "recommended boss HP uses P50 DPS x target TTK")
+	var act_stats: Dictionary = summary.get("boss_act_stats", {})
+	check(is_equal_approx(float(act_stats.get("2", {}).get("p50", 0.0)), 36.0), "boss act durations report a median per act")
+	check(str(act_stats.get("2", {}).get("status", "")) == BalanceTargets.STATUS_IN_RANGE, "boss act median is classified against the target window")
+	var card_stats: Dictionary = summary.get("card_stats", {})
+	var blade: Dictionary = card_stats.get("cyber_resonance_blade", {})
+	var echo: Dictionary = card_stats.get("eldritch_void_echo", {})
+	check(int(blade.get("picks", 0)) == 3 and is_equal_approx(float(blade.get("pick_share", 0.0)), 3.0 / 5.0), "card stats compute pick count and share")
+	check(is_equal_approx(float(blade.get("win_rate", 0.0)), 1.0), "card stats compute win rate by runs that picked it")
+	check(int(echo.get("runs", 0)) == 2 and is_equal_approx(float(echo.get("win_rate", 0.0)), 0.5), "card stats keep losses in win rate")
+	var route_stats: Dictionary = summary.get("route_stats", {})
+	check(int(route_stats.get("精密义体", {}).get("runs", 0)) == 3 and is_equal_approx(float(route_stats.get("精密义体", {}).get("win_rate", 0.0)), 1.0), "route stats report runs and win rate")
+	check(is_equal_approx(float(route_stats.get("深渊狂化", {}).get("win_rate", 1.0)), 0.0), "route stats count defeats")
+	var report: String = TelemetryAnalyzer.format_report(summary)
+	check(report.contains("Boss TTK 分位") and report.contains("建议 Boss HP"), "report shows TTK percentiles and boss HP recommendation")
+	check(report.contains("波次清场 P50"), "report shows per-wave pacing status")
+	check(report.contains("整局目标 6–8 分钟") or report.contains("整局目标 6-8 分钟") or report.contains("整局目标"), "report shows the calibrated run duration target")
+
+
+func _test_card_budget() -> void:
+	check(CardBudget.classify(0.10) == CardBudget.STATUS_IN_BUDGET, "10% card gain is inside the 8-12% budget")
+	check(CardBudget.classify(0.05) == CardBudget.STATUS_UNDER, "5% card gain is under budget")
+	check(CardBudget.classify(0.20) == CardBudget.STATUS_OVER, "20% card gain is over budget")
+	check(CardBudget.classify(0.01) == CardBudget.STATUS_UTILITY, "tiny direct gain is treated as utility")
+	BalanceAnalyzer.make_reference_player(player)
+	var rows: Array[Dictionary] = CardBudget.audit(player)
+	check(rows.size() == GameData.UPGRADES.size(), "card budget audit covers every upgrade")
+	var by_id: Dictionary = {}
+	for row in rows:
+		by_id[str(row.get("id", ""))] = row
+		check(str(row.get("status", "")) != "", "every audited card has a budget status")
+	check(str(by_id.get("cyber_parry_arc", {}).get("status", "")) == CardBudget.STATUS_UTILITY, "parry card is utility under the static model")
+	check(float(by_id.get("eldritch_void_echo", {}).get("dps_gain", 0.0)) > 0.10, "direct damage card shows its DPS gain in the audit")
+	print("### CARD BUDGET AUDIT\n" + CardBudget.format_table(rows))
 
 
 func _fake_record(source: String, continuation: bool, victory: bool, duration: float, combat: float, events: Array) -> Dictionary:

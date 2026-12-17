@@ -311,7 +311,7 @@ func _run() -> void:
 	player.modify_san(-35.0, true) # 25 -> ABYSS_FRENZY
 	player.snap_chip_efficiency_to_route()
 	player.apply_upgrade(get_upgrade("eldritch_frenzy_synapse"))
-	check(is_equal_approx(player.fire_rate_mult, 1.15), "eldritch_frenzy_synapse grants +15% fire rate in ABYSS_FRENZY")
+	check(is_equal_approx(player.fire_rate_mult, 1.12), "eldritch_frenzy_synapse grants +12% fire rate in ABYSS_FRENZY")
 	check(is_equal_approx(player.max_sidearm_ammo, PlayerActor.BASE_MAX_SIDEARM_AMMO - 12.0), "eldritch_frenzy_synapse trade-off reduces max_sidearm_ammo by 12")
 	var dmg_0: float = player.get_effective_damage_mult()
 	for _i in range(6):
@@ -435,8 +435,8 @@ func _run() -> void:
 	clean_combat()
 	player.modify_san(-35.0, true) # 25 -> ABYSS_FRENZY
 	player.snap_chip_efficiency_to_route()
-	player.apply_upgrade(get_upgrade("eldritch_frenzy_synapse")) # +15% fire_rate, -12 max ammo
-	player.apply_upgrade(get_upgrade("eldritch_blood_lens")) # +10% crit, -10 max ammo
+	player.apply_upgrade(get_upgrade("eldritch_frenzy_synapse")) # +12% fire_rate, -12 max ammo
+	player.apply_upgrade(get_upgrade("eldritch_blood_lens")) # +8% crit, -10 max ammo
 	player.apply_upgrade(get_upgrade("eldritch_whisper_frenzy")) # +8% dmg_taken
 	var base_ammo_cap: float = PlayerActor.BASE_MAX_SIDEARM_AMMO
 	check(is_equal_approx(player.max_sidearm_ammo, base_ammo_cap - 22.0), "two purple chips stack -22 max_sidearm_ammo trade-off in ABYSS_FRENZY")
@@ -446,7 +446,7 @@ func _run() -> void:
 	player.snap_chip_efficiency_to_route()
 	player.snap_chip_efficiency_to_route()
 	check(player.get_san_route() == PlayerActor.SanRoute.LIMINAL and is_equal_approx(player.get_faction_chip_efficiency("eldritch"), 0.5), "Eldritch chips run at 50% efficiency in LIMINAL")
-	check(is_equal_approx(player.max_sidearm_ammo, base_ammo_cap - 11.0) and is_equal_approx(player.fire_rate_mult, 1.075), "LIMINAL halves both bonuses and ammo cap trade-off")
+	check(is_equal_approx(player.max_sidearm_ammo, base_ammo_cap - 11.0) and is_equal_approx(player.fire_rate_mult, 1.06), "LIMINAL halves both bonuses and ammo cap trade-off")
 	# Pivot to CYBER_SYNC (0% dormant)
 	player.modify_san(35.0, true) # -> CYBER_SYNC
 	player.snap_chip_efficiency_to_route()
@@ -455,7 +455,7 @@ func _run() -> void:
 	# Pivot back to ABYSS_FRENZY -> exact same stats restored
 	player.modify_san(-75.0, true) # -> ABYSS_FRENZY
 	player.snap_chip_efficiency_to_route()
-	check(is_equal_approx(player.max_sidearm_ammo, base_ammo_cap - 22.0) and is_equal_approx(player.fire_rate_mult, 1.15), "round-trip SAN switching restores exact stats with zero drift")
+	check(is_equal_approx(player.max_sidearm_ammo, base_ammo_cap - 22.0) and is_equal_approx(player.fire_rate_mult, 1.12), "round-trip SAN switching restores exact stats with zero drift")
 
 	# --- 11. Tri-Form Hand-Drawn Sprite Sheet Switching (Liminal / High-SAN Cyber / Low-SAN Abyss) ---
 	clean_combat()

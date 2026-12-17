@@ -62,6 +62,12 @@ var run_checkpoint: Dictionary = {}
 
 const DAILY_HISTORY_LIMIT: int = 30
 
+## 辅助模式阶梯减伤：初始承伤 ×0.70，每连续失败一局再 -5%，最低 ×0.50；胜利后重置。
+const ASSIST_BASE_DAMAGE_MULT: float = 0.70
+const ASSIST_STEP_REDUCTION: float = 0.05
+const ASSIST_MIN_DAMAGE_MULT: float = 0.50
+var assist_defeats: int = 0
+
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -72,7 +78,7 @@ func load_profile() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(profile_path) != OK:
 		return
-	for field in ["runs_started", "runs_cleared", "best_score", "total_kills", "total_parries", "total_executions"]:
+	for field in ["runs_started", "runs_cleared", "best_score", "total_kills", "total_parries", "total_executions", "assist_defeats"]:
 		set(field, maxi(0, int(cfg.get_value("stats", field, 0))))
 	stage_cleared = cfg.get_value("stages", "cleared", {})
 	# Backward compatibility with the pre-chapter single-stage keys.
@@ -101,7 +107,7 @@ func load_profile() -> void:
 
 func save_profile() -> void:
 	var cfg := ConfigFile.new()
-	for field in ["runs_started", "runs_cleared", "best_score", "total_kills", "total_parries", "total_executions"]:
+	for field in ["runs_started", "runs_cleared", "best_score", "total_kills", "total_parries", "total_executions", "assist_defeats"]:
 		cfg.set_value("stats", field, get(field))
 	for field in HORIZONTAL_FIELDS:
 		cfg.set_value("meta", field, get(field))
@@ -243,6 +249,8 @@ func record_run_end(
 	if victory and counts_for_progress:
 		runs_cleared += 1
 		stage_cleared[STAGE_ID] = true
+	if assist_mode and counts_for_progress:
+		assist_defeats = 0 if victory else assist_defeats + 1
 	if counts_for_progress:
 		best_score = maxi(best_score, final_score)
 	total_kills += kills
@@ -273,10 +281,21 @@ func set_graphics_quality(level: int) -> void:
 	_commit()
 
 
+static func assist_damage_mult_for(defeats: int) -> float:
+	var steps: int = maxi(0, defeats)
+	return maxf(ASSIST_MIN_DAMAGE_MULT, ASSIST_BASE_DAMAGE_MULT - float(steps) * ASSIST_STEP_REDUCTION)
+
+
+func get_assist_damage_mult() -> float:
+	return assist_damage_mult_for(assist_defeats)
+
+
 func set_assist_mode(enabled: bool) -> void:
 	if enabled == assist_mode:
 		return
 	assist_mode = enabled
+	if not enabled:
+		assist_defeats = 0
 	_commit()
 
 

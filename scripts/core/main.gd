@@ -22,6 +22,7 @@ var _current_choices: Array[Dictionary] = []
 var _levelup_lock_timer: float = 0.0
 var _upgrade_focus_idx: int = 1
 var _upgrade_rerolls_left: int = 0
+var _upgrade_reroll_cost: int = UpgradePoolPolicy.PAID_REROLL_BASE_COST
 var _boot_ready: bool = false
 
 const RUN_MODE_STANDARD: String = "standard"
@@ -550,6 +551,7 @@ func _start_run(run_mode: String = RUN_MODE_STANDARD, skip_tutorial: bool = fals
 	_pending_reward_pools.clear()
 	_unlock_doors_after_modal = false
 	_upgrade_rerolls_left = 0
+	_upgrade_reroll_cost = UpgradePoolPolicy.PAID_REROLL_BASE_COST
 	_current_choices.clear()
 	_injury_smooth = 0.0
 	_screen_fx.reset()
@@ -679,6 +681,7 @@ func _return_to_title() -> void:
 	_unlock_doors_after_modal = false
 	_current_choices.clear()
 	_upgrade_rerolls_left = 0
+	_upgrade_reroll_cost = UpgradePoolPolicy.PAID_REROLL_BASE_COST
 	_levelup_lock_timer = 0.0
 	_injury_smooth = 0.0
 	_san_route_pulse = 0.0
@@ -750,12 +753,13 @@ func _on_room_reward_triggered(_reward_type: String, pool_mode: String, card_pic
 
 
 func _open_next_upgrade_modal() -> void:
-	_upgrade_rerolls_left = 1
+	_upgrade_rerolls_left = UpgradePoolPolicy.FREE_REROLLS_PER_OFFERING
+	_upgrade_reroll_cost = UpgradePoolPolicy.PAID_REROLL_BASE_COST
 	_refresh_upgrade_choices()
 
 
 ## 抽取/重选共用入口：混池先按当前芯片效率过滤 0% 阵营，再组成三选一。
-func _refresh_upgrade_choices() -> void:
+func _refresh_upgrade_choices(avoid_ids: Array[String] = []) -> void:
 	var pool_mode: String = _pending_reward_pools[0] if not _pending_reward_pools.is_empty() else "mixed"
 	var pool: Array[Dictionary] = []
 	for u in GameData.UPGRADES:
@@ -782,8 +786,8 @@ func _refresh_upgrade_choices() -> void:
 			cyber_pool.append(u)
 		else:
 			eldritch_pool.append(u)
-	cyber_pool.shuffle()
-	eldritch_pool.shuffle()
+	cyber_pool = UpgradePoolPolicy.avoid_repeat_order(cyber_pool, avoid_ids)
+	eldritch_pool = UpgradePoolPolicy.avoid_repeat_order(eldritch_pool, avoid_ids)
 
 	const MAX_CHOICES := 3
 	_current_choices.clear()
@@ -802,8 +806,7 @@ func _refresh_upgrade_choices() -> void:
 			_current_choices.append(cyber_pool.pop_back())
 		if not eldritch_pool.is_empty():
 			_current_choices.append(eldritch_pool.pop_back())
-		var remainder: Array[Dictionary] = cyber_pool + eldritch_pool
-		remainder.shuffle()
+		var remainder: Array[Dictionary] = UpgradePoolPolicy.avoid_repeat_order(cyber_pool + eldritch_pool, avoid_ids)
 		while _current_choices.size() < MAX_CHOICES and not remainder.is_empty():
 			_current_choices.append(remainder.pop_back())
 		_current_choices.shuffle()
@@ -814,21 +817,35 @@ func _refresh_upgrade_choices() -> void:
 	get_tree().paused = true
 	AudioSfx.set_menu_duck(true)
 	hud.show_upgrade_choices(_current_choices, arena.player.upgrade_stacks, arena.player)
-	hud.set_upgrade_reroll_state(_upgrade_rerolls_left > 0, _upgrade_rerolls_left)
+	hud.set_upgrade_reroll_state(_upgrade_rerolls_left, _upgrade_reroll_cost, arena.shop_mgr.can_afford(_upgrade_reroll_cost))
 	hud.set_upgrade_lock_progress(0.0, _upgrade_focus_idx)
 
 
 func _on_upgrade_reroll() -> void:
-	if state != GameState.LEVEL_UP or _levelup_lock_timer > 0.0 or _upgrade_rerolls_left <= 0:
+	if state != GameState.LEVEL_UP or _levelup_lock_timer > 0.0:
 		return
-	_upgrade_rerolls_left -= 1
+	var previous_ids: Array[String] = []
+	for choice in _current_choices:
+		previous_ids.append(str(choice.get("id", "")))
+	var is_paid: bool = _upgrade_rerolls_left <= 0
+	var paid_cost: int = 0
+	if is_paid:
+		paid_cost = _upgrade_reroll_cost
+		if not arena.shop_mgr.spend_credits(paid_cost):
+			return
+		_upgrade_reroll_cost += UpgradePoolPolicy.PAID_REROLL_STEP_COST
+	else:
+		_upgrade_rerolls_left -= 1
 	AudioSfx.play_ui("ui_click", 0.04)
 	if _telemetry != null:
 		_telemetry.record("card_reroll", {
 			"wave": arena.director.wave_number,
 			"remaining": _upgrade_rerolls_left,
+			"paid": is_paid,
+			"cost": paid_cost,
+			"credits": arena.shop_mgr.abyss_credits,
 		})
-	_refresh_upgrade_choices()
+	_refresh_upgrade_choices(previous_ids)
 
 
 func _on_upgrade_chosen(upg: Dictionary) -> void:
@@ -853,6 +870,7 @@ func _on_upgrade_chosen(upg: Dictionary) -> void:
 		_open_next_upgrade_modal()
 	else:
 		_upgrade_rerolls_left = 0
+		_upgrade_reroll_cost = UpgradePoolPolicy.PAID_REROLL_BASE_COST
 		hud.hide_upgrade_choices()
 		state = GameState.PLAYING
 		get_tree().paused = false

@@ -109,6 +109,14 @@ static func analyze_run(stage: RoomData, player: PlayerActor) -> Dictionary:
 		var coeff: float = float(wave.get("difficulty_coefficient", 0.0))
 		difficulty_sum += coeff
 		difficulty_peak = maxf(difficulty_peak, coeff)
+	var wave_pacing: Array[Dictionary] = []
+	for wave in wave_reports:
+		wave_pacing.append({
+			"wave": int(wave.get("wave", 0)),
+			"is_elite": bool(wave.get("is_elite", false)),
+			"clear_time": float(wave.get("clear_time", 0.0)),
+			"status": BalanceTargets.wave_clear_status(float(wave.get("clear_time", 0.0)), bool(wave.get("is_elite", false))),
+		})
 	return {
 		"player": state,
 		"waves": wave_reports,
@@ -122,6 +130,11 @@ static func analyze_run(stage: RoomData, player: PlayerActor) -> Dictionary:
 		"expected_level": expected_level,
 		"average_wave_difficulty": difficulty_sum / float(maxi(wave_reports.size(), 1)),
 		"peak_wave_difficulty": difficulty_peak,
+		"pacing": {
+			"boss_ttk_status": BalanceTargets.boss_ttk_status(float(boss.get("clear_time", 0.0))),
+			"run_duration_status": BalanceTargets.run_duration_status(estimated_duration),
+			"wave_statuses": wave_pacing,
+		},
 	}
 
 
@@ -278,6 +291,15 @@ static func format_report(report: Dictionary, label: String = "") -> String:
 		float(report.get("peak_wave_difficulty", 0.0)),
 		float(report.get("boss", {}).get("difficulty_coefficient", 0.0)),
 	])
+	var pacing: Dictionary = report.get("pacing", {})
+	lines.append("节奏契约：Boss TTK %s（目标 %.0f–%.0f 秒）| 预计时长 %s（目标 %.0f–%.0f 分钟）" % [
+		_pacing_status_label(str(pacing.get("boss_ttk_status", ""))),
+		BalanceTargets.BOSS_TTK_MIN_SEC,
+		BalanceTargets.BOSS_TTK_MAX_SEC,
+		_pacing_status_label(str(pacing.get("run_duration_status", ""))),
+		BalanceTargets.RUN_DURATION_MIN_SEC / 60.0,
+		BalanceTargets.RUN_DURATION_MAX_SEC / 60.0,
+	])
 	lines.append("静态模型不含超载、处决、眼睛击破与走位收益；用于路线/波次相对比较。")
 	lines.append("")
 	lines.append("| 波次 | 敌人HP | 来袭DPS | 清波秒 | 生存秒 | 难度系数 |")
@@ -300,3 +322,14 @@ static func format_report(report: Dictionary, label: String = "") -> String:
 		float(b.get("difficulty_coefficient", 0.0)),
 	])
 	return "\n".join(lines)
+
+
+static func _pacing_status_label(status: String) -> String:
+	match status:
+		BalanceTargets.STATUS_TOO_FAST:
+			return "过快"
+		BalanceTargets.STATUS_TOO_SLOW:
+			return "过慢"
+		BalanceTargets.STATUS_IN_RANGE:
+			return "区间内"
+	return "无样本"

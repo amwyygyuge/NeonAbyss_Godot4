@@ -948,7 +948,7 @@ func _build_upgrade_screen() -> void:
 	lock_wrap.add_child(_upgrade_lock_bar)
 	var reroll_wrap := CenterContainer.new()
 	hdr_vb.add_child(reroll_wrap)
-	_upgrade_reroll_btn = _make_button("重选本组 [R] · 剩 1", GameData.COLOR_CYBER_CYAN, Vector2(230, 32), 12)
+	_upgrade_reroll_btn = _make_button("重选本组 [R]", GameData.COLOR_CYBER_CYAN, Vector2(260, 32), 12)
 	_upgrade_reroll_btn.disabled = true
 	_upgrade_reroll_btn.focus_mode = Control.FOCUS_NONE
 	_upgrade_reroll_btn.pressed.connect(func() -> void:
@@ -1213,7 +1213,9 @@ func _on_fullscreen_button_toggled(enabled: bool) -> void:
 func _style_assist_btn(enabled: bool) -> void:
 	if _assist_btn == null:
 		return
-	_assist_btn.text = "辅助模式：开（受击 -30% · 弹反窗 +0.03）" if enabled else "辅助模式：关（受击 -30% · 弹反窗 +0.03）"
+	var losses: int = SaveManager.assist_defeats if enabled else 0
+	var reduction: int = int(round((1.0 - SaveManager.assist_damage_mult_for(losses)) * 100.0))
+	_assist_btn.text = "辅助模式：%s（受击 -%d%% · 弹反窗 +0.03）" % ["开" if enabled else "关", reduction]
 
 
 func set_quality_level(level: int) -> void:
@@ -1441,11 +1443,17 @@ func set_upgrade_lock_progress(progress: float, focus_idx: int) -> void:
 	set_upgrade_focus(focus_idx)
 
 
-func set_upgrade_reroll_state(available: bool, remaining: int) -> void:
-	_upgrade_reroll_available = available and remaining > 0
+func set_upgrade_reroll_state(free_remaining: int, paid_cost: int, can_afford_paid: bool) -> void:
+	var has_free: bool = free_remaining > 0
+	_upgrade_reroll_available = has_free or can_afford_paid
 	if _upgrade_reroll_btn == null:
 		return
-	_upgrade_reroll_btn.text = ("重选本组 [R] · 剩 %d" % remaining) if _upgrade_reroll_available else "本组已重选"
+	if has_free:
+		_upgrade_reroll_btn.text = "重选本组 [R] · 免费剩 %d" % free_remaining
+	elif can_afford_paid:
+		_upgrade_reroll_btn.text = "重选本组 [R] · ¢%d" % paid_cost
+	else:
+		_upgrade_reroll_btn.text = "重选本组 [R] · ¢%d（深渊币不足）" % paid_cost
 	_upgrade_reroll_btn.disabled = _upgrade_locked or not _upgrade_reroll_available
 
 

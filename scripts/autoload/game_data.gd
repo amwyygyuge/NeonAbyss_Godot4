@@ -582,7 +582,7 @@ const ENEMIES: Dictionary = {
 		"id": "boss_cthulhu_os",
 		"name": "深渊主机 · 克苏鲁系统",
 		# 失衡增伤只对真失衡生效、处决不再双乘；同时给攻速/暴击/连斩增伤设软上限。
-		# 40000 × 1.05 = 42,000；失衡条 560，减少高层构筑连续处决锁血。
+		# 40000 × 1.0（场地倍率）= 40,000；失衡条 560，减少高层构筑连续处决锁血。
 		"hp": 40000.0,
 		"stagger_max": 560.0,
 		"speed": 190.0,
@@ -757,7 +757,8 @@ const UPGRADES: Array[Dictionary] = [
 		"icon_path": "res://assets/ui/icon_eldritch_whisper_frenzy.png",
 		"san_delta": -16.0,
 		"max_stacks": 3,
-		"effect": {"fire_rate_mult": 0.15, "frenzy_combo_dmg": 0.03, "max_ammo_add": -12.0},
+		# P2 平衡：单层直接攻速增益收敛到 +12%，叠层/连击收益仍保留。
+		"effect": {"fire_rate_mult": 0.12, "frenzy_combo_dmg": 0.03, "max_ammo_add": -12.0},
 	},
 	{
 		"id": "eldritch_blood_lens",
@@ -767,7 +768,8 @@ const UPGRADES: Array[Dictionary] = [
 		"icon_path": "res://assets/ui/icon_eldritch_blood_lens.png",
 		"san_delta": -16.0,
 		"max_stacks": 3,
-		"effect": {"crit_chance": 0.10, "crit_mult": 0.25, "staggered_dmg_mult": 0.20, "max_ammo_add": -10.0},
+		# P2 平衡：单层暴击组合由约 +13.8% 调整为约 +10.7%，落入 8~12% 预算。
+		"effect": {"crit_chance": 0.08, "crit_mult": 0.20, "staggered_dmg_mult": 0.20, "max_ammo_add": -10.0},
 	},
 	{
 		"id": "eldritch_flesh_siphon",
@@ -797,7 +799,8 @@ const UPGRADES: Array[Dictionary] = [
 		"icon_path": "res://assets/ui/icon_eldritch_whisper_frenzy.png",
 		"san_delta": -24.0,
 		"max_stacks": 3,
-		"effect": {"overdrive_gain_mult": 0.25, "overdrive_ext_add": 0.35, "madness_power": 0.18, "dmg_taken_add": 0.08},
+		# P2 平衡：低理智增伤 +13%（约 11.2% 等效增伤），保留承伤 +8% 代价。
+		"effect": {"overdrive_gain_mult": 0.25, "overdrive_ext_add": 0.35, "madness_power": 0.13, "dmg_taken_add": 0.08},
 	},
 	{
 		"id": "eldritch_tentacle",

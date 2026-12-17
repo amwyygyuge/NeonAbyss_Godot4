@@ -230,8 +230,7 @@ var _parry_spam_decay_timer: float = 0.0
 const RIPOSTE_DURATION: float = 1.0
 const RIPOSTE_DAMAGE_MULT: float = 1.65
 const PARRY_WINDOW_BASE: float = 0.18
-## 辅助模式只降低伤害、放宽弹反窗，不改变敌人行为与出招节奏。
-const ASSIST_DAMAGE_MULT: float = 0.70
+## 辅助模式只降低伤害、放宽弹反窗，不改变敌人行为与出招节奏；减伤由 SaveManager 阶梯管理。
 const ASSIST_PARRY_WINDOW_ADD: float = 0.03
 const LEVEL_HP_GAIN: float = 6.0
 const LEVEL_HEAL_GAIN: float = 8.0
@@ -1378,7 +1377,7 @@ func get_effective_damage_taken_mult() -> float:
 	mult *= 1.0 + chip_dmg_taken_add
 	mult *= protocols.damage_taken_mult()
 	if assist_mode:
-		mult *= ASSIST_DAMAGE_MULT
+		mult *= SaveManager.get_assist_damage_mult()
 	return mult
 
 

@@ -127,7 +127,7 @@ const STAGE_BLUEPRINTS: Dictionary = {
 		"difficulty_per_wave": 0.15,
 		"boss_id": "boss_cthulhu_os",
 		"boss_title_override": "零九收容体 · 克苏鲁系统",
-		"boss_hp_mult": 1.05,
+		"boss_hp_mult": 1.0,
 		"boss_adds": ["cyber_husk", "neon_bomber", "eyeball_drone"],
 		# 4 Heavy 3D Cyber Energy Anchor Pillars with generous wide high-speed combat corridors
 		"solid_walls": [

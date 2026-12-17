@@ -80,6 +80,7 @@ func _run() -> void:
 	_test_resonance()
 	_test_wave_events()
 	_test_pool_and_reroll()
+	_test_assist_steps()
 	_test_arena_combo_and_result()
 
 	print("P2 / TELEMETRY / BOSS BALANCE: %d checks / %d failures" % [checks, failures.size()])
@@ -319,11 +320,14 @@ func _test_pool_and_reroll() -> void:
 	player.snap_chip_efficiency_to_route()
 	game._pending_reward_pools.clear()
 	game._pending_reward_pools.append("mixed")
+	arena.shop_mgr.abyss_credits = 0
 	game._open_next_upgrade_modal()
 	check(game._upgrade_rerolls_left == 1, "each offering starts with one reroll")
 	check(game._current_choices.size() == 3, "offering still has three choices")
 	var all_eldritch: bool = true
+	var first_offer_ids: Array[String] = []
 	for choice in game._current_choices:
+		first_offer_ids.append(str(choice.get("id", "")))
 		if str(choice.get("faction", "")) != "eldritch":
 			all_eldritch = false
 	check(all_eldritch, "abyss build only sees live eldritch cards in mixed offering")
@@ -331,11 +335,43 @@ func _test_pool_and_reroll() -> void:
 	game._levelup_lock_timer = 0.0
 	game._on_upgrade_reroll()
 	check(game._upgrade_rerolls_left == 0 and game._current_choices.size() == 3, "reroll refreshes choices once")
+	var second_offer_ids: Array[String] = []
+	for choice in game._current_choices:
+		second_offer_ids.append(str(choice.get("id", "")))
+	var overlaps_first: bool = false
+	for card_id in second_offer_ids:
+		if first_offer_ids.has(card_id):
+			overlaps_first = true
+	check(not overlaps_first, "free reroll avoids repeating the previous offering when alternatives exist")
 	game._on_upgrade_reroll()
-	check(game._upgrade_rerolls_left == 0, "second reroll in same offering is rejected")
+	check(game._upgrade_rerolls_left == 0 and arena.shop_mgr.abyss_credits == 0, "paid reroll is rejected without credits")
+	arena.shop_mgr.add_credits(100, false)
+	var credits_before: int = arena.shop_mgr.abyss_credits
+	game._levelup_lock_timer = 0.0
+	game._on_upgrade_reroll()
+	check(arena.shop_mgr.abyss_credits == credits_before - UpgradePoolPolicy.PAID_REROLL_BASE_COST, "paid reroll spends the configured base cost")
+	check(game._upgrade_reroll_cost == UpgradePoolPolicy.PAID_REROLL_BASE_COST + UpgradePoolPolicy.PAID_REROLL_STEP_COST, "paid reroll cost escalates after use")
+	check(game._current_choices.size() == 3, "paid reroll still refreshes three choices")
+	check(game.state == game.GameState.LEVEL_UP, "game stays on the card offering after reroll")
 	game._levelup_lock_timer = 0.0
 	game._on_upgrade_chosen(game._current_choices[0])
 	check(game.state == game.GameState.PLAYING, "choosing after reroll resumes gameplay")
+
+
+func _test_assist_steps() -> void:
+	check(is_equal_approx(SaveManager.assist_damage_mult_for(0), 0.70), "assist mode starts at 30% damage reduction")
+	check(is_equal_approx(SaveManager.assist_damage_mult_for(2), 0.60), "assist reduction steps down 5% per consecutive defeat")
+	check(is_equal_approx(SaveManager.assist_damage_mult_for(20), 0.50), "assist reduction caps at 50%")
+	clean_combat()
+	player.san = 50.0
+	player._san_route = PlayerActor.SanRoute.LIMINAL
+	player.assist_mode = true
+	SaveManager.assist_mode = true
+	SaveManager.assist_defeats = 2
+	check(approx(player.get_effective_damage_taken_mult(), 0.60, 0.001), "player damage taken uses the stepped assist multiplier")
+	SaveManager.assist_defeats = 0
+	SaveManager.assist_mode = false
+	player.assist_mode = false
 
 
 func _test_arena_combo_and_result() -> void:
