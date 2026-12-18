@@ -21,9 +21,9 @@ var enter_timer: float = 0.0
 var current_wave_title: String = ""
 var current_wave_is_elite: bool = false
 
-## 普通波次的血量曲线：只放大 HP，不动移速/伤害/失衡。
-## 首领波没有普通波血量，刷新援军按最后一波（×2.0）结算。
+## 默认血量曲线只放大 HP，不动移速/伤害/失衡。
 const HP_SCALE_PER_WAVE: float = 0.20
+const BOSS_KILL_CREDITS: int = 80
 
 
 func start_stage(p_stage_id: String = RoomLibrary.DEFAULT_STAGE_ID) -> RoomData:
@@ -41,14 +41,33 @@ func get_wave_difficulty() -> float:
 	return current_stage.difficulty_base + float(maxi(wave_number - 1, 0)) * current_stage.difficulty_per_wave
 
 
-## 波次越靠后杂兵血量越高：第 1 波 ×1.0，之后每波 +20%，第 6 波 ×2.0；
-## 首领波及援军封顶在最后一波，避免 Boss 波杂兵反超首领血量曲线。
 func get_wave_hp_scale() -> float:
-	if current_stage == null:
+	return resolve_wave_hp_scale(current_stage, wave_number)
+
+
+## 首领援军按默认曲线封顶（第 6 波 ×2.0），不继承任何脚本波的特殊倍率。
+static func resolve_wave_hp_scale(stage: RoomData, wave: int) -> float:
+	if stage == null or stage.waves.is_empty():
 		return 1.0
-	var last_normal_wave: int = maxi(total_waves - 1, 1)
-	var scaled_wave: int = clampi(wave_number, 1, last_normal_wave)
-	return 1.0 + float(scaled_wave - 1) * HP_SCALE_PER_WAVE
+	var index: int = clampi(wave - 1, 0, stage.waves.size() - 1)
+	var scale: float = 1.0 + float(index) * HP_SCALE_PER_WAVE
+	if wave > stage.waves.size():
+		return scale
+	return maxf(1.0, float(stage.waves[index].get("hp_scale", scale)))
+
+
+func get_kill_credits(was_boss: bool, was_elite: bool) -> int:
+	return resolve_kill_credits(current_stage, wave_number, was_boss, was_elite)
+
+
+static func resolve_kill_credits(stage: RoomData, wave: int, was_boss: bool, was_elite: bool) -> int:
+	if was_boss:
+		return BOSS_KILL_CREDITS
+	if was_elite:
+		return 24
+	if stage != null and wave >= 1 and wave <= stage.waves.size():
+		return int(stage.waves[wave - 1].get("mob_credits", 8))
+	return 8
 
 
 func get_header_text() -> String:

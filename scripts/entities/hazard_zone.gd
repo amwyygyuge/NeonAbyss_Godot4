@@ -65,11 +65,17 @@ func setup(pos: Vector2, p_radius: float, p_damage: float, p_delay: float, p_col
 	add_child(_zone_mesh)
 
 
+func detonate() -> void:
+	if _triggered:
+		return
+	_triggered = true
+	detonated.emit(self)
+
+
 func step_zone(delta: float) -> bool:
 	elapsed += delta
 	if not _triggered and elapsed >= delay:
-		_triggered = true
-		detonated.emit(self)
+		detonate()
 	if _triggered and elapsed >= delay + _fade_after:
 		return false
 

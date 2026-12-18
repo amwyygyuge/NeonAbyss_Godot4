@@ -5,7 +5,7 @@ extends Node3D
 ## - Unified Billboard Shader HP Bar (left-aligned HP + white delayed damage trail + gold stagger fill!)
 ## - Visceral melee hit reaction (hitstun, strong knockback, squash/stretch, recoil tilt, 2-phase white->crimson flash)
 ## - Clean gold (parryable) vs crimson (unblockable) attack telegraphs (body glow only, no ground ring/sound clutter)
-## - Stagger -> Executable [U] red-gold lock-on ring + spinning diamond, Bomber Bowling physics
+## - Stagger -> Executable [U] red-gold lock-on ring + spinning diamond
 
 signal boss_phase_changed(phase: int)
 ## 章节首领的幕推进广播（普通敌人从不发射）；`def` 是幕数据，含横幅文案。
@@ -25,11 +25,7 @@ const BOSS_PHASE2_PATTERN_CD: float = 1.05
 const BOSS_PATTERN_TELEGRAPH: float = 0.55
 const BOSS_PATTERN_TELEGRAPH_PHASE2: float = 0.48
 
-## 两套伤害通道分开缩放：接触只做走位税，预警招式才是真实威胁。
-const DIFFICULTY_CONTACT_SCALE: float = 0.18
 const DIFFICULTY_ATTACK_SCALE: float = 0.22
-## 接触税节拍：同一敌人 0.75s 内只结算一次，玩家侧另有 0.35s 全局无敌。
-const CONTACT_HIT_INTERVAL: float = 0.75
 ## 红色不可格挡突进比金色可弹反突进更疼。
 const LUNGE_DMG_MULT_PARRYABLE: float = 1.0
 const LUNGE_DMG_MULT_UNBLOCKABLE: float = 1.25
@@ -44,6 +40,19 @@ const EXEC_LOW_HP_RATIO: float = 0.20
 ## 金招最后 0.14 秒爆白闪，锚定按 [L] 弹反的精准拍点。
 const PARRY_FLASH_LEAD: float = 0.14
 const PARRY_FLASH_REACH := 105.0
+const LARVA_AI := "larva"
+const LARVA_RANGE := 120.0
+const LARVA_WINDUP := 0.42
+const LARVA_LUNGE := 0.15
+const LARVA_RECOVERY := 1.65
+const HUSK_RANGE := 155.0
+const HUSK_RED_EVERY := 3
+const HUSK_RECOVERY := 1.45
+const HUSK_LUNGE := 0.24
+const GOLD_WINDUP := 0.56
+const RED_WINDUP := 0.68
+const GOLD_STRIKE := "parryable"
+const RED_STRIKE := "unblockable"
 ## 未拿到攻击令牌的近战怪在外围环伺游走，不贴脸堆叠。
 const OUTER_ORBIT_MIN: float = 195.0
 const OUTER_ORBIT_MAX: float = 265.0
@@ -85,7 +94,6 @@ var execution_lock_timer: float = 0.0
 var stun_timer: float = 0.0
 var speed: float = 152.0
 var radius: float = 17.0
-var contact_damage: float = 5.0
 var attack_damage: float = 18.0
 var _flank_angle: float = 0.0
 var xp_value: int = 18
@@ -114,23 +122,15 @@ var lunge_hit_done: bool = false
 var lunge_parryable: bool = true
 var _attack_cycle: int = 0
 var _melee_cd: float = 0.0
-var _contact_cd: float = 0.0
 
 # 本局的古神协议与攻击节奏：由 `CombatArena._apply_run_modifiers` 在出生时注入。
 var protocols: ProtocolRules = ProtocolRules.new()
 var attack_rate_mult: float = 1.0
 var _placeholder_rig: PlaceholderRig = null
 
-# Bomber Bowling State
-var is_launched_bomb: bool = false
-var launch_vel: Vector2 = Vector2.ZERO
-var launch_timer: float = 0.0
-var _launch_trail_cd: float = 0.0
-
 var _shoot_cd: float = 2.0
 var _shoot_timer: float = 1.2
 var _preferred_dist: float = 280.0
-var _explosion_radius: float = 114.0
 
 # Visceral Hit Feedback States
 var _hit_flash: float = 0.0
@@ -196,7 +196,6 @@ func setup(id: String, spawn_pos: Vector2, difficulty_scale: float = 1.0) -> voi
 	speed = float(cfg["speed"]) * (1.0 + (difficulty_scale - 1.0) * 0.16)
 	radius = float(cfg["radius"])
 	var diff_span: float = difficulty_scale - 1.0
-	contact_damage = float(cfg["contact_damage"]) * (1.0 + diff_span * DIFFICULTY_CONTACT_SCALE)
 	attack_damage = float(cfg["attack_damage"]) * (1.0 + diff_span * DIFFICULTY_ATTACK_SCALE)
 	xp_value = int(cfg["xp"])
 	score_value = int(cfg["score"])
@@ -206,7 +205,6 @@ func setup(id: String, spawn_pos: Vector2, difficulty_scale: float = 1.0) -> voi
 	_shoot_timer = randf_range(0.55, _shoot_cd)
 	_melee_cd = randf_range(0.35, 0.95)
 	_preferred_dist = float(cfg.get("preferred_dist", 280.0))
-	_explosion_radius = float(cfg.get("explosion_radius", 114.0))
 	_anim_fps = float(cfg.get("anim_fps", 56.0))
 	_anim_frame_f = randf_range(0.0, 60.0)
 
@@ -576,6 +574,27 @@ func _build_charge_orb() -> void:
 	add_child(_charge_orb)
 
 
+static func _create_sector_mesh(radius_m: float, arc_rad: float) -> ArrayMesh:
+	const SEGMENTS := 18
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half := arc_rad * 0.5
+	for i in range(SEGMENTS):
+		var a0 := lerpf(-half, half, float(i) / SEGMENTS)
+		var a1 := lerpf(-half, half, float(i + 1) / SEGMENTS)
+		st.set_normal(Vector3.UP)
+		st.add_vertex(Vector3.ZERO)
+		st.add_vertex(Vector3(cos(a0) * radius_m, 0.0, sin(a0) * radius_m))
+		st.add_vertex(Vector3(cos(a1) * radius_m, 0.0, sin(a1) * radius_m))
+	return st.commit()
+
+
+func _set_telegraph_fill(progress: float) -> void:
+	var strip_len := (_tele_ground_bg.mesh as PlaneMesh).size.x
+	_tele_ground_fill.scale = Vector3(progress, 1.0, 1.0)
+	_tele_ground_fill.position.x = strip_len * progress * 0.5
+
+
 func _build_telegraph_visuals() -> void:
 	# 地面攻击轨（近战突进预警：底条标出攻击方向与射程，内条随蓄力进度向前填充）
 	_tele_ground_root = Node3D.new()
@@ -620,7 +639,7 @@ func _build_telegraph_visuals() -> void:
 
 
 func can_lethal_execute() -> bool:
-	if hp <= 0.0 or is_launched_bomb or is_boss:
+	if hp <= 0.0 or is_boss:
 		return false
 	return hp <= max_hp * execute_threshold_ratio
 
@@ -648,7 +667,7 @@ func on_damage_applied(_arena: Node) -> void:
 
 
 func is_executable() -> bool:
-	if hp <= 0.0 or is_launched_bomb or execution_lock_timer > 0.0 or is_damage_immune():
+	if hp <= 0.0 or execution_lock_timer > 0.0 or is_damage_immune():
 		return false
 	if staggered_timer > 0.0:
 		return true
@@ -673,12 +692,7 @@ func apply_stun(duration: float = 2.2) -> void:
 	if hp <= 0.0:
 		return
 	stun_timer = maxf(stun_timer, duration)
-	telegraph_timer = 0.0
-	telegraph_kind = ""
-	_pending_boss_pattern = -1
-	lunge_timer = 0.0
-	lunge_hit_done = true
-	_refresh_bars()
+	_cancel_attack()
 
 
 ## 教程专用复位：同一只机偶在四节课间复用，避免反复生成/销毁。
@@ -706,7 +720,6 @@ func setup_training(lesson: String, spawn_pos: Vector2, hp_value: float, stagger
 	_melee_cd = 0.85
 	_attack_cycle = 0
 	attack_damage = 0.0
-	contact_damage = 0.0
 	_refresh_bars()
 
 
@@ -748,23 +761,17 @@ func add_stagger(amount: float) -> bool:
 func force_stagger(duration: float = 3.5) -> void:
 	stagger = max_stagger
 	staggered_timer = maxf(staggered_timer, duration)
+	_cancel_attack()
+
+
+func _cancel_attack() -> void:
 	telegraph_timer = 0.0
 	telegraph_kind = ""
+	_deep_one_combo_left = 0
 	_pending_boss_pattern = -1
 	lunge_timer = 0.0
 	lunge_hit_done = true
 	_refresh_bars()
-
-
-func launch_as_bomb(dir: Vector2, launch_speed: float = 740.0) -> void:
-	if ai_type != "bomber" or is_launched_bomb:
-		return
-	is_launched_bomb = true
-	launch_vel = dir.normalized() * launch_speed
-	launch_timer = 0.52
-	staggered_timer = 0.0
-	telegraph_timer = 0.0
-	lunge_timer = 0.0
 
 
 func apply_cryo(duration: float = 4.0) -> void:
@@ -778,6 +785,11 @@ func apply_drone_slow(duration: float = 1.8) -> void:
 func apply_bleed(dps: float, duration: float = 3.0) -> void:
 	bleed_dps = maxf(bleed_dps, dps)
 	bleed_timer = maxf(bleed_timer, duration)
+
+
+## 直接伤害和持续伤害共用同一条血量规则，保证首领终结窗口不会被流血跳过。
+func _lose_hp(amount: float) -> void:
+	hp -= amount
 
 
 func take_damage(
@@ -799,7 +811,7 @@ func take_damage(
 	# 首领失衡窗口只吃 1.10 倍：一次弹反 + 轨道炮无法直接打空血条；杂兵保留完整 1.28 处决窗口。
 	var stagger_hit_mult: float = ((1.10 if is_boss else 1.28) if staggered_timer > 0.0 else 1.0)
 	var final_dmg: float = amount * armor_mult * stagger_hit_mult
-	hp -= final_dmg
+	_lose_hp(final_dmg)
 	hit_received.emit(amount)
 	_hp_trail_delay = 0.14
 
@@ -816,11 +828,11 @@ func take_damage(
 		_hit_squash = Vector2(1.36, 0.70) if is_heavy_melee else Vector2(1.24, 0.80)
 		_hit_tilt_z = clampf(_hit_tilt_z + tilt_sign * (0.52 if is_heavy_melee else 0.34), -0.62, 0.62)
 
-	if not is_boss and not is_launched_bomb:
+	if not is_boss:
 		var kb_scale: float = 0.55 if ai_type == "elite_reaper" else 1.0
 		_knockback = (_knockback * 0.35 + dir_n * (kb_force * kb_scale)).limit_length(640.0)
 
-	if hitstun_dur > 0.0 and hp > 0.0 and not is_boss and not is_launched_bomb:
+	if hitstun_dur > 0.0 and hp > 0.0 and not is_boss:
 		var stun_mult: float = 0.45 if ai_type == "elite_reaper" else 1.0
 		_hitstun_timer = maxf(_hitstun_timer, hitstun_dur * stun_mult)
 
@@ -865,16 +877,6 @@ func _flank_approach(nav_dir: Vector2, dist: float) -> Vector2:
 	return nav_dir.rotated(_flank_angle)
 
 
-## 接触税入口：由竞技场在物理重叠时调用。玩家侧决定是否轻量受击。
-func try_contact_hit(player: PlayerActor, arena: Node) -> bool:
-	if _contact_cd > 0.0 or is_launched_bomb or contact_damage <= 0.0:
-		return false
-	if not player.take_contact_damage(contact_damage, self, arena):
-		return false
-	_contact_cd = CONTACT_HIT_INTERVAL
-	return true
-
-
 func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: Node) -> bool:
 	_time += delta
 	if _hit_flash > 0.0:
@@ -883,8 +885,6 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 		_hit_shake_timer = maxf(0.0, _hit_shake_timer - delta)
 	if _melee_cd > 0.0:
 		_melee_cd -= cadence_delta(delta)
-	if _contact_cd > 0.0:
-		_contact_cd = maxf(0.0, _contact_cd - delta)
 	if execution_lock_timer > 0.0:
 		execution_lock_timer = maxf(0.0, execution_lock_timer - delta)
 	if cryo_timer > 0.0:
@@ -894,7 +894,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 	if bleed_timer > 0.0:
 		bleed_timer = maxf(0.0, bleed_timer - delta)
 		if not is_damage_immune():
-			hp -= bleed_dps * delta
+			_lose_hp(bleed_dps * delta)
 			_refresh_bars()
 			if hp <= 0.0:
 				arena.call("_on_enemy_killed", self, Vector2.RIGHT, false)
@@ -910,29 +910,6 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 		elif _hp_trail_ratio > cur_hp_r:
 			_hp_trail_ratio = maxf(cur_hp_r, _hp_trail_ratio - delta * 1.35)
 		_refresh_bars()
-
-	# Launched Bomber Bowling!
-	if is_launched_bomb:
-		launch_timer -= delta
-		pos2d += launch_vel * delta
-		_launch_trail_cd -= delta
-		if _launch_trail_cd <= 0.0 and arena.get("vfx") != null:
-			_launch_trail_cd = 0.028
-			arena.get("vfx").spawn_burst(pos2d, Color(1.0, 0.52, 0.12, 1.0), 4, 40.0, 140.0, 4.0)
-		var room_half_b: Vector2 = arena.get("stage").current_half_size if arena.get("stage") != null else GameData.ARENA_HALF_SIZE
-		var bound_b: Vector2 = room_half_b - Vector2(radius + 12.0, radius + 12.0)
-		var hit_wall: bool = absf(pos2d.x) >= bound_b.x or absf(pos2d.y) >= bound_b.y
-		if not hit_wall and arena.get("stage") != null and arena.get("stage").point_in_wall(pos2d, radius * 0.7):
-			hit_wall = true
-		var hit_peer: bool = bool(arena.call("check_launched_bomber_collision", self))
-		if hit_peer or hit_wall or launch_timer <= 0.0:
-			arena.call("detonate_launched_bomber", self)
-			return false
-		position = Arena3DStage.to_world(pos2d, 0.0)
-		if _sprite != null:
-			_sprite.modulate = Color(3.2, 1.45, 0.35, 1.0)
-			_sprite.rotation.z += delta * 18.0
-		return true
 
 	# 失衡窗口：标记可触发 [U]（>20%血破防重创+晕眩；<=20%血直接斩杀）。
 	if staggered_timer > 0.0:
@@ -1004,6 +981,8 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 				arena.get("vfx").spawn_impact_star(pos2d, Color(1.0, 0.98, 0.88, 1.0), 1.35 if is_boss else 0.95, 0.09, _bar_base_y + 0.34)
 		if telegraph_timer <= 0.0:
 			_execute_telegraphed_attack(player_pos, dir, arena)
+			if hp <= 0.0:
+				return false
 			if lunge_timer <= 0.0 and _has_attack_token and arena.has_method("release_attack_token"):
 				arena.call("release_attack_token", self)
 		else:
@@ -1012,19 +991,15 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 		return true
 
 	match ai_type:
-		"chaser":
-			if dist <= 155.0 and _melee_cd <= 0.0 and _try_request_token(arena, false):
-				_attack_cycle += 1
-				var is_red_unblock: bool = (_attack_cycle % 3 == 0)
-				_begin_telegraph(0.68 if is_red_unblock else 0.56, "unblockable" if is_red_unblock else "parryable", dir, arena)
-				_melee_cd = 1.45
+		"chaser", LARVA_AI:
+			var reach := LARVA_RANGE if ai_type == LARVA_AI else HUSK_RANGE
+			if dist <= reach and _melee_cd <= 0.0 and _try_request_token(arena, false):
+				_begin_rush(dir, arena)
 			else:
 				_step_melee_positioning(nav_dir, dir, dist, aggro_mult, delta, arena)
 		"bomber":
-			pos2d += _flank_approach(nav_dir, dist) * get_move_speed() * aggro_mult * delta
-			if dist <= _explosion_radius * 0.56:
-				arena.call("spawn_hazard_zone", pos2d, _explosion_radius, attack_damage, 0.52, Color(1.0, 0.45, 0.08, 1.0))
-				return false
+			if not is_staggered() and not _try_begin_special(dir, arena):
+				pos2d += _flank_approach(nav_dir, dist) * get_move_speed() * aggro_mult * delta
 		"shooter":
 			if dist > _preferred_dist + 40.0:
 				pos2d += nav_dir * get_move_speed() * delta
@@ -1039,17 +1014,14 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 				_attack_cycle += 1
 				_begin_telegraph(0.52, "parryable", dir, arena)
 		"hazard_caster":
-			if dist > _preferred_dist:
-				pos2d += nav_dir * get_move_speed() * delta
 			_shoot_timer -= cadence_delta(delta) * aggro_mult
-			if _shoot_timer <= 0.0 and _try_request_token(arena, true):
-				_shoot_timer = _shoot_cd
-				_begin_telegraph(0.54, "unblockable", dir, arena)
+			if not is_staggered() and not _try_begin_special(dir, arena) and dist > _preferred_dist:
+				pos2d += nav_dir * get_move_speed() * delta
 		"elite_reaper":
 			if dist <= 172.0 and _melee_cd <= 0.0 and _try_request_token(arena, false):
 				_attack_cycle += 1
 				var red_cleave: bool = (_attack_cycle % 2 == 0)
-				_begin_telegraph(0.68 if red_cleave else 0.56, "unblockable" if red_cleave else "parryable", dir, arena)
+				_begin_telegraph(RED_WINDUP if red_cleave else GOLD_WINDUP, RED_STRIKE if red_cleave else GOLD_STRIKE, dir, arena)
 				_melee_cd = 1.55
 			else:
 				_step_melee_positioning(nav_dir, dir, dist, aggro_mult, delta, arena)
@@ -1065,7 +1037,7 @@ func step_enemy(delta: float, player_pos: Vector2, madness_ratio: float, arena: 
 				if _deep_one_ripple_cd <= 0.0 and arena.get("vfx") != null:
 					_deep_one_ripple_cd = 0.34
 					arena.get("vfx").spawn_ring(pos2d, 4.0, 26.0, Color(0.18, 0.96, 0.78, 0.75), 0.35, 2.0)
-			if _deep_one_combo_left > 0 and _melee_cd <= 0.0:
+			if _deep_one_combo_left > 0 and _melee_cd <= 0.0 and _try_request_token(arena, false):
 				_deep_one_combo_left -= 1
 				_deep_one_stealthed = false
 				_begin_telegraph(0.38, "parryable", dir, arena)
@@ -1115,6 +1087,39 @@ func _step_training(delta: float, dir: Vector2, dist: float, arena: Node) -> voi
 	_melee_cd = 2.35
 
 
+func _try_begin_special(_dir: Vector2, _arena: CombatArena) -> bool:
+	return false
+
+
+func can_parry_windup(player_pos: Vector2) -> bool:
+	const BOSS_SWEEP := "boss_tentacle_sweep"
+	const BOSS_SWEEP_REACH := 235.0
+	if telegraph_ranged or telegraph_timer <= 0.0 or telegraph_timer > PARRY_FLASH_LEAD:
+		return false
+	match telegraph_kind:
+		GOLD_STRIKE:
+			return _in_parry_range(player_pos)
+		BOSS_SWEEP:
+			return pos2d.distance_to(player_pos) <= BOSS_SWEEP_REACH
+		_:
+			return false
+
+
+func _in_parry_range(player_pos: Vector2) -> bool:
+	return pos2d.distance_to(player_pos) <= PARRY_FLASH_REACH + radius
+
+
+func _begin_rush(dir: Vector2, arena: Node) -> void:
+	if ai_type == LARVA_AI:
+		_begin_telegraph(LARVA_WINDUP, GOLD_STRIKE, dir, arena)
+		_melee_cd = LARVA_RECOVERY
+		return
+	_attack_cycle += 1
+	var is_red := _attack_cycle % HUSK_RED_EVERY == 0
+	_begin_telegraph(RED_WINDUP if is_red else GOLD_WINDUP, RED_STRIKE if is_red else GOLD_STRIKE, dir, arena)
+	_melee_cd = HUSK_RECOVERY
+
+
 func _try_request_token(arena: Node, is_ranged: bool) -> bool:
 	if arena == null or not arena.has_method("try_acquire_attack_token"):
 		return true
@@ -1158,7 +1163,6 @@ func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node)
 			lunge_timer = 0.22
 			lunge_hit_done = false
 			lunge_parryable = true
-			lunge_dir = dir
 		"brood_caster":
 			AudioSfx.play("enemy_shoot", 0.08, -1.0)
 			for bi in range(-1, 2):
@@ -1179,11 +1183,11 @@ func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node)
 				if pos2d.distance_to(player_pos) <= 215.0:
 					arena.call("resolve_enemy_melee_attack", self, attack_damage, dir, true)
 					lunge_hit_done = true
-		"chaser":
-			lunge_timer = 0.24
+		"chaser", LARVA_AI:
+			# 出手沿地面预警轨推进，侧移成功后不会被瞬间转向追上。
+			lunge_timer = LARVA_LUNGE if ai_type == LARVA_AI else HUSK_LUNGE
 			lunge_hit_done = false
-			lunge_parryable = (kind != "unblockable")
-			lunge_dir = dir.normalized()
+			lunge_parryable = kind == GOLD_STRIKE
 		"shooter":
 			AudioSfx.play("enemy_shoot", 0.12, 0.0)
 			var muzzle_p: Vector2 = pos2d + dir * (radius * 0.95)
@@ -1203,17 +1207,11 @@ func _execute_telegraphed_attack(player_pos: Vector2, dir: Vector2, arena: Node)
 				for i in range(-1, 2):
 					var shot_d: Vector2 = dir.rotated(float(i) * 0.21)
 					arena.call("spawn_projectile", muzzle_p, shot_d, 315.0, attack_damage, col_r, false, 7.6, 0, 3.8, false, 0.0, 12.0, false, "eyeball_bolt")
-		"hazard_caster":
-			var lead_pos: Vector2 = player_pos + Vector2(randf_range(-28.0, 28.0), randf_range(-28.0, 28.0))
-			if arena.get("vfx") != null:
-				arena.get("vfx").spawn_ring(pos2d, 10.0, 48.0, GameData.COLOR_ABYSS_PURPLE, 0.24, 2.5)
-			arena.call("spawn_hazard_zone", lead_pos, 84.0, attack_damage, 0.86, GameData.COLOR_ABYSS_PURPLE)
 		"elite_reaper":
-			if kind == "parryable" or pos2d.distance_to(player_pos) <= 195.0:
+			if not telegraph_ranged:
 				lunge_timer = 0.28
 				lunge_hit_done = false
-				lunge_parryable = (kind == "parryable")
-				lunge_dir = dir.normalized()
+				lunge_parryable = (kind == GOLD_STRIKE)
 			else:
 				AudioSfx.play("enemy_shoot", 0.10, 2.0)
 				if arena.get("vfx") != null:
@@ -1336,10 +1334,7 @@ func _clamp_and_sync_visuals(delta: float, dir: Vector2, arena: Node) -> void:
 			_tele_ground_bg_mat.albedo_color = Color(base_col.r, base_col.g, base_col.b, 0.30 if is_gold_tele else 0.38)
 			var fill_c: Color = Color(1.0, 0.98, 0.88, 0.92) if in_beat else Color(base_col.r * 1.35, base_col.g * 1.35, base_col.b * 1.35, 0.68 + tele_prog * 0.24)
 			_tele_ground_fill_mat.albedo_color = fill_c
-			var strip_len: float = (_tele_ground_bg.mesh as PlaneMesh).size.x
-			var fill_scale: float = maxf(0.06, tele_prog)
-			_tele_ground_fill.scale = Vector3(fill_scale, 1.0, 1.0)
-			_tele_ground_fill.position.x = strip_len * fill_scale * 0.5
+			_set_telegraph_fill(maxf(0.06, tele_prog))
 
 	if _placeholder_rig != null:
 		_placeholder_rig.update_visuals(

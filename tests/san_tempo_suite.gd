@@ -89,6 +89,99 @@ func clean_combat() -> void:
 	arena._slowmo_timer = 0.0
 
 
+func _test_combat_drift() -> void:
+	clean_combat()
+	player.apply_upgrade(get_upgrade("cyber_parry_arc"))
+	for _i in range(12):
+		player.on_parry_success()
+	check(player.san > 75.0 and player.san < 85.0, "a dozen parries after a Cyber pick still leave room for another chip")
+	var before_slice: float = player.san
+	arena.spawn_projectile(Vector2(55, 0), Vector2.LEFT, 1.0, 1.0, Color.RED, false, 4.0, 0, 3.0, false, 0.0)
+	arena.perform_melee_slash(Vector2.ZERO, Vector2.RIGHT, 92.0, 1.5, 1.0, 20.0, false, Color.CYAN, Color.WHITE, true)
+	check(player.san > before_slice and player.san < before_slice + 0.4, "slicing a bullet near the Cyber extreme gives a small SAN gain")
+	var before_chip: float = player.san
+	player.apply_upgrade(get_upgrade("cyber_gunblade_core"))
+	check(is_equal_approx(player.san, before_chip + 15.0), "deliberate picks keep their full SAN swing near the extreme")
+
+	clean_combat()
+	player.restore_san_state(35.0)
+	for _i in range(12):
+		player.invuln_timer = 0.0
+		player.take_damage(1.0, arena, false)
+	check(player.san > 18.0 and player.san < 24.0, "repeated direct hits deepen Frenzy without bottoming out")
+	for start in [80.0, 20.0]:
+		clean_combat()
+		player.restore_san_state(start)
+		player.fill_overdrive()
+		player.queue_action_press(PlayerActor.PRESS_OVERDRIVE)
+		player.step_player(0.016, arena)
+		check(is_equal_approx(player.san, 81.6 if start > 50.0 else 17.6), "both overdrives respect the remaining SAN headroom at %d" % start)
+
+	clean_combat()
+	player.restore_san_state(80.0)
+	player.take_damage(1.0, arena, false)
+	check(is_equal_approx(player.san, 80.0) and player._cyber_firewall_cd > 0.0, "damping keeps the first direct hit eligible for Firewall")
+	player.invuln_timer = 0.0
+	player.take_damage(1.0, arena, false)
+	check(is_equal_approx(player.san, 78.0), "reversing direction after Firewall uses the center rate")
+	player.restore_san_state(99.9)
+	player.on_parry_success()
+	check(is_equal_approx(player.san, 100.0), "sustained combat can still reach maximum SAN")
+	player.restore_san_state(0.1)
+	player.invuln_timer = 0.0
+	player.take_damage(1.0, arena, false)
+	check(is_zero_approx(player.san), "sustained combat can still reach zero SAN")
+
+
+func _test_route_actions() -> void:
+	clean_combat()
+	player.restore_san_state(80.0)
+	player.weapon_mount.melee_cooldown = 0.3
+	player.weapon_mount.sidearm_cooldown = 0.5
+	player.on_parry_success(arena)
+	player.sidearm_ammo = 0.0
+	check(player.weapon_mount.trigger_sidearm_fire(Vector2.RIGHT, player, arena), "Cyber parry immediately fires through cooldown and an empty magazine")
+	player.weapon_mount.sidearm_cooldown = 0.0
+	check(not player.weapon_mount.trigger_sidearm_fire(Vector2.RIGHT, player, arena), "one parry buys exactly one free countershot")
+	player.weapon_mount.melee_cooldown = 0.3
+	player.on_parry_success(arena)
+	check(player.weapon_mount.trigger_katana_combo(1, false, false, Vector2.RIGHT, player, arena), "Cyber parry cancels melee recovery for an immediate blade counter")
+	player.sidearm_ammo = 0.0
+	check(not player.weapon_mount.trigger_sidearm_fire(Vector2.RIGHT, player, arena), "a blade counter spends the same free-shot opportunity")
+
+	clean_combat()
+	player.overdrive_mode = PlayerActor.OverdriveMode.HYPERCLOCK
+	player.overdrive_timer = 2.0
+	player.on_parry_success(arena)
+	player.sidearm_ammo = 0.0
+	check(not player.weapon_mount.trigger_sidearm_fire(Vector2.RIGHT, player, arena), "Hyperclock alone does not borrow Cyber's ammo waiver")
+
+	for thrust in [false, true]:
+		clean_combat()
+		player.restore_san_state(25.0)
+		if thrust:
+			player.unlock_run_action("act_dash_thrust")
+		player.try_phase_dash(Vector2.RIGHT, arena)
+		player.step_player(PlayerActor.PHASE_DASH_DURATION, arena)
+		arena._spawn_enemy("cyber_husk", player.pos2d + Vector2.RIGHT * 36.0, 1.0)
+		var remaining: float = player._dash_cd_timer - 0.01
+		player.queue_melee_attack()
+		player.step_player(0.01, arena)
+		player.weapon_mount.step_pending_melee(0.1)
+		check(is_equal_approx(player._dash_cd_timer, remaining * 0.5), "Abyss rush halves remaining dash cooldown on hit, thrust=%s" % str(thrust))
+		player.on_melee_hit(arena)
+		check(is_equal_approx(player._dash_cd_timer, remaining * 0.5), "the same dash cannot refund multiple hits")
+
+	clean_combat()
+	player.restore_san_state(25.0)
+	player.try_phase_dash(Vector2.RIGHT, arena)
+	player.step_player(PlayerActor.PHASE_DASH_DURATION, arena)
+	player.step_player(PlayerActor.DASH_FOLLOWUP_WINDOW + 0.01, arena)
+	var late_cd: float = player._dash_cd_timer
+	player.on_melee_hit(arena)
+	check(late_cd > 0.0 and is_equal_approx(player._dash_cd_timer, late_cd), "a late melee hit cannot refund a missed rush")
+
+
 func _run() -> void:
 	SaveManager.profile_path = TEST_SAVE
 	SaveManager.combat_tutorial_completed = true
@@ -340,6 +433,8 @@ func _run() -> void:
 	check(is_equal_approx(player.guard_energy, player.max_guard_energy) and is_equal_approx(player.sidearm_ammo, 40.0), "supply_san_cyber refills guard and adds +30 ammo")
 
 	# --- 9. No SAN pickup drops on kill + Route-aligned SAN economy & anti-drift guardrails ---
+	_test_combat_drift()
+	_test_route_actions()
 	clean_combat()
 	var saw_san_pickup: bool = false
 	for _k in range(120):
@@ -364,7 +459,7 @@ func _run() -> void:
 	var exec_t: EnemyActor = arena._spawn_enemy("cyber_husk", Vector2(90, 0), 1.0)
 	exec_t.force_stagger()
 	player._perform_flash_execute(exec_t, arena)
-	check(is_equal_approx(player.san, san_low_0 - 5.0), "flash execution in ABYSS_FRENZY drains -5 SAN to deepen frenzy")
+	check(is_equal_approx(player.san, san_low_0 - 0.75), "Abyss execution at SAN 15 deepens Frenzy by only 0.75")
 
 	# 深渊 Boss 战：提高嗜血频率/治疗量，并让 Boss 处决额外回血。
 	clean_combat()
@@ -402,7 +497,7 @@ func _run() -> void:
 	var exec_hyper: EnemyActor = arena._spawn_enemy("cyber_husk", Vector2(95, 0), 1.0)
 	exec_hyper.force_stagger()
 	player._perform_flash_execute(exec_hyper, arena)
-	check(is_equal_approx(player.san, san_abyss_hyper - 5.0), "HYPERCLOCK execution in ABYSS_FRENZY still drains SAN")
+	check(player.san < san_abyss_hyper and player.san > san_abyss_hyper - 1.5, "Abyss execution bypasses Hyperclock immunity but retains the SAN taper")
 	# High-SAN continuous gaze tick is halved and does NOT burn the 8s discrete Firewall CD
 	clean_combat()
 	player.modify_san(30.0, true) # 50 -> 80 CYBER_SYNC

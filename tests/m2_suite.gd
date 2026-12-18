@@ -32,6 +32,100 @@ func step_boss(boss: EnemyActor, seconds: float, player_pos: Vector2) -> void:
 		boss.step_enemy(slice, player_pos, 0.0, arena)
 		remaining -= slice
 
+const CAST_STEP := 0.01
+const HOST_DISTANCE := 300.0
+const HOST_ID := "tentacle_host"
+
+
+func _begin_host_cast(offset: Vector2) -> EnemyActor:
+	var host := arena._spawn_enemy(HOST_ID, player.pos2d + offset, 1.0)
+	host._shoot_timer = 0.0
+	host._melee_cd = 0.0
+	host.step_enemy(CAST_STEP, player.pos2d, 0.0, arena)
+	check(host.telegraph_timer > 0.0 and arena._hazards.is_empty(), "host warns before striking")
+	return host
+
+
+func _test_host_casts() -> void:
+	clean()
+	var offset := Vector2.LEFT * HOST_DISTANCE
+	var host := _begin_host_cast(offset)
+	host.force_stagger()
+	host.step_enemy(host.telegraph_duration, player.pos2d, 0.0, arena)
+	check(arena._hazards.is_empty(), "breaking posture cancels an uncommitted cast")
+
+	clean()
+	player.move_intent = Vector2.UP
+	host = _begin_host_cast(offset)
+	host.step_enemy(host.telegraph_duration, player.pos2d, 0.0, arena)
+	check(arena._hazards.size() == 2, "distant host blocks two positions")
+	var first := arena._hazards.front() as HazardZone
+	var lead := arena._hazards.back() as HazardZone
+	check(first.pos2d == player.pos2d and lead.pos2d.y < first.pos2d.y and first.delay < lead.delay, "second strike leads movement with a longer warning")
+	var hp_before := player.hp
+	player.pos2d += Vector2.RIGHT * HOST_DISTANCE
+	first.step_zone(first.delay)
+	lead.step_zone(lead.delay)
+	check(player.hp == hp_before, "sidestepping escapes both locked markers")
+
+	clean()
+	player.pos2d = Vector2.RIGHT * (arena.stage.current_half_size.x - player.radius)
+	player.move_intent = Vector2.RIGHT
+	host = _begin_host_cast(offset)
+	host.step_enemy(host.telegraph_duration, player.pos2d, 0.0, arena)
+	lead = arena._hazards.back()
+	check(lead.pos2d.x + lead.radius < player.pos2d.x, "wall-facing lead lands inside the room away from the first strike")
+
+	clean()
+	host = _begin_host_cast(Vector2.LEFT * 90.0)
+	check(host.telegraph_kind == EnemyActor.GOLD_STRIKE and not host.telegraph_ranged, "host opens at close range with a gold melee swing")
+	host.step_enemy(host.telegraph_duration, player.pos2d, 0.0, arena)
+	check(player.hp < hp_before and arena._hazards.is_empty(), "sweep hits immediately without spawning ground damage")
+	hp_before = player.hp
+	player.invuln_timer = 0.0
+	host.step_enemy(1.5, player.pos2d, 0.0, arena)
+	check(host.telegraph_kind == EnemyActor.RED_STRIKE, "staying close provokes a red slam after the swing")
+	host.step_enemy(host.telegraph_duration, player.pos2d, 0.0, arena)
+	var slam := arena._hazards.front() as HazardZone
+	check(arena._hazards.size() == 1 and slam.pos2d == host.pos2d and slam.radius > 90.0, "close host slams around itself")
+	slam.step_zone(slam.delay - CAST_STEP)
+	check(player.hp == hp_before, "standing on the telegraph does not inflict damage")
+	slam.step_zone(CAST_STEP * 2.0)
+	check(player.hp < hp_before, "slam inflicts damage on detonation")
+
+
+func _test_melee_warnings() -> void:
+	const SWEEP_ORIGIN := Vector2.RIGHT * 150.0
+	clean()
+	var host := _begin_host_cast(SWEEP_ORIGIN)
+	player.aim_dir = Vector2.RIGHT
+	host.step_enemy(host.telegraph_duration - CAST_STEP, player.pos2d, 0.0, arena)
+	check(arena.sweep_active_parry(player.pos2d, 46.0) == 1 and host.is_staggered(), "white flash parry stops the sweep at its outer edge")
+	clean()
+	host = _begin_host_cast(SWEEP_ORIGIN)
+	player.pos2d = host.pos2d + Vector2.RIGHT * 70.0
+	var hp_before := player.hp
+	host.step_enemy(host.telegraph_duration, player.pos2d, 0.0, arena)
+	check(player.hp == hp_before, "moving behind the host evades its committed swing")
+	const CLOSE := Vector2.LEFT * 85.0
+	const FAR := Vector2.LEFT * 320.0
+	clean()
+	var larva := target(CLOSE, "spawn_larva")
+	larva._melee_cd = 0.0
+	larva.step_enemy(CAST_STEP, player.pos2d, 0.0, arena)
+	check(larva.telegraph_kind == "parryable" and larva.telegraph_duration < EnemyActor.GOLD_WINDUP, "larvae announce a quicker parryable bite")
+	var lane := larva.lunge_dir
+	larva.step_enemy(larva.telegraph_duration, Vector2.UP * 150.0, 0.0, arena)
+	check(larva.lunge_timer > 0.0 and larva.lunge_dir == lane, "sidestepping does not rotate a committed rush")
+	clean()
+	var reaper := target(FAR, "abyss_reaper")
+	reaper._shoot_timer = 0.0
+	reaper.step_enemy(CAST_STEP, player.pos2d, 0.0, arena)
+	check(reaper.telegraph_ranged, "distant reaper warns of a ranged attack")
+	reaper.step_enemy(reaper.telegraph_duration, reaper.pos2d - CLOSE, 0.0, arena)
+	check(reaper.lunge_timer <= 0.0 and not arena._projectiles.is_empty(), "moving close does not turn the volley into an unexpected lunge")
+
+
 func clean() -> void:
 	arena._clear_entities()
 	player.reset_for_run()
@@ -162,6 +256,8 @@ func _run() -> void:
 	arena.fire_rail_laser(Vector2.ZERO, Vector2.RIGHT, 600, 30, 100, false)
 	check(m.canisters[0].launched, "rail kicks canister")
 
+	_test_host_casts()
+	_test_melee_warnings()
 	# New AI + brood eggs, wave cannot clear before egg resolution
 	clean()
 	var deep: EnemyActor = target(Vector2(300, 0), "deep_one_raider")
@@ -172,7 +268,7 @@ func _run() -> void:
 	deep.step_enemy(0.01, Vector2.ZERO, 0, arena)
 	check(deep.telegraph_kind == "parryable" and deep._deep_one_combo_left == 1, "deep one two-hit gold lunge")
 	arena.on_player_parry_melee(Vector2.ZERO, deep, Vector2.RIGHT)
-	check(deep.is_staggered(), "deep one one parry full break")
+	check(deep.is_staggered() and deep._deep_one_combo_left == 0, "parrying a deep one breaks posture and cancels the second strike")
 	clean()
 	var brood: EnemyActor = target(Vector2(150, 0), "star_spawn_brood")
 	arena._on_enemy_killed(brood)

@@ -1,6 +1,6 @@
 extends Node
 
-## 平衡基准套件：验证遥测、接触伤害，并输出可比较的 DPS / 难度系数 / 预计时长。
+## 平衡基准套件：验证遥测、身体推挤，并输出可比较的 DPS / 难度系数 / 预计时长。
 ## 这是静态参考模型；真实对局数据由 user://balance_runs.jsonl 累积。
 
 var checks: int = 0
@@ -49,7 +49,7 @@ func _run() -> void:
 	_test_telemetry_semantics()
 	_test_pacing_targets()
 	_test_telemetry_calibration()
-	_test_contact_damage()
+	_test_body_overlap()
 
 	BalanceAnalyzer.make_reference_player(player)
 	var stage: RoomData = arena.director.current_stage
@@ -73,6 +73,14 @@ func _run() -> void:
 	check(float(abyss["estimated_duration_sec"]) < float(cyber["estimated_duration_sec"]), "Abyss reference clears faster than Cyber")
 	check(is_finite(float(cyber["waves"][0]["difficulty_coefficient"])), "difficulty coefficient is finite")
 
+	for reference in [cyber, liminal, abyss]:
+		var seconds := float(reference.waves[4].clear_time)
+		check(BalanceTargets.wave_clear_status(seconds, false) == BalanceTargets.STATUS_IN_RANGE, "swarm stays in the normal clear window at reference DPS")
+	_test_wave_five_swarm(liminal["waves"][4])
+	const PRE_SWARM_XP := 659
+	const PRE_SWARM_SCORE := 2255
+	var swarm: Dictionary = liminal["waves"][4]
+	check(swarm.xp == PRE_SWARM_XP and swarm.score == PRE_SWARM_SCORE, "swarm preserves progression and base score going into the elite wave")
 	_test_terminal_normalization()
 	_test_elite_surge_gate()
 	_test_balance_adjustments()
@@ -394,34 +402,66 @@ func _fake_record(source: String, continuation: bool, victory: bool, duration: f
 	}
 
 
-func _test_contact_damage() -> void:
+func _test_body_overlap() -> void:
+	const FRAME := 0.016
+	const STUN := 3.0
+	const FRAMES := 55
+	arena.director.state = RunDirector.StageState.COMBAT
+	arena.active = true
+	for id in GameData.ENEMIES:
+		arena._clear_entities()
+		player.reset_for_run()
+		player.invuln_timer = 0.0
+		var enemy := arena._spawn_enemy(id, player.pos2d, 1.0)
+		enemy.apply_stun(STUN)
+		var initial_hp := player.hp
+		for frame in range(FRAMES):
+			player.pos2d = Vector2.ZERO
+			enemy.pos2d = player.pos2d
+			arena._process(FRAME)
+		check(player.pos2d.distance_to(enemy.pos2d) > 0.0, "%s physically separates on overlap" % id)
+		check(player.hp == initial_hp and player.san == PlayerActor.SAN_INITIAL, "%s sustained body overlap has no damage" % id)
 	arena._clear_entities()
-	player.reset_for_run()
-	player.hp = 100.0
-	player.san = PlayerActor.SAN_INITIAL
-	player._san_route = PlayerActor.SanRoute.LIMINAL
-	player.invuln_timer = 0.0
-	player.contact_invuln_timer = 0.0
-	var style_before: float = arena._style_pts
-	var enemy: EnemyActor = arena._spawn_enemy("cyber_husk", player.pos2d, 1.0)
-	enemy.contact_damage = 5.0
-	enemy._contact_cd = 0.0
-	var hp_before: float = player.hp
-	check(enemy.try_contact_hit(player, arena), "contact hit applies on overlap")
-	check(player.hp < hp_before, "contact hit reduces HP")
-	check(is_equal_approx(player.san, PlayerActor.SAN_INITIAL), "contact hit does not change SAN")
-	check(is_equal_approx(arena._style_pts, style_before), "contact hit does not drop style")
-	check(not enemy.try_contact_hit(player, arena), "enemy contact cooldown blocks immediate second tick")
-	player.contact_invuln_timer = 0.0
-	enemy._contact_cd = 0.0
-	player.hp = 1.0
-	check(enemy.try_contact_hit(player, arena), "contact tick is allowed at low HP")
-	check(is_equal_approx(player.hp, 1.0), "contact damage is nonlethal and floors at 1 HP")
-	player.contact_invuln_timer = 0.0
-	enemy._contact_cd = 0.0
-	player._dash_timer = 0.1
-	check(not enemy.try_contact_hit(player, arena), "dash i-frames block contact damage")
-	player._dash_timer = 0.0
+
+
+func _test_wave_five_swarm(report: Dictionary) -> void:
+	arena._clear_entities()
+	var director: RunDirector = arena.director
+	director.jump_to_wave(5)
+	director.state = RunDirector.StageState.COMBAT
+	check(not director.current_wave_is_elite and int(report["elite_count"]) == 0, "the swarm is a normal wave without a scripted reaper")
+	check(float(report["ranged_threat"]) == 0.0, "the swarm has no shooters or hazard casters")
+	var spawned: int = 0
+	var total_hp: float = 0.0
+	for pack in range(4):
+		var survivors: int = 0 if pack == 0 else 6
+		if pack > 0:
+			check(director.should_spawn_next_batch(1.0, survivors + 1).is_empty(), "the swarm waits until there is room for reinforcements")
+		var batch: Dictionary = director.should_spawn_next_batch(0.25, survivors)
+		check(not batch.is_empty(), "the next pack joins within a quarter second while six enemies remain")
+		var pack_size: int = 0
+		for spawn in batch.get("spawns", []):
+			var count: int = int(spawn["count"])
+			pack_size += count
+			var hp: float = float(GameData.ENEMIES[spawn["id"]]["hp"]) * director.get_wave_hp_scale()
+			check(hp <= GameData.ENEMIES.cyber_husk.hp, "each swarm enemy falls within a base husk's HP budget")
+			total_hp += hp * count
+		check(pack_size + survivors <= 13, "reinforcements keep the scripted swarm at thirteen or fewer live enemies")
+		spawned += pack_size
+	check(director.all_batches_spawned and spawned >= 26, "the swarm delivers dense packs without a trailing cleanup batch")
+	check(is_equal_approx(total_hp, float(report["total_hp"])), "simulated swarm durability matches the director")
+	check(spawned * director.get_kill_credits(false, false) == 168 and int(report["kill_credits"]) == 168, "base swarm kill income preserves the original 168 credits")
+	check(director.get_kill_credits(false, true) == 24, "optional protocol elites keep their full reward")
+	var husk: EnemyActor = arena._spawn_enemy("cyber_husk", Vector2.ZERO, director.get_wave_difficulty())
+	check(is_equal_approx(husk.max_hp, float(GameData.ENEMIES["cyber_husk"]["hp"])), "swarm husks spawn at base health")
+	var credits_before: int = arena.shop_mgr.credits_earned
+	arena._on_enemy_killed(husk)
+	check(arena.shop_mgr.credits_earned - credits_before == 6, "a live swarm kill pays the reduced bounty")
+	arena._clear_entities()
+	director.advance_to_next_wave()
+	check(is_equal_approx(director.get_wave_hp_scale(), 2.0) and director.get_kill_credits(false, false) == 8, "wave six restores normal durability and bounty")
+	director.jump_to_boss_wave()
+	check(is_equal_approx(director.get_wave_hp_scale(), 2.0) and director.get_kill_credits(false, false) == 8, "boss adds retain the capped health curve and standard bounty")
 
 
 func _test_terminal_normalization() -> void:

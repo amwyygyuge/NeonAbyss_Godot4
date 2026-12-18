@@ -25,13 +25,11 @@ const SOURCE_EXECUTION: String = "execution"
 const SOURCE_EXECUTION_SHOCKWAVE: String = "execution_shockwave"
 const SOURCE_OVERDRIVE_BURST: String = "overdrive_burst"
 const SOURCE_RESONANCE_PULSE: String = "resonance_pulse"
-const SOURCE_BOMBER_EXPLOSION: String = "bomber_explosion"
 const SOURCE_PIT_HAZARD: String = "pit_hazard"
 const SOURCE_CANISTER: String = "canister"
 const SOURCE_EGG_SAC: String = "egg_sac"
 const SOURCE_BOSS_EYE: String = "boss_eye"
 const SOURCE_ENEMY_HIT: String = "enemy_hit"
-const SOURCE_CONTACT_DAMAGE: String = "contact_damage"
 
 const SOURCE_LABELS: Dictionary = {
 	SOURCE_KATANA_SLASH: "太刀连斩",
@@ -54,19 +52,16 @@ const SOURCE_LABELS: Dictionary = {
 	SOURCE_EXECUTION_SHOCKWAVE: "处决冲击波",
 	SOURCE_OVERDRIVE_BURST: "超载爆发",
 	SOURCE_RESONANCE_PULSE: "边缘共振",
-	SOURCE_BOMBER_EXPLOSION: "自爆虫爆破",
 	SOURCE_PIT_HAZARD: "收容井机关",
 	SOURCE_CANISTER: "压载罐爆破",
 	SOURCE_EGG_SAC: "卵囊爆破",
 	SOURCE_BOSS_EYE: "沉眠之眼",
 	SOURCE_ENEMY_HIT: "敌方攻击",
-	SOURCE_CONTACT_DAMAGE: "接触伤害",
 	SOURCE_OTHER: "其他",
 }
 
 ## 这些来源击杀会视为场地/环境击杀，触发额外奖励并记入结算。
 const ENVIRONMENT_SOURCES: Array[String] = [
-	SOURCE_BOMBER_EXPLOSION,
 	SOURCE_PIT_HAZARD,
 	SOURCE_CANISTER,
 	SOURCE_EGG_SAC,

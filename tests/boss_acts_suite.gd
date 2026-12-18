@@ -33,6 +33,49 @@ func _count_banners(list: Array[String], needle: String) -> int:
 	return n
 
 
+func _test_core_finish(boss: CthulhuBoss) -> void:
+	const OVERKILL := 100000.0
+	const FAR_POSITION := Vector2(850.0, 0.0)
+	const STEP := 0.02
+	const EARLY_HP := 0.06
+	boss.acts.set_act(3)
+	boss.phase_invuln_timer = 0.0
+	boss.pos2d = FAR_POSITION
+	boss.hp = boss.max_hp * EARLY_HP
+	boss.reset_stagger()
+	boss.lock_execution(CthulhuBoss.FINISH_WINDOW)
+	check(not boss.can_lethal_execute(), "final act cannot be skipped at six percent")
+	arena._apply_damage_to_enemy(boss, OVERKILL, Vector2.RIGHT, false, Color.WHITE)
+	check(boss.hp > 0.0 and boss.is_stunned() and boss.is_executable(), "burst crossing the last five percent opens a finisher despite prior lock")
+	boss.bleed_timer = 1.0
+	boss.bleed_dps = OVERKILL
+	boss.step_enemy(STEP, player.pos2d, 0.0, arena)
+	check(boss.can_lethal_execute() and boss.hp > 0.0, "bleed cannot steal the finishing strike")
+	player.reset_for_run()
+	player.pos2d = Vector2.ZERO
+	var add := arena._spawn_enemy("cyber_husk", Vector2.RIGHT * 100.0, 1.0)
+	add.force_stagger()
+	var executions_before := arena.combat_ledger.boss_executions
+	player.queue_action_press(PlayerActor.PRESS_EXECUTE)
+	player.step_player(STEP, arena)
+	check(boss.hp == 0.0 and arena.director.state == RunDirector.StageState.VICTORY, "U selects exposed boss over closer adds and wins")
+	check(arena.combat_ledger.boss_executions == executions_before + 1, "boss finishing strike is credited once")
+
+	game._start_run()
+	arena.set_process(false)
+	arena.force_spawn_boss()
+	var missed := arena._boss_ref as CthulhuBoss
+	missed.acts.set_act(3)
+	missed.hp = missed.max_hp * EARLY_HP
+	arena._apply_damage_to_enemy(missed, missed.max_hp * 0.02, Vector2.RIGHT, false, Color.WHITE)
+	check(missed.can_lethal_execute(), "nonlethal crossing opens the same window")
+	missed.step_enemy(CthulhuBoss.FINISH_WINDOW + STEP, player.pos2d, 0.0, arena)
+	missed.apply_stun()
+	check(not missed.can_lethal_execute(), "subsequent stun cannot reopen the window")
+	arena._apply_damage_to_enemy(missed, OVERKILL, Vector2.RIGHT, false, Color.WHITE)
+	check(arena.director.state == RunDirector.StageState.VICTORY, "missing the prompt leaves normal victory available")
+
+
 func _run() -> void:
 	SaveManager.profile_path = SAVE
 	SaveManager.combat_tutorial_completed = true
@@ -134,7 +177,7 @@ func _run() -> void:
 	player.sidearm_ammo = 10.0
 	player.pos2d = Vector2(0.0, 120.0)
 	player.position = Arena3DStage.to_world(player.pos2d, 0.0)
-	arena.fire_rail_laser(player.pos2d, Vector2.UP, 800.0, 30.0, 100.0, false, 40.0, false, 1.4, 40.0)
+	arena.fire_rail_laser(player.pos2d, Vector2.UP, 800.0, 30.0, 100.0, false, 40.0, 1.4, 40.0)
 	check(is_equal_approx(player.sidearm_ammo, 50.0), "rail laser hitting invulnerable boss refunds its ammo cost")
 	player.neural_mark_charges = 0
 	var hp_immune: float = boss.hp
@@ -411,6 +454,7 @@ func _run() -> void:
 		"reduced flash softens the act-shift impact frame"
 	)
 
+	_test_core_finish(boss)
 	game.queue_free()
 	await get_tree().process_frame
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))

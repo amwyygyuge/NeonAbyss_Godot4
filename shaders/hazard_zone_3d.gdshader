@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
+// 收容井边缘高于地面，不能遮住已经锁定的攻击范围。
+render_mode unshaded, cull_disabled, depth_draw_never, depth_test_disabled, blend_add;
 
 // High-readability Cyberpunk / Eldritch Telegraphed Ground Hazard Zone Shader:
 // - Rotating tactical segmented outer perimeter ring

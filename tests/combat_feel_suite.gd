@@ -83,6 +83,32 @@ func _test_impact_priority() -> void:
 	arena.impact_frame_requested.disconnect(capture)
 
 
+func _test_basic_chain() -> void:
+	fresh()
+	const FOLLOW_DISTANCE := 320.0
+	const INPUT_FRAME := 0.016
+	const RECOVERY := 0.14
+	const OUTSIDE_WINDOW := 0.9
+	var start := arena.executions
+	for index in range(PlayerActor.EXEC_CHAIN_LIMIT):
+		var distance := 100.0 if index == 0 else FOLLOW_DISTANCE
+		var target := arena._spawn_enemy("cyber_husk", player.pos2d + Vector2.RIGHT * distance, 1.0)
+		player.queue_action_press(PlayerActor.PRESS_EXECUTE)
+		player.step_player(INPUT_FRAME, arena)
+		target.force_stagger()
+		player.step_player(RECOVERY, arena)
+		check(target.is_stunned(), "buffered U lands on a newly staggered target")
+	var fourth := arena._spawn_enemy("cyber_husk", player.pos2d + Vector2.RIGHT * 100.0, 1.0)
+	fourth.force_stagger()
+	player.queue_action_press(PlayerActor.PRESS_EXECUTE)
+	player.step_player(RECOVERY, arena)
+	check(arena.executions == start + 3 and not fourth.is_stunned(), "base chain stops after three strikes")
+	player.step_player(OUTSIDE_WINDOW, arena)
+	check(player.get_execution_range() == 0.0, "expired chain still observes normal cooldown")
+	player.step_player(RECOVERY, arena)
+	check(player.get_execution_range() == PlayerActor.EXEC_RANGE_BASE and not fourth.is_stunned(), "old press cannot leak into next chain")
+
+
 func _ready() -> void:
 	SuiteTelemetry.isolate()
 	call_deferred("run_suite")
@@ -220,8 +246,8 @@ func run_suite() -> void:
 	var san_pre_touch: float = player.san
 	var style_pre_touch: float = arena._style_pts
 	arena._process(0.016)
-	check(player.hp < hp_pre_touch and player.hp > hp_pre_touch - 10.0, "normal enemy contact applies a light chip tax")
-	check(is_equal_approx(player.san, san_pre_touch) and is_equal_approx(arena._style_pts, style_pre_touch), "contact tax does not drain SAN or style")
+	check(is_equal_approx(player.hp, hp_pre_touch), "pushing through a normal enemy costs no health")
+	check(is_equal_approx(player.san, san_pre_touch) and is_equal_approx(arena._style_pts, style_pre_touch), "physical separation preserves SAN and style")
 	check(touch_mob.pos2d.distance_to(player.pos2d) > 10.0, "overlapping enemy and player are physically separated")
 
 	# 路线1：金招最后 0.14s 拍点闪白窗口内可提前弹反并打断起手。
@@ -232,7 +258,7 @@ func run_suite() -> void:
 	tele_mob.telegraph_kind = "parryable"
 	tele_mob.telegraph_ranged = false
 	player.aim_dir = Vector2.RIGHT
-	check(arena.sweep_active_parry(player.pos2d, Vector2.RIGHT, 46.0) == 1 and tele_mob.telegraph_timer == 0.0, "gold telegraph flash beat accepts active parry")
+	check(arena.sweep_active_parry(player.pos2d, 46.0) == 1 and tele_mob.telegraph_timer == 0.0, "gold telegraph flash beat accepts active parry")
 
 	# 双段 [U] 机制：<=20% 血量可直接一击斩杀；>20% 血量打空架势触发破防重创 + 真实晕眩 + 重置架势条。
 	fresh()
@@ -247,7 +273,8 @@ func run_suite() -> void:
 	check(not is_instance_valid(exec_mob) or exec_mob.is_queued_for_deletion(), "<=20% HP target is instantly killed by [U]")
 	var execs_after_first: int = arena.executions
 	player._perform_flash_execute(exec_mob2, arena)
-	check(arena.executions == execs_after_first, "default single execute enforces cooldown instead of free chaining")
+	check(arena.executions == execs_after_first + 1, "base loadout can follow the first execution with a second")
+	_test_basic_chain()
 
 	# 架势条打空但血量 >20%：不秒杀，造成重创伤害 + 真实晕眩（无法移动）+ 重置架势条
 	fresh()

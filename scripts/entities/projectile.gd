@@ -25,7 +25,7 @@ var is_crit: bool = false
 var homing_strength: float = 0.0
 var parryable: bool = true
 var is_reflected: bool = false
-var launches_bomber: bool = false
+var is_heavy_impact: bool = false
 var explosion_radius: float = 0.0
 var arc_bounce: int = 0
 var ignores_armor: bool = false
@@ -75,7 +75,7 @@ func setup(
 	p_crit: bool = false,
 	p_homing: float = 0.0,
 	p_stagger: float = 12.0,
-	p_launches_bomber: bool = false,
+	p_is_heavy_impact: bool = false,
 	p_style: String = "",
 	p_ammo_refund: float = 0.0,
 	p_damage_source: String = ""
@@ -85,7 +85,7 @@ func setup(
 	velocity = dir.normalized() * speed
 	damage = dmg
 	stagger_damage = p_stagger
-	launches_bomber = p_launches_bomber
+	is_heavy_impact = p_is_heavy_impact
 	color = p_color
 	is_player = p_is_player
 	radius = p_radius
@@ -124,7 +124,7 @@ func reflect_by_parry(new_dir: Vector2, new_dmg: float) -> void:
 	is_reflected = true
 	parryable = false
 	is_crit = false
-	launches_bomber = false
+	is_heavy_impact = false
 	style = "reflected_dart"
 	damage_source = CombatLedger.SOURCE_PARRY_REFLECT
 	hit_ids.clear()

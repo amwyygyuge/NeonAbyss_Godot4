@@ -229,6 +229,7 @@ func _connect_signals() -> void:
 	hud.boss_challenge_pressed.connect(_on_boss_challenge)
 	hud.daily_challenge_pressed.connect(_on_daily_challenge)
 	hud.continue_run_pressed.connect(_on_continue_run)
+	hud.training_pressed.connect(_start_tutorial)
 	hud.controls_pressed.connect(_on_controls_pressed)
 	hud.quality_cycle_pressed.connect(_on_quality_cycle)
 	hud.assist_toggled.connect(_on_assist_toggled)
@@ -278,6 +279,7 @@ func _connect_signals() -> void:
 	arena.radar_layout_updated.connect(hud.update_radar_layout)
 	arena.room_reward_triggered.connect(_on_room_reward_triggered)
 	arena.coach_hint_requested.connect(hud.show_coach_hint)
+	arena.coach.opening_hint_changed.connect(hud.show_opening_hint)
 	arena.tutorial_step_changed.connect(hud.show_tutorial_step)
 	arena.tutorial_completed.connect(_on_tutorial_completed)
 	arena.interact_prompt_changed.connect(overlay.update_interact_prompt)
@@ -355,6 +357,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if state == GameState.SHOP or (hud.shop_modal != null and hud.shop_modal.is_open()):
 		return
+	if event.is_pressed() and not event.is_echo():
+		if state == GameState.PLAYING and _run_mode == RUN_MODE_TUTORIAL:
+			if (event is InputEventKey and event.keycode == KEY_R) or (event is InputEventJoypadButton and event.button_index == JOY_BUTTON_BACK):
+				get_viewport().set_input_as_handled()
+				if arena.tutorial != null and arena.tutorial.is_active():
+					_finish_tutorial(true)
+				return
+		elif state == GameState.TITLE and event is InputEventKey and event.keycode == KEY_V and not SaveManager.needs_combat_tutorial():
+			get_viewport().set_input_as_handled()
+			_start_tutorial()
+			return
 	if event is InputEventMouseButton and event.pressed and state == GameState.PLAYING:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -508,9 +521,8 @@ func _on_dev_action(action: String, arg: Variant) -> void:
 
 
 func _start_run(run_mode: String = RUN_MODE_STANDARD, skip_tutorial: bool = false) -> void:
-	if run_mode != RUN_MODE_TUTORIAL and not skip_tutorial and not SaveManager.combat_tutorial_completed:
-		_tutorial_next_mode = run_mode
-		_start_tutorial()
+	if run_mode != RUN_MODE_TUTORIAL and not skip_tutorial and SaveManager.needs_combat_tutorial():
+		_start_tutorial(run_mode)
 		return
 	if hud.shop_modal != null and hud.shop_modal.is_open():
 		hud.shop_modal.close()
@@ -567,7 +579,10 @@ func _start_run(run_mode: String = RUN_MODE_STANDARD, skip_tutorial: bool = fals
 	if run_mode == RUN_MODE_STANDARD:
 		SaveManager.clear_run_checkpoint()
 	arena.checkpoints_enabled = run_mode == RUN_MODE_STANDARD or run_mode == RUN_MODE_CONTINUE
-	arena.start_new_run(RoomLibrary.DEFAULT_STAGE_ID, run_mode != RUN_MODE_CONTINUE)
+	var guide_first_wave: bool = false
+	if run_mode != RUN_MODE_CONTINUE:
+		guide_first_wave = SaveManager.record_run_start(run_mode == RUN_MODE_STANDARD)
+	arena.start_new_run(RoomLibrary.DEFAULT_STAGE_ID, guide_first_wave)
 	if run_mode == RUN_MODE_CONTINUE and not checkpoint.is_empty():
 		arena.restore_checkpoint(checkpoint)
 	elif run_mode == RUN_MODE_BOSS:
@@ -578,22 +593,29 @@ func _start_run(run_mode: String = RUN_MODE_STANDARD, skip_tutorial: bool = fals
 	hud.update_resonance(arena.player.resonance_stacks)
 
 
-func _start_tutorial() -> void:
+## 从标题单独复习时返回标题，避免把已有断点当成新局清掉。
+func _start_tutorial(next_mode: String = "") -> void:
+	_tutorial_next_mode = next_mode
 	_start_run(RUN_MODE_TUTORIAL)
 
 
 func _on_tutorial_completed() -> void:
-	SaveManager.complete_combat_tutorial()
-	hud.hide_tutorial_step()
-	hud.show_banner("训练通过 · 进入零九收容井", GameData.COLOR_GOLD)
-	AudioSfx.play("victory", 0.02, -4.0)
-	await get_tree().create_timer(1.5).timeout
-	if state != GameState.TITLE and _run_mode == RUN_MODE_TUTORIAL:
-		_start_run(_tutorial_next_mode, true)
-		if _tutorial_next_mode == RUN_MODE_STANDARD:
-			arena.player.fill_overdrive()
-			arena.player.emit_all_hud_signals()
-			hud.show_coach_hint("超载已满 · 敌人靠近时按 [O] / 手柄 [B] 爆发")
+	# 处决回调仍在遍历战斗实体。等本帧退出战斗栈，且只接受这一次训练的结果。
+	_finish_tutorial.call_deferred(false, arena.tutorial)
+
+
+func _finish_tutorial(skipped: bool, completed_session: CombatTutorial = null) -> void:
+	if state != GameState.PLAYING or _run_mode != RUN_MODE_TUTORIAL or arena.tutorial == null:
+		return
+	if not skipped and (completed_session != arena.tutorial or not completed_session.sequence.is_complete()):
+		return
+	SaveManager.finish_combat_tutorial(skipped)
+	if not skipped:
+		AudioSfx.play("victory", 0.02, -4.0)
+	if _tutorial_next_mode.is_empty():
+		_return_to_title()
+	else:
+		_start_run(_tutorial_next_mode)
 
 
 func _daily_seed() -> int:
@@ -779,37 +801,11 @@ func _refresh_upgrade_choices(avoid_ids: Array[String] = []) -> void:
 			arena.advance_after_terminal_reward()
 		return
 
-	var cyber_pool: Array[Dictionary] = []
-	var eldritch_pool: Array[Dictionary] = []
-	for u in pool:
-		if str(u["faction"]) == "cyber":
-			cyber_pool.append(u)
-		else:
-			eldritch_pool.append(u)
-	cyber_pool = UpgradePoolPolicy.avoid_repeat_order(cyber_pool, avoid_ids)
-	eldritch_pool = UpgradePoolPolicy.avoid_repeat_order(eldritch_pool, avoid_ids)
-
-	const MAX_CHOICES := 3
-	_current_choices.clear()
-	if pool_mode == "cyber":
-		while _current_choices.size() < MAX_CHOICES and not cyber_pool.is_empty():
-			_current_choices.append(cyber_pool.pop_back())
-		while _current_choices.size() < MAX_CHOICES and not eldritch_pool.is_empty():
-			_current_choices.append(eldritch_pool.pop_back())
-	elif pool_mode == "eldritch":
-		while _current_choices.size() < MAX_CHOICES and not eldritch_pool.is_empty():
-			_current_choices.append(eldritch_pool.pop_back())
-		while _current_choices.size() < MAX_CHOICES and not cyber_pool.is_empty():
-			_current_choices.append(cyber_pool.pop_back())
-	else:
-		if not cyber_pool.is_empty():
-			_current_choices.append(cyber_pool.pop_back())
-		if not eldritch_pool.is_empty():
-			_current_choices.append(eldritch_pool.pop_back())
-		var remainder: Array[Dictionary] = UpgradePoolPolicy.avoid_repeat_order(cyber_pool + eldritch_pool, avoid_ids)
-		while _current_choices.size() < MAX_CHOICES and not remainder.is_empty():
-			_current_choices.append(remainder.pop_back())
-		_current_choices.shuffle()
+	_current_choices = UpgradePoolPolicy.draw_choices(pool, {
+		"mode": pool_mode,
+		"avoid": avoid_ids,
+		"is_opening": arena.player.upgrade_stacks.is_empty(),
+	})
 
 	state = GameState.LEVEL_UP
 	_levelup_lock_timer = 0.45

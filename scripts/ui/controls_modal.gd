@@ -17,11 +17,18 @@ const SECTIONS: Array[Dictionary] = [
 	{
 		"title": "战斗进阶",
 		"rows": [
-			{"keys": "U / Y", "action": "瞬闪斩杀（仅失衡/残血目标）"},
+			{"keys": "U / Y", "action": "瞬闪处决（失衡/残血，可追击三连）"},
 			{"keys": "I / RB", "action": "副手开火（消耗太刀命中的弹药）"},
 			{"keys": "1-3 / Q·E / 十字键", "action": "切换副手"},
 			{"keys": "O / B", "action": "双形态超载大招"},
 			{"keys": "Tab / 右键 / 右摇杆按下", "action": "切换软锁朝向模式"},
+		],
+	},
+	{
+		"title": "理智路线 · 战斗中越接近极值，继续积累越慢",
+		"rows": [
+			{"keys": "精密义体 · 理智 ≥ %d" % PlayerActor.SAN_CYBER_ENTER, "action": "完美弹反刷新刀枪冷却，1 秒内反击可免弹开火"},
+			{"keys": "深渊狂化 · 理智 ≤ %d" % PlayerActor.SAN_ABYSS_ENTER, "action": "闪避结束后 %.2f 秒内近战命中，剩余闪避冷却减半" % PlayerActor.DASH_FOLLOWUP_WINDOW},
 		],
 	},
 	{

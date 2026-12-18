@@ -11,6 +11,13 @@ extends EnemyActor
 ##      贴身近战绝不触发，远距离可走位或 [L] 连续打网球弹回 Boss 脸上削韧。
 ## - 5. 核心扫射激光（红招，二/三幕大招）：120° 猩红扫射，柱子可遮挡，[K] 可无敌帧穿光。
 
+signal core_exposed()
+
+const FINISH_HP_RATIO := 0.05
+const FINISH_WINDOW := 2.5
+const CORE_SEALED := -1.0
+var _core_closes_at := CORE_SEALED
+
 enum LaserState { IDLE, CHARGING, SWEEPING }
 
 const MELEE_ENGAGE_RANGE := 260.0
@@ -161,10 +168,26 @@ func is_damage_immune() -> bool:
 	return phase_invuln_timer > 0.0
 
 
-func is_executable() -> bool:
-	if phase_invuln_timer > 0.0:
-		return false
-	return super.is_executable()
+func can_lethal_execute() -> bool:
+	return _time < _core_closes_at and hp > 0.0 and not is_damage_immune()
+
+
+func _lose_hp(amount: float) -> void:
+	var should_expose := _core_closes_at == CORE_SEALED and acts.act_number() == Ch1BossActs.ACT_COUNT and hp - amount <= max_hp * FINISH_HP_RATIO
+	# 眩晕与失衡只对存活目标生效，溢出伤害必须在停招前截断。
+	var is_protected := should_expose or _time < _core_closes_at
+	super._lose_hp(minf(amount, hp - 1.0) if is_protected else amount)
+	if should_expose:
+		_expose_core()
+
+
+func _expose_core() -> void:
+	_core_closes_at = _time + FINISH_WINDOW
+	_critical_cued = true
+	execution_lock_timer = 0.0
+	force_stagger(FINISH_WINDOW)
+	apply_stun(FINISH_WINDOW)
+	core_exposed.emit()
 
 
 func on_immune_hit(arena: Node) -> void:
@@ -221,6 +244,7 @@ func setup(id: String, spawn_pos: Vector2, difficulty_scale: float = 1.0) -> voi
 	_immune_text_cd = 0.0
 	_act3_leak_timer = ACT3_LEAK_INTERVAL
 	_critical_cued = false
+	_core_closes_at = CORE_SEALED
 	_laser_hint_shown = false
 	reset_laser_state()
 	_build_cone_telegraph()
@@ -268,28 +292,11 @@ func _ensure_cone_mesh(radius_m: float, arc_rad: float) -> void:
 		return
 	_cone_last_radius = radius_m
 	_cone_last_arc = arc_rad
-	var mesh := _create_sector_mesh(radius_m, arc_rad, 18)
+	var mesh := _create_sector_mesh(radius_m, arc_rad)
 	if _cone_bg != null:
 		_cone_bg.mesh = mesh
 	if _cone_fill != null:
 		_cone_fill.mesh = mesh
-
-
-func _create_sector_mesh(radius_m: float, arc_rad: float, segments: int) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var half: float = arc_rad * 0.5
-	var center := Vector3.ZERO
-	for i in range(segments):
-		var a0: float = lerpf(-half, half, float(i) / float(segments))
-		var a1: float = lerpf(-half, half, float(i + 1) / float(segments))
-		var p0 := Vector3(cos(a0) * radius_m, 0.0, sin(a0) * radius_m)
-		var p1 := Vector3(cos(a1) * radius_m, 0.0, sin(a1) * radius_m)
-		st.set_normal(Vector3.UP)
-		st.add_vertex(center)
-		st.add_vertex(p0)
-		st.add_vertex(p1)
-	return st.commit()
 
 
 func _hide_cone_telegraph() -> void:
@@ -785,7 +792,7 @@ func _cue_critical(arena: Node) -> void:
 		return
 	if arena.get("vfx") != null:
 		arena.get("vfx").spawn_ring(pos2d, 24.0, 260.0, GameData.COLOR_ABYSS_CRIMSON, 0.42, 4.0)
-	arena.emit_signal("banner_requested", "最终幕 · 深渊核心过载 // 最后一击", GameData.COLOR_ABYSS_CRIMSON)
+	arena.emit_signal("banner_requested", "核心过载 · 剩余 5% 生命时可瞬闪终结", GameData.COLOR_ABYSS_CRIMSON)
 
 
 func _advance_act_if_needed(arena: Node) -> void:

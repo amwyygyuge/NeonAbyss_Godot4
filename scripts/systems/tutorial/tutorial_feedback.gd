@@ -38,9 +38,9 @@ const TEXT: Dictionary = {
 	CODE_DODGE_LATE: "太晚 · 红条一落就要按 [K]，别等它撞上来",
 	CODE_DODGE_MISSED: "红光挡不住 · 红条落下的瞬间按 [K] 冲刺",
 	CODE_DODGE_OK: "",
-	CODE_EXEC_READY: "金色锁环亮起 · 现在按 [U] 瞬闪重创",
-	CODE_EXEC_FAR: "太远 · 先贴近金色锁环再按 [U]",
-	CODE_EXEC_LOST: "机偶已恢复 · 再用 [J] 打出失衡后按 [U]",
+	CODE_EXEC_READY: "金色锁环亮起 · 现在按 [U] / [Y] 瞬闪处决",
+	CODE_EXEC_FAR: "太远 · 先贴近金色锁环再按 [U] / [Y]",
+	CODE_EXEC_LOST: "机偶已恢复 · 再用 [J] / [X] 打出失衡后按 [U] / [Y]",
 }
 
 

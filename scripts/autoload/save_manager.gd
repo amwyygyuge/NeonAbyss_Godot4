@@ -15,6 +15,8 @@ const HORIZONTAL_FIELDS := [
 	"active_protocols",
 	"tutorial_seen",
 	"combat_tutorial_completed",
+	"combat_tutorial_skipped",
+	"first_standard_pending",
 	"reduce_flash",
 	"graphics_quality",
 	"assist_mode",
@@ -48,8 +50,10 @@ var equipped_relic: String = ""
 var active_protocols: Array[String] = []
 ## 情境教学已读表：每条提示只出现一次，`F1` 面板可整表重置。
 var tutorial_seen: Dictionary = {}
-## 首次进入战斗前必须先完成一次训练舱基础战斗关。
+## 跳过不算通关。两种出口都只给下一次新开的标准局一次首波引导。
 var combat_tutorial_completed: bool = false
+var combat_tutorial_skipped: bool = false
+var first_standard_pending: bool = false
 var reduce_flash: bool = false
 var last_run_summary: Dictionary = {}
 var graphics_quality: int = GraphicsQuality.DEFAULT_LEVEL
@@ -180,11 +184,19 @@ func reset_tutorial_seen() -> void:
 	_commit()
 
 
-func complete_combat_tutorial() -> void:
-	if combat_tutorial_completed:
+func needs_combat_tutorial() -> bool:
+	return not combat_tutorial_completed and not combat_tutorial_skipped
+
+
+func finish_combat_tutorial(skipped: bool) -> void:
+	if combat_tutorial_completed or (skipped and combat_tutorial_skipped):
 		return
-	combat_tutorial_completed = true
+	if needs_combat_tutorial():
+		first_standard_pending = true
+	combat_tutorial_completed = not skipped
+	combat_tutorial_skipped = skipped
 	_commit()
+
 
 func get_protocol_heat() -> int:
 	return ProtocolRules.from_active(active_protocols).heat()
@@ -227,9 +239,14 @@ func clear_protocols() -> void:
 	_commit()
 
 
-func record_run_start() -> void:
+## 与开局计数一起落盘，挑战不消耗首局引导，重开不重复发放。
+func record_run_start(standard: bool = true) -> bool:
+	var guide_first_wave: bool = standard and first_standard_pending
+	if guide_first_wave:
+		first_standard_pending = false
 	runs_started += 1
 	_commit()
+	return guide_first_wave
 
 
 func record_run_end(

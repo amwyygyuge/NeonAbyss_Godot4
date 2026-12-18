@@ -4,12 +4,15 @@ extends Node
 ## 以及「按早 / 按晚 / 朝向 / 距离」归因与提示节流的边界值。
 
 const TutorialFeedback = preload("res://scripts/systems/tutorial/tutorial_feedback.gd")
+const SuiteTelemetry = preload("res://tests/suite_telemetry.gd")
+const TEST_SAVE := "user://tutorial_isolated.cfg"
 
 var checks: int = 0
 var failures: Array[String] = []
 
 
 func _ready() -> void:
+	SuiteTelemetry.isolate()
 	call_deferred("_run")
 
 
@@ -28,9 +31,112 @@ func _run() -> void:
 	_test_feedback_text()
 	_test_feedback_throttle()
 	_test_timing_invariants()
+	await _test_first_run()
 
 	print("TUTORIAL SEQUENCE: %d checks / %d failures" % [checks, failures.size()])
 	get_tree().quit(0 if failures.is_empty() else 1)
+
+
+func _test_first_run() -> void:
+	SaveManager.profile_path = TEST_SAVE
+	SaveManager.combat_tutorial_completed = false
+	SaveManager.combat_tutorial_skipped = false
+	SaveManager.first_standard_pending = false
+	SaveManager.tutorial_seen.clear()
+	SaveManager.active_protocols.clear()
+	SaveManager.equipped_relic = ""
+	SaveManager.runs_started = 0
+	SaveManager.run_checkpoint.clear()
+	var game: Node = load("res://scenes/main.tscn").instantiate()
+	add_child(game)
+	var arena: CombatArena = game.arena
+	game.set_process(false)
+	arena.set_process(false)
+	game._start_run(game.RUN_MODE_DAILY)
+	check(arena.tutorial != null and game.hud._tutorial_panel.visible, "first challenge opens the training cabin")
+	arena.coach.notice_telegraph(CoachDirector.KIND_GOLD, Vector2.ZERO)
+	check(SaveManager.tutorial_seen.is_empty(), "training never consumes hidden combat prompts")
+	var back := InputEventJoypadButton.new()
+	back.button_index = JOY_BUTTON_BACK
+	back.pressed = true
+	game._unhandled_input(back)
+	game._unhandled_input(back)
+	check(game._run_mode == game.RUN_MODE_DAILY and SaveManager.runs_started == 1, "controller skip enters the selected challenge exactly once")
+	check(arena.player.overdrive_meter < 100.0, "daily challenge does not receive the first standard charge")
+	SaveManager.combat_tutorial_skipped = false
+	SaveManager.first_standard_pending = false
+	SaveManager.load_profile()
+	check(SaveManager.combat_tutorial_skipped and not SaveManager.combat_tutorial_completed and SaveManager.first_standard_pending, "skip persists separately from completion and reserves the standard opening")
+
+	game._return_to_title()
+	check(game.hud._training_btn.visible, "skipped training remains accessible from the title")
+	SaveManager.store_run_checkpoint({"wave": 3})
+	game.hud._training_btn.pressed.emit()
+	var skip := InputEventKey.new()
+	skip.keycode = KEY_R
+	skip.pressed = true
+	game._unhandled_input(skip)
+	check(game.state == game.GameState.TITLE and SaveManager.has_run_checkpoint(), "leaving standalone practice preserves the checkpoint")
+	game._start_run()
+	check(arena.tutorial == null and arena.player.overdrive_meter == 100.0, "first standard run after skipping has full overdrive")
+	_test_opening_fight(game, arena)
+	game._start_run()
+	check(arena.player.overdrive_meter < 100.0, "restart does not repeat the charge")
+	arena._step_director(1.0)
+	arena._step_director(1.0)
+	var first: EnemyActor = arena._enemies[0]
+	check(not first.add_stagger(float(GameData.PRIMARY_WEAPONS["cyber_katana"]["stagger_damage"])), "restart restores normal stagger resistance")
+
+	game._return_to_title()
+	game._start_tutorial()
+	_finish_lessons(arena.tutorial)
+	# 旧训练在这一帧结束，但玩家已回标题并再次进入。旧回调不能跳走。
+	game._return_to_title()
+	game._start_tutorial()
+	await get_tree().process_frame
+	check(arena.tutorial != null and arena.tutorial.is_active(), "a stale completion cannot end a newer practice session")
+	_finish_lessons(arena.tutorial)
+	await get_tree().process_frame
+	check(game.state == game.GameState.TITLE and SaveManager.combat_tutorial_completed and not SaveManager.first_standard_pending, "completing replay records progress without rearming the charge")
+
+	SaveManager.combat_tutorial_completed = false
+	SaveManager.combat_tutorial_skipped = false
+	var starts: int = SaveManager.runs_started
+	game._start_run()
+	_finish_lessons(arena.tutorial)
+	game._unhandled_input(skip)
+	await get_tree().process_frame
+	check(SaveManager.combat_tutorial_completed and SaveManager.runs_started == starts + 1 and arena.player.overdrive_meter == 100.0, "completion wins over a same-frame skip and grants exactly one standard opening")
+	game.queue_free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE + ".tmp"))
+
+
+func _finish_lessons(session: CombatTutorial) -> void:
+	for action in ["hit", "hit", "hit", "parry", "dodge"]:
+		session.sequence.record(action)
+	session.notify_executed()
+
+
+func _test_opening_fight(game: Node, arena: CombatArena) -> void:
+	arena._step_director(1.0)
+	arena._step_director(1.0)
+	var opener: EnemyActor = arena._enemies[0]
+	var katana_hit: float = float(GameData.PRIMARY_WEAPONS["cyber_katana"]["stagger_damage"])
+	check(opener.add_stagger(katana_hit) and not arena._enemies[1].add_stagger(katana_hit), "only the opening enemy breaks on one basic cut")
+	arena._process(0.06)
+	check(arena._slowmo_timer == 0.0 and not game.hud._opening_hint_visible, "far stagger and full charge alone never trigger a cue")
+	opener.pos2d = arena.player.pos2d + Vector2.UP * 140.0
+	arena._process(0.06)
+	var slow: float = arena._slowmo_timer
+	check(slow > 0.0 and game.hud._coach_label.text == CoachDirector.OPENING_EXECUTE, "entering execution range starts a brief slow motion and visible cue")
+	arena._process(0.06)
+	check(arena._slowmo_timer < slow, "the same target cannot renew slow motion every radar tick")
+	opener.reset_stagger()
+	arena._enemies[1].pos2d = arena.player.pos2d + Vector2.RIGHT * 140.0
+	arena._process(0.06)
+	game.hud.show_coach_hint("另一条提示")
+	check(game.hud._coach_label.text == CoachDirector.OPENING_OVERDRIVE, "approaching pack prompts overdrive even when the execution was missed, with priority over ordinary hints")
 
 
 func _test_sequence() -> void:

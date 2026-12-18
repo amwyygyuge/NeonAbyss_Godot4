@@ -227,20 +227,29 @@ const STAGE_BLUEPRINTS: Dictionary = {
 				],
 			},
 			{
-				"title": "第 5 波 · 交叉火力",
+				# 两路成群进场，最多 6 只残兵接 7 只援军。28 × 6¢ 保留原波次 168¢ 击杀收入。
+				"title": "第 5 波 · 幼体狂潮",
 				"is_elite": false,
+				"hp_scale": 1.0,
+				"mob_credits": 6,
+				# 幼体击杀收益低，清场时补齐原有波次的成长预算。
+				"clear_bonus": {"xp": 333, "score": 1140},
 				"batches": [
-					{"delay": 0.40, "trigger_remaining": 0, "spawns": [
-						{"id": "cyber_husk", "count": 5, "sp": 2},
-						{"id": "eyeball_drone", "count": 3, "sp": 3},
+					{"delay": 0.20, "trigger_remaining": 0, "spawns": [
+						{"id": "cyber_husk", "count": 3, "sp": 1},
+						{"id": "spawn_larva", "count": 5, "sp": 2},
 					]},
-					{"delay": 0.60, "trigger_remaining": 3, "spawns": [
-						{"id": "tentacle_host", "count": 2, "sp": 1},
-						{"id": "neon_bomber", "count": 5, "sp": 6},
+					{"delay": 0.20, "trigger_remaining": 6, "spawns": [
+						{"id": "neon_bomber", "count": 2, "sp": 5},
+						{"id": "spawn_larva", "count": 5, "sp": 3},
 					]},
-					{"delay": 0.85, "trigger_remaining": 3, "spawns": [
-						{"id": "abyss_reaper", "count": 1, "sp": 1},
-						{"id": "eyeball_drone", "count": 3, "sp": 7},
+					{"delay": 0.20, "trigger_remaining": 6, "spawns": [
+						{"id": "cyber_husk", "count": 2, "sp": 7},
+						{"id": "spawn_larva", "count": 5, "sp": 6},
+					]},
+					{"delay": 0.20, "trigger_remaining": 6, "spawns": [
+						{"id": "cyber_husk", "count": 2, "sp": 4},
+						{"id": "spawn_larva", "count": 4, "sp": 1},
 					]},
 				],
 			},

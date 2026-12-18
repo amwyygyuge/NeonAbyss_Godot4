@@ -11,6 +11,7 @@ signal restart_game_pressed()
 signal boss_challenge_pressed()
 signal daily_challenge_pressed()
 signal continue_run_pressed()
+signal training_pressed()
 signal controls_pressed()
 signal quality_cycle_pressed()
 signal assist_toggled(enabled: bool)
@@ -82,6 +83,7 @@ const VERSION_FALLBACK := "dev"
 var _coach_label: Label = null
 var _coach_timer: float = 0.0
 var _coach_fade: float = 0.0
+var _opening_hint_visible: bool = false
 
 var _minimap: _TacticalMinimap = null
 var _chain_box: VBoxContainer = null
@@ -119,6 +121,7 @@ var _result_title: Label = null
 var _result_body: Label = null
 var _title_meta_label: Label = null
 var _first_run_hint: Label = null
+var _training_btn: Button = null
 
 var shop_modal: InRunShopModal = null
 var relic_modal: RelicModal = null
@@ -202,7 +205,7 @@ func _process(delta: float) -> void:
 			_banner_panel.visible = false
 		elif _banner_timer < 0.6:
 			_banner_panel.modulate.a = _banner_timer / 0.6
-	if _coach_label != null:
+	if _coach_label != null and not _opening_hint_visible:
 		_coach_timer = maxf(0.0, _coach_timer - delta)
 		_coach_fade = minf(1.0, _coach_fade + delta * COACH_FADE_IN) if _coach_timer > 0.0 else maxf(0.0, _coach_fade - delta * COACH_FADE_OUT)
 		_coach_label.modulate.a = _coach_fade
@@ -630,6 +633,12 @@ func _build_ui() -> void:
 	_style_label(_tutorial_prompt_label, 13, Color(0.92, 0.96, 1.0), 2)
 	tutorial_vb.add_child(_tutorial_prompt_label)
 
+	var skip_hint := Label.new()
+	skip_hint.text = "[R] / 手柄 [Back] 跳过训练"
+	skip_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_label(skip_hint, 12, GameData.COLOR_CYBER_CYAN, 2)
+	tutorial_vb.add_child(skip_hint)
+
 	# === BOTTOM-LEFT: Compact Frameless Tactical Meters (AMMO [I] / GUARD [L] / OVERDRIVE [O]) ===
 	# Leaves entire bottom-center battlefield completely unobstructed!
 	var bl_wrap := VBoxContainer.new()
@@ -713,7 +722,7 @@ func _build_ui() -> void:
 	exec_center.add_child(_exec_prompt_panel)
 
 	_exec_prompt_label = Label.new()
-	_exec_prompt_label.text = "[U] 瞬闪处决  ·  残血斩杀 / 破防重创"
+	_exec_prompt_label.text = "[U / Y] 瞬闪处决 · 再按可追击，最多三连"
 	_style_display_label(_exec_prompt_label, 14, GameData.COLOR_GOLD, 3)
 	_exec_prompt_panel.add_child(_exec_prompt_label)
 
@@ -841,10 +850,17 @@ func _build_title_screen() -> void:
 	# Primary Hero Action Blade (clean, iconic focal point)
 	var start_btn := UIKit.TitleNavButton.new("潜 入 深 渊", GameData.COLOR_CYBER_CYAN, _display_font, true, "J / 回车")
 	start_btn.pressed.connect(func() -> void: start_game_pressed.emit())
-	left_col.add_child(start_btn)
+	var start_row := HBoxContainer.new()
+	left_col.add_child(start_row)
+	start_row.add_child(start_btn)
+	_training_btn = _make_subtle_hud_toggle("[V] 重温训练", GameData.COLOR_CYBER_CYAN, Vector2(96, 30))
+	_training_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_training_btn.focus_mode = Control.FOCUS_ALL
+	_training_btn.pressed.connect(func() -> void: training_pressed.emit())
+	start_row.add_child(_training_btn)
 
 	_first_run_hint = Label.new()
-	_first_run_hint.text = "首次游玩会先进入战斗训练 · 按 [H] 查看操作指南"
+	_first_run_hint.text = "首次进入战斗训练 · 可按 [R] / 手柄 [Back] 跳过"
 	_first_run_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_first_run_hint.custom_minimum_size = Vector2(0, 14)
 	_style_label(_first_run_hint, 11, Color(0.64, 0.82, 0.94, 0.88), 2)
@@ -1342,14 +1358,13 @@ func _refresh_title_meta() -> void:
 			_continue_btn.text = "继续第 %d 波" % int(SaveManager.run_checkpoint.get("wave", 1))
 			_continue_btn.queue_redraw()
 	if _first_run_hint != null:
-		_first_run_hint.visible = not SaveManager.combat_tutorial_completed
+		_first_run_hint.visible = SaveManager.needs_combat_tutorial()
+		_training_btn.visible = not _first_run_hint.visible
 
 
 func show_gameplay() -> void:
 	_release_focus()
-	_coach_timer = 0.0
-	_coach_fade = 0.0
-	_coach_label.text = ""
+	show_opening_hint("")
 	hide_tutorial_step()
 	_title_panel.visible = false
 	if _audio_modal != null:
@@ -1827,7 +1842,6 @@ func set_pause_build_summary(summary: Dictionary) -> void:
 		_pause_build_label.text = BuildSummaryFormatter.format_summary(summary)
 
 
-## 底部情境教学条：文案由 `CoachDirector` 决定，HUD 只负责淡入淡出。
 func update_resonance(stacks: int) -> void:
 	_resonance_stacks = stacks
 	_refresh_resonance_label()
@@ -1843,8 +1857,17 @@ func _refresh_resonance_label() -> void:
 		_resonance_label.text = ""
 
 
+## 首波短窗口即时显示，离开射程或动作完成后才让出提示位。
+func show_opening_hint(text: String) -> void:
+	_opening_hint_visible = not text.is_empty()
+	_coach_timer = 0.0
+	_coach_fade = 1.0 if _opening_hint_visible else 0.0
+	_coach_label.modulate.a = _coach_fade
+	_coach_label.text = text
+
+
 func show_coach_hint(text: String) -> void:
-	if _coach_label == null or text == "":
+	if _opening_hint_visible or _coach_label == null or text == "":
 		return
 	_coach_label.text = text
 	_coach_timer = COACH_HOLD

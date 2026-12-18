@@ -79,8 +79,11 @@ func _run() -> void:
 	_test_archetypes()
 	_test_resonance()
 	_test_wave_events()
+	_test_opening_cards()
 	_test_pool_and_reroll()
 	_test_assist_steps()
+	_test_bomber_threat()
+	_test_bomber_interrupts()
 	_test_arena_combo_and_result()
 
 	print("P2 / TELEMETRY / BOSS BALANCE: %d checks / %d failures" % [checks, failures.size()])
@@ -306,6 +309,28 @@ func _test_wave_events() -> void:
 	check(approx(bounty_mob.max_hp, base_hp * 1.12, 1.0), "bounty event multiplies spawned enemy HP")
 
 
+func _test_opening_cards() -> void:
+	const VISIBLE_EFFECTS := ["weapon_upgrade", "iai_extra_waves", "parry_lightning", "dash_nova"]
+	const MODES := ["cyber", "eldritch", "mixed"]
+	const ROLLS := 3
+	for mode in MODES:
+		var previous: Array[String] = []
+		for roll in range(ROLLS):
+			var choices := UpgradePoolPolicy.draw_choices(GameData.UPGRADES, {
+				"mode": mode, "avoid": previous, "is_opening": true,
+			})
+			var ids: Array[String] = []
+			var effects := {}
+			for card in choices:
+				check(not ids.has(card.id) and not previous.has(card.id), "opening %s roll %d offers fresh cards" % [mode, roll])
+				check(mode == "mixed" or card.faction == mode, "opening respects terminal faction")
+				ids.append(card.id)
+				effects.merge(card.effect)
+			var has_ability := VISIBLE_EFFECTS.any(func(key: String) -> bool: return effects.has(key))
+			check(ids.size() == 3 and has_ability, "first choice and rerolls offer a visible ability")
+			previous = ids
+
+
 func _test_pool_and_reroll() -> void:
 	var sample: Array[Dictionary] = [
 		{"id": "c", "faction": "cyber", "tag": "太刀流派"},
@@ -374,21 +399,77 @@ func _test_assist_steps() -> void:
 	player.assist_mode = false
 
 
+const BOMBER := "neon_bomber"
+const FRAME := 0.016
+const TRIGGER_POS := Vector2(190.0, 0.0)
+
+
+func _ignite_bomber(offset: Vector2) -> EnemyActor:
+	var enemy := spawn_mob(BOMBER, offset)
+	enemy.step_enemy(FRAME, player.pos2d, 0.0, arena)
+	check(enemy.telegraph_kind == EnemyActor.RED_STRIKE and enemy.telegraph_timer > 0.0, "bomber ignites with an unblockable warning")
+	return enemy
+
+
+func _test_bomber_threat() -> void:
+	clean_combat()
+	var initial_hp := player.hp
+	var credits_before := arena.shop_mgr.abyss_credits
+	var score_before := arena.score
+	var bomber := _ignite_bomber(TRIGGER_POS)
+	var peer := spawn_mob(BOMBER, Vector2.RIGHT * 70.0)
+	var mob := spawn_mob()
+	mob.hp = 1.0
+	var departure := bomber.pos2d
+	for frame in range(34):
+		bomber.step_enemy(FRAME, player.pos2d, 0.0, arena)
+	check(bomber.pos2d.distance_to(player.pos2d) < departure.distance_to(player.pos2d), "lit bomber rushes the player")
+	check(player.hp == initial_hp and arena.sweep_active_parry(player.pos2d, 46.0) == 0, "fuse does not inflict contact damage or grant a parry")
+	var survives := bomber.step_enemy(bomber.telegraph_timer + FRAME, player.pos2d, 0.0, arena)
+	check(not survives and player.hp < initial_hp, "staying inside the blast consumes the bomber and damages the player")
+	check(mob.hp == 1.0 and mob.stagger == 0.0 and peer.hp == peer.max_hp and peer.telegraph_timer == 0.0, "blast does not harm enemies, stagger them or ignite another bomber")
+	check(arena.score == score_before and arena.shop_mgr.abyss_credits == credits_before and arena.combat_ledger.arena_combo_count == 0, "self destruction awards no score, money or environmental combo")
+
+	clean_combat()
+	bomber = _ignite_bomber(TRIGGER_POS)
+	bomber.step_enemy(0.55, player.pos2d, 0.0, arena)
+	player.pos2d = Vector2.UP * 300.0
+	bomber.step_enemy(bomber.telegraph_timer + FRAME, player.pos2d, 0.0, arena)
+	check(player.hp == initial_hp, "leaving the locked blast radius avoids the explosion")
+
+
+func _test_bomber_interrupts() -> void:
+	clean_combat()
+	var bomber := _ignite_bomber(Vector2.RIGHT * 75.0)
+	var initial_hp := player.hp
+	arena.fire_rail_laser(player.pos2d, Vector2.RIGHT, 400.0, 30.0, 60.0, false, 150.0)
+	check(bomber.is_staggered() and bomber.telegraph_timer == 0.0 and bomber.hp < bomber.max_hp, "rail deals direct damage and disarms the fuse")
+	bomber.step_enemy(1.0, player.pos2d, 0.0, arena)
+	check(player.hp == initial_hp and arena._hazards.is_empty(), "interrupted fuse leaves no delayed blast")
+	clean_combat()
+	bomber = _ignite_bomber(Vector2.RIGHT * 75.0)
+	arena.perform_melee_slash(player.pos2d, Vector2.RIGHT, 110.0, PI, 1.0, 35.0, false, Color.WHITE, Color.GOLD, true, 22.0, true, "heavy")
+	check(bomber.hp < bomber.max_hp and bomber.telegraph_timer > 0.0, "heavy slash deals ordinary damage without launching the bomber")
+	arena._apply_damage_to_enemy(bomber, bomber.max_hp, Vector2.RIGHT, false, Color.WHITE)
+	check(not arena._enemies.has(bomber) and arena._hazards.is_empty() and player.hp == initial_hp, "killing a lit bomber is safe")
+
+
 func _test_arena_combo_and_result() -> void:
 	clean_combat()
 	player.restore_san_state(90.0, PlayerActor.SanRoute.CYBER_SYNC)
-	var bomber: EnemyActor = arena._spawn_enemy("neon_bomber", Vector2(160.0, 0.0), 1.0)
-	bomber.is_launched_bomb = true
+	const STAGE_PLUGIN := "ch1_cthulhu"
+	var chapter := arena.mechanics.find_plugin(STAGE_PLUGIN) as Ch1CthulhuMechanics
+	chapter.spawn_canister(Vector2(160.0, 0.0))
 	var mob1: EnemyActor = arena._spawn_enemy("cyber_husk", Vector2(190.0, 20.0), 1.0)
 	var mob2: EnemyActor = arena._spawn_enemy("cyber_husk", Vector2(190.0, -20.0), 1.0)
 	mob1.hp = 1.0
 	mob2.hp = 1.0
 	var credits_before: int = arena.shop_mgr.abyss_credits
 	var score_before: int = arena.score
-	arena.detonate_launched_bomber(bomber)
-	check(arena.combat_ledger.arena_combo_count >= 1 and arena.shop_mgr.abyss_credits > credits_before, "multi-hit bomber blast grants arena combo bonus")
+	chapter._detonate_canister(chapter.canisters.size() - 1, arena)
+	check(arena.combat_ledger.arena_combo_count >= 1 and arena.shop_mgr.abyss_credits > credits_before, "canister kills grant arena combo bonus")
 	check(arena.score > score_before, "arena combo grants score")
-	check(arena.combat_ledger.environment_kills >= 1, "bomber kills count as environment kills")
+	check(arena.combat_ledger.environment_kills >= 1, "canister kills count as environment kills")
 
 	var result_summary: Dictionary = {
 		"grade_label": "甲",

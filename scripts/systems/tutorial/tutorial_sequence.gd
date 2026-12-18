@@ -2,7 +2,7 @@ class_name TutorialSequence
 extends RefCounted
 
 ## 训练舱课目状态机：与节点/场景解耦，便于无头回归直接验证。
-## 四节课依次通过后，玩家才允许进入正式零九区。
+## 只有四节课依次通过才算完成，主动跳过不修改课目进度。
 
 const LESSONS: Array[Dictionary] = [
 	{
@@ -10,7 +10,7 @@ const LESSONS: Array[Dictionary] = [
 		"title": "基础连斩",
 		"event": "hit",
 		"required": 3,
-		"prompt": "WASD 移动 · 贴近训练机偶，按 [J] 连斩命中 3 次",
+		"prompt": "WASD / 左摇杆移动 · 贴近机偶按 [J] / [X] 连斩 3 次",
 		"dummy_hp": 100000.0,
 		"dummy_stagger": 100000.0,
 	},
@@ -18,7 +18,7 @@ const LESSONS: Array[Dictionary] = [
 		"id": "parry",
 		"title": "精准弹反",
 		"event": "parry",
-		"prompt": "面向机偶，等黄光变成白闪时按一下 [L] 弹反",
+		"prompt": "面向机偶，等黄光变成白闪时按一下 [L] / [LB] 弹反",
 		"dummy_hp": 100000.0,
 		"dummy_stagger": 100000.0,
 	},
@@ -26,7 +26,7 @@ const LESSONS: Array[Dictionary] = [
 		"id": "dodge",
 		"title": "红光闪避",
 		"event": "dodge",
-		"prompt": "红光不可格挡 · 红条落下的瞬间按 [K] 冲刺闪避（冲刺全程无敌）",
+		"prompt": "红光不可格挡 · 红条落下时按 [K] / [A] 无敌冲刺",
 		"dummy_hp": 100000.0,
 		"dummy_stagger": 100000.0,
 	},
@@ -34,7 +34,7 @@ const LESSONS: Array[Dictionary] = [
 		"id": "execute",
 		"title": "破防斩杀",
 		"event": "execute",
-		"prompt": "用 [J] 累积失衡，金色锁环亮起时按 [U] 重创机偶",
+		"prompt": "用 [J] / [X] 累积失衡，锁环亮起时按 [U] / [Y] 处决",
 		"dummy_hp": 100000.0,
 		"dummy_stagger": 48.0,
 	},

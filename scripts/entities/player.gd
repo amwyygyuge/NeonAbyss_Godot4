@@ -37,10 +37,6 @@ const BASE_MAX_HP: float = 140.0
 const BASE_MAX_SIDEARM_AMMO: float = 80.0
 ## 受击无敌帧：挨打后必须留出一步脱身窗口，否则同屏杂兵会把掉血变成无法打断的连拍。
 const HIT_INVULN: float = 0.60
-## 接触税：只做轻量走位压力，不触发受击硬直/SAN/风格，且不致死。
-const CONTACT_DAMAGE_SCALE: float = 0.5
-const CONTACT_HIT_INVULN: float = 0.35
-const CONTACT_MIN_HP: float = 1.0
 ## 举盾格挡只给短保护，避免格挡变成无限硬直。
 const GUARD_CHIP_INVULN: float = 0.24
 ## 顿帧期间由 arena 锁存、解冻首帧回放的动作键（J 另有独立一格缓冲）。
@@ -57,6 +53,9 @@ const SAN_CYBER_ENTER: float = 65.0
 const SAN_CYBER_EXIT: float = 58.0
 const SAN_ABYSS_ENTER: float = 35.0
 const SAN_ABYSS_EXIT: float = 42.0
+## 常规战斗最多按一半结算，向两端推进时继续衰减。保留最低比例，持续战斗仍能抵达极值。
+const COMBAT_SAN_SCALE_MAX: float = 0.50
+const COMBAT_SAN_SCALE_MIN: float = 0.05
 const CYBER_FIREWALL_CD: float = 8.0
 ## 路线切换时芯片效率的神经重构时间：避免 1 点 SAN 直接腰斩整套构筑。
 const CHIP_EFF_TRANSITION_SEC: float = 1.5
@@ -175,7 +174,7 @@ var revive_used: bool = false
 var guard_chassis_regen: float = 1.0
 var _second_dash_window: float = 0.0
 var _second_dash_available: bool = false
-var _dash_thrust_timer: float = 0.0
+var _dash_followup_timer: float = 0.0
 var _quick_reload_timer: float = 0.0
 var parry_counter_charges: int = 0
 var _guard_freeze_timer: float = 0.0
@@ -208,6 +207,7 @@ var _iai_charging: bool = false
 # Dash
 var dash_cooldown: float = 0.95
 const PHASE_DASH_DURATION := 0.18
+const DASH_FOLLOWUP_WINDOW := 0.35
 const PERFECT_DODGE_WINDOW := 0.10
 const PURSUIT_DURATION := 0.85
 const PURSUIT_DAMAGE_MULT := 1.40
@@ -249,7 +249,15 @@ var _guard_break_timer: float = 0.0
 
 # Flash Execution & Chain Execution
 const EXEC_RANGE_BASE: float = 250.0
-const EXEC_RANGE_CHAIN: float = 540.0
+const EXEC_CHAIN_LIMIT := 3
+const EXEC_CHAIN_MOD := "act_chain_exec"
+const EXEC_CHAIN_RANGE := 380.0
+const EXEC_CHAIN_MOD_RANGE := 540.0
+const EXEC_CHAIN_WINDOW := 0.80
+const EXEC_CHAIN_MOD_WINDOW := 1.10
+const EXEC_PRESS_BUFFER := 0.16
+const EXEC_SAN_SHIFT := 5.0
+var _exec_press_timer := 0.0
 const EXEC_BASE_COOLDOWN: float = 1.15
 const EXEC_INVULN_SEC: float = 0.24
 ## 深渊 Boss 战补偿：低 SAN 没有精密义体的防火墙/弹反窗，靠更密的嗜血与更强的削韧打血偿。
@@ -279,7 +287,6 @@ var _death_timer: float = 0.0
 var _death_signal_sent: bool = false
 
 var invuln_timer: float = 0.0
-var contact_invuln_timer: float = 0.0
 var _hit_flash: float = 0.0
 var _drone_timer: float = 0.0
 var _drone_orbit_angle: float = 0.0
@@ -789,6 +796,7 @@ func reset_for_run() -> void:
 	_exec_cd_timer = 0.0
 	_chain_exec_timer = 0.0
 	_exec_chain_count = 0
+	_exec_press_timer = 0.0
 	_exec_available_now = false
 	style_dmg_bonus = 0.0
 	style_crit_bonus = 0.0
@@ -802,7 +810,6 @@ func reset_for_run() -> void:
 	_death_timer = 0.0
 	_death_signal_sent = false
 	invuln_timer = 0.0
-	contact_invuln_timer = 0.0
 	_hit_flash = 0.0
 	_drone_timer = 0.0
 	_laser_timer = 1.1
@@ -833,7 +840,6 @@ func reset_for_run() -> void:
 	revive_used = false
 	_second_dash_window = 0.0
 	_second_dash_available = false
-	_dash_thrust_timer = 0.0
 	_quick_reload_timer = 0.0
 	parry_counter_charges = 0
 	_guard_freeze_timer = 0.0
@@ -1444,6 +1450,9 @@ func add_sidearm_ammo(val: float) -> void:
 
 
 func consume_sidearm_ammo(cost: float) -> bool:
+	# 副手先验弹再消耗共享反击次数，J 抢先出刀或超时都不会留下免费射击。
+	if parry_counter_timer > 0.0 and is_cyber_route():
+		return true
 	if sidearm_ammo < cost:
 		return false
 	sidearm_ammo = maxf(0.0, sidearm_ammo - cost)
@@ -1505,7 +1514,7 @@ func tick_riposte(delta: float, arena: Node) -> void:
 			arena.get("vfx").spawn_text(pos2d + Vector2(0, -30), "反击消散", GameData.COLOR_GOLD, false)
 
 
-func on_parry_success() -> void:
+func on_parry_success(arena: Node = null) -> void:
 	# High-Skill / High-Reward Riposte: mandatory 0.28s cadence prevents spam, while clean parry unlocks massive punish!
 	_parry_succeeded_this_window = true
 	_parry_window_timer = 0.0
@@ -1529,9 +1538,14 @@ func on_parry_success() -> void:
 	if cyber_mode:
 		add_neural_mark(1 + parry_mark_bonus)
 	if is_cyber_route():
-		modify_san(5.0)
+		modify_combat_san(5.0)
 	elif not is_abyss_frenzy():
-		modify_san(3.0)
+		modify_combat_san(3.0)
+	if is_cyber_route():
+		weapon_mount.melee_cooldown = 0.0
+		weapon_mount.sidearm_cooldown = 0.0
+		if arena != null and arena.get("vfx") != null:
+			arena.vfx.spawn_text(pos2d + Vector2.UP * 86.0, "刀枪就绪 · 反击免弹", GameData.COLOR_CYBER_CYAN, true)
 	_hero_light_color = GameData.COLOR_GOLD
 	_hero_light_boost = 3.5
 
@@ -1542,7 +1556,19 @@ func roll_damage(base_dmg: float, force_crit: bool = false) -> Dictionary:
 	return {"damage": dmg, "crit": is_crit}
 
 
+## 芯片、祭坛、补给和 Boss 特殊机制按原值结算。
 func modify_san(delta_san: float, bypass_firewall: bool = false) -> void:
+	_apply_san_delta(delta_san, bypass_firewall, 1.0)
+
+
+func modify_combat_san(delta_san: float, bypass_firewall: bool = false) -> void:
+	var remaining: float = max_san - san if delta_san > 0.0 else san
+	var san_scale: float = clampf(remaining / max_san, COMBAT_SAN_SCALE_MIN, COMBAT_SAN_SCALE_MAX)
+	_apply_san_delta(delta_san, bypass_firewall, san_scale)
+
+
+## 防火墙按原始冲击大小区分受击与凝视，战斗衰减只改变最终数值。
+func _apply_san_delta(delta_san: float, bypass_firewall: bool, san_scale: float) -> void:
 	if _is_dead:
 		return
 	if is_hyperclock() and delta_san < 0.0 and not bypass_firewall:
@@ -1556,7 +1582,7 @@ func modify_san(delta_san: float, bypass_firewall: bool = false) -> void:
 			return
 		elif delta_san > -2.0:
 			eff_delta *= 0.50
-	san = clampf(san + eff_delta, 0.0, max_san)
+	san = clampf(san + eff_delta * san_scale, 0.0, max_san)
 	var new_route: int = get_san_route()
 	if new_route != _last_san_tier:
 		_last_san_tier = new_route
@@ -1584,6 +1610,7 @@ func heal(amount: float) -> void:
 
 func _reset_dash() -> void:
 	_dash_timer = 0.0
+	_dash_followup_timer = 0.0
 	_has_dodged_hit = false
 	_pursuit_remaining = 0.0
 
@@ -1598,7 +1625,7 @@ func get_trail_color() -> Color:
 			return GameData.COLOR_CYBER_WHITE
 
 
-## 接触税和处决无敌不走这条奖励路径。同一次冲刺穿过弹群只判定一次。
+## 处决无敌不走这条奖励路径。同一次冲刺穿过弹群只判定一次。
 func try_perfect_dodge(arena: Node) -> void:
 	if _has_dodged_hit or _dash_timer <= 0.0 or _dash_timer < PHASE_DASH_DURATION - PERFECT_DODGE_WINDOW:
 		return
@@ -1686,7 +1713,7 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 
 	# 1. Sekiro-style Directional Front-Arc Perfect Parry interception!
 	if _parry_window_timer > 0.0 and is_parryable and in_front_arc:
-		on_parry_success()
+		on_parry_success(arena)
 		if arena.has_method("on_player_parry_melee"):
 			arena.call("on_player_parry_melee", pos2d, attacker, hit_dir)
 		return false
@@ -1726,7 +1753,7 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 				arena.get("vfx").spawn_text(pos2d + Vector2(0, -40), "护盾破碎！", GameData.COLOR_ABYSS_CRIMSON, true)
 		return true
 
-	# 3. Direct Hit! (Dual-Route Real Risk: Abyss Frenzy takes +20% damage + chip tradeoff; Cyber Sync loses -4 SAN, cushioned by Firewall!)
+	# 3. Direct hit: apply route defenses before combat SAN drift.
 	var dmg_taken: float = amount * get_effective_damage_taken_mult()
 	var was_cyber_sync: bool = (get_san_route() == SanRoute.CYBER_SYNC)
 	hp = maxf(hp - dmg_taken, 0.0)
@@ -1746,7 +1773,7 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 	_slash_lunge_vel = knock_dir * 340.0
 	_recoil_offset = (_recoil_offset + knock_dir * 16.0).limit_length(22.0)
 	var fw_before: float = _cyber_firewall_cd
-	modify_san(-4.0)
+	modify_combat_san(-4.0)
 	if was_cyber_sync and fw_before <= 0.0 and _cyber_firewall_cd > 0.0 and arena.get("vfx") != null:
 		arena.get("vfx").spawn_text(pos2d + Vector2(0, -40), "◎ 神经防火墙抵消理智流失", GameData.COLOR_CYBER_CYAN, false)
 	hp_changed.emit(hp, max_hp)
@@ -1775,27 +1802,6 @@ func take_damage(amount: float, arena: Node, is_parryable: bool = true, attacker
 	else:
 		AudioSfx.play("hurt", 0.06, 4.5)
 		_apply_anim_state(AnimState.HIT, true)
-	return true
-
-
-## 轻量接触税：不触发受击硬直、不扣 SAN/风格、不致死（最低留 1 HP）。
-## 与直接受击分开结算，避免站怪堆里被连续打断。
-func take_contact_damage(amount: float, source: Node, arena: Node) -> bool:
-	if _is_dead or god_mode or invuln_timer > 0.0 or contact_invuln_timer > 0.0 or is_dashing():
-		return false
-	var dmg_taken: float = amount * CONTACT_DAMAGE_SCALE * get_effective_damage_taken_mult()
-	hp = maxf(hp - dmg_taken, CONTACT_MIN_HP)
-	contact_invuln_timer = CONTACT_HIT_INVULN
-	_hit_flash = maxf(_hit_flash, 0.10)
-	hp_changed.emit(hp, max_hp)
-	if arena != null and arena.get("vfx") != null:
-		var vfx: Vfx3DLayer = arena.get("vfx")
-		vfx.spawn_text(pos2d + Vector2(0, -26), "接触 -%d" % int(ceil(dmg_taken)), GameData.COLOR_ABYSS_CRIMSON, false)
-		vfx.spawn_directional_sparks(pos2d, (pos2d - source.pos2d).normalized() if source is EnemyActor else aim_dir, GameData.COLOR_ABYSS_CRIMSON, 5, 0.4, 40.0, 130.0)
-	if arena != null and arena.has_method("add_shake"):
-		arena.call("add_shake", 2.4)
-	if arena != null and arena.has_method("on_player_contact_damage"):
-		arena.call("on_player_contact_damage", dmg_taken)
 	return true
 
 
@@ -2073,6 +2079,7 @@ func _consume_action_press(action: String) -> bool:
 
 func clear_queued_presses() -> void:
 	_queued_presses.clear()
+	_exec_press_timer = 0.0
 
 
 func _spawn_footstep_fx(arena: Node, move_vec: Vector2) -> void:
@@ -2110,12 +2117,11 @@ func step_player(delta: float, arena: Node) -> void:
 		return
 
 	_second_dash_window = maxf(0.0, _second_dash_window - delta)
-	_dash_thrust_timer = maxf(0.0, _dash_thrust_timer - delta)
+	_dash_followup_timer = maxf(0.0, _dash_followup_timer - delta)
 	_pursuit_remaining = maxf(0.0, _pursuit_remaining - delta)
 	_quick_reload_timer = maxf(0.0, _quick_reload_timer - delta)
 	# Tick timers & lean passive regen
 	if invuln_timer > 0.0: invuln_timer -= delta
-	if contact_invuln_timer > 0.0: contact_invuln_timer -= delta
 	_step_chip_efficiency(delta)
 	if _hit_flash > 0.0: _hit_flash -= delta
 	if _hit_anim_timer > 0.0: _hit_anim_timer -= delta
@@ -2211,7 +2217,7 @@ func step_player(delta: float, arena: Node) -> void:
 			overdrive_timer = 5.5
 			overdrive_meter = 100.0
 			if get_san_route() == SanRoute.CYBER_SYNC or get_faction_bias() > 0:
-				modify_san(8.0)
+				modify_combat_san(8.0)
 			add_sidearm_ammo(30.0)
 			add_guard_energy(55.0)
 			add_neural_mark(1)
@@ -2223,7 +2229,7 @@ func step_player(delta: float, arena: Node) -> void:
 			overdrive_timer = 6.8
 			overdrive_meter = 100.0
 			if get_san_route() == SanRoute.ABYSS_FRENZY:
-				modify_san(-12.0, true)
+				modify_combat_san(-12.0, true)
 			add_sidearm_ammo(20.0)
 			add_guard_energy(45.0)
 			invuln_timer = maxf(invuln_timer, 0.40)
@@ -2231,17 +2237,7 @@ func step_player(delta: float, arena: Node) -> void:
 				arena.call("on_player_overdrive_start", pos2d, false)
 		san_changed.emit(san, max_san, get_san_state_label())
 
-	# 4. [U] FLASH EXECUTION (Route 1: focused single execute by default; act_chain_exec unlocks 3-chain!)
-	var has_chain_mod: bool = has_run_action("act_chain_exec")
-	var in_chain_window: bool = has_chain_mod and _chain_exec_timer > 0.0 and _exec_chain_count < 3
-	var exec_blocked: bool = (has_chain_mod and _chain_exec_timer > 0.0 and _exec_chain_count >= 3) or (not in_chain_window and _exec_cd_timer > 0.0)
-	var exec_range: float = EXEC_RANGE_CHAIN if in_chain_window else EXEC_RANGE_BASE
-	var exec_target: Node3D = null
-	if not exec_blocked and arena.has_method("find_executable_target"):
-		exec_target = arena.call("find_executable_target", pos2d, _move_facing, exec_range)
-	_exec_available_now = (exec_target != null and is_instance_valid(exec_target))
-	if (Input.is_action_just_pressed("execute") or _consume_action_press(PRESS_EXECUTE)) and _exec_available_now and _exec_anim_timer <= 0.0:
-		_perform_flash_execute(exec_target, arena)
+	_step_execution(delta, arena)
 
 	# 5. [K / Space] PHASE DASH + invulnerability (blocked during parry whiff recovery!)
 	if Input.is_action_just_pressed("dash") or _consume_action_press(PRESS_DASH):
@@ -2273,9 +2269,9 @@ func step_player(delta: float, arena: Node) -> void:
 				arena.get("vfx").spawn_ring(pos2d, 10.0, 48.0, GameData.COLOR_GOLD, 0.14, 2.4)
 
 	if _parry_window_timer > 0.0 and arena.has_method("sweep_active_parry"):
-		var parried_cnt: int = int(arena.call("sweep_active_parry", pos2d, aim_dir, 46.0))
+		var parried_cnt: int = int(arena.call("sweep_active_parry", pos2d, 46.0))
 		if parried_cnt > 0:
-			on_parry_success()
+			on_parry_success(arena)
 
 	_is_guarding = guard_held and _parry_window_timer <= 0.0 and _parry_whiff_stun_timer <= 0.0 and _guard_break_timer <= 0.0 and guard_energy > 0.0 and _dash_timer <= 0.0 and _exec_anim_timer <= 0.0
 
@@ -2290,9 +2286,10 @@ func step_player(delta: float, arena: Node) -> void:
 			_attack_buffer_timer = 0.0
 			_combo_step = (_combo_step % get_melee_combo_max()) + 1
 			_combo_reset_timer = 0.62
-			if has_run_action("act_dash_thrust") and _dash_thrust_timer > 0.0:
-				_dash_thrust_timer = 0.0
+			if has_run_action("act_dash_thrust") and _dash_followup_timer > 0.0:
+				# 突刺同步结算命中，先让深渊突进判定，再关闭窗口（含落空）。
 				weapon_mount.trigger_dash_thrust(aim_dir, self, arena)
+				_dash_followup_timer = 0.0
 			else:
 				weapon_mount.trigger_katana_combo(_combo_step, false, is_overdrive(), aim_dir, self, arena)
 
@@ -2314,8 +2311,8 @@ func step_player(delta: float, arena: Node) -> void:
 
 	if is_dashing_now:
 		_dash_timer -= delta
-		if _dash_timer <= 0.0 and has_run_action("act_dash_thrust"):
-			_dash_thrust_timer = 0.35
+		if _dash_timer <= 0.0 and (has_run_action("act_dash_thrust") or get_san_route() == SanRoute.ABYSS_FRENZY):
+			_dash_followup_timer = DASH_FOLLOWUP_WINDOW
 		pos2d += _dash_dir * (get_effective_speed() * 3.10) * delta
 		_afterimage_timer -= delta
 		if _afterimage_timer <= 0.0:
@@ -2468,13 +2465,35 @@ func _update_riposte_visuals(delta: float, arena: Node) -> void:
 			arena.get("vfx").spawn_directional_sparks(pos2d + aim_dir * 22.0, aim_dir, GameData.COLOR_GOLD, 3, 0.5, 45.0, 100.0)
 
 
+func get_execution_range() -> float:
+	if _chain_exec_timer <= 0.0:
+		return EXEC_RANGE_BASE if _exec_cd_timer <= 0.0 else 0.0
+	elif _exec_chain_count >= EXEC_CHAIN_LIMIT:
+		return 0.0
+	return EXEC_CHAIN_MOD_RANGE if has_run_action(EXEC_CHAIN_MOD) else EXEC_CHAIN_RANGE
+
+
+func _step_execution(delta: float, arena: Node) -> void:
+	# 同一次按键可能同时被输入队列和帧采样捕获，必须先消费队列。
+	var has_press := _consume_action_press(PRESS_EXECUTE) or Input.is_action_just_pressed(PRESS_EXECUTE)
+	_exec_press_timer = EXEC_PRESS_BUFFER if has_press else maxf(0.0, _exec_press_timer - delta)
+	var reach := get_execution_range()
+	_exec_available_now = false
+	if reach <= 0.0 or not arena.has_method("find_executable_target"):
+		return
+	var target: Node3D = arena.call("find_executable_target", pos2d, _move_facing, reach)
+	var has_target := is_instance_valid(target)
+	# 首领核心破裂已有专属横幅，不再提示普通三连。
+	_exec_available_now = has_target and not (target is CthulhuBoss and target.can_lethal_execute())
+	if has_target and _exec_press_timer > 0.0 and _exec_anim_timer <= 0.0:
+		_exec_press_timer = 0.0
+		_perform_flash_execute(target, arena)
+
+
 func _perform_flash_execute(target: Node3D, arena: Node) -> void:
-	var has_chain_mod: bool = has_run_action("act_chain_exec")
-	var in_chain_window: bool = has_chain_mod and _chain_exec_timer > 0.0 and _exec_chain_count < 3
-	if has_chain_mod and _exec_chain_count >= 3 and _chain_exec_timer > 0.0:
+	if get_execution_range() <= 0.0:
 		return
-	if not in_chain_window and _exec_cd_timer > 0.0:
-		return
+	_exec_available_now = false
 	_attack_buffer_timer = 0.0
 	weapon_mount.cancel_pending_melee()
 	var start_pos: Vector2 = pos2d
@@ -2485,7 +2504,7 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 
 	var exec_after_col := get_trail_color()
 	const AFTERIMAGES_BY_CHAIN := [3, 5, 7]
-	var trail_count: int = AFTERIMAGES_BY_CHAIN[_exec_chain_count] if in_chain_window else AFTERIMAGES_BY_CHAIN[0]
+	var trail_count: int = AFTERIMAGES_BY_CHAIN[_exec_chain_count]
 	for step_i in range(trail_count):
 		var interp: Vector2 = start_pos.lerp(t_pos, float(step_i) / float(trail_count))
 		if arena.has_method("spawn_player_afterimage_3d"):
@@ -2519,15 +2538,16 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 	_iai_charging = false
 	_j_hold_time = 0.0
 	_is_guarding = false
-	if has_chain_mod:
-		_exec_chain_count += 1
-		_chain_exec_timer = 1.1
-	else:
-		_exec_chain_count = 1
-		_chain_exec_timer = 0.0
+	_exec_chain_count += 1
+	_chain_exec_timer = EXEC_CHAIN_MOD_WINDOW if has_run_action(EXEC_CHAIN_MOD) else EXEC_CHAIN_WINDOW
 	_apply_anim_state(AnimState.SLASH, true)
 
-	# Balanced Resource Fountain: HP heal obeys 6.5s cooldown!
+	_grant_execution_rewards(target, arena)
+	if arena.has_method("resolve_flash_execution"):
+		arena.call("resolve_flash_execution", start_pos, t_pos, dest, target, _exec_chain_count)
+
+
+func _grant_execution_rewards(target: Node3D, arena: Node) -> void:
 	var is_boss_target: bool = bool(target.get("is_boss"))
 	if is_boss_target:
 		var boss_heal: float = 10.0 + exec_heal_bonus
@@ -2545,14 +2565,11 @@ func _perform_flash_execute(target: Node3D, arena: Node) -> void:
 	add_overdrive(20.0)
 	extend_overdrive(0.85)
 	if is_cyber_route():
-		modify_san(5.0)
+		modify_combat_san(EXEC_SAN_SHIFT)
 	elif is_abyss_frenzy():
 		# 深渊路线的处决侵蚀必须绕过超频/神经防火墙,否则超频会把低 SAN 锁在安全区。
-		modify_san(-5.0, true)
+		modify_combat_san(-EXEC_SAN_SHIFT, true)
 	_dash_cd_timer = 0.0
-
-	if arena.has_method("resolve_flash_execution"):
-		arena.call("resolve_flash_execution", start_pos, t_pos, dest, target, _exec_chain_count)
 
 
 func _emit_afterimage(arena: Node) -> void:
@@ -2773,6 +2790,12 @@ func on_sidearm_fired() -> void:
 	_quick_reload_timer = 0.45
 
 func on_melee_hit(arena: Node) -> void:
+	if _dash_followup_timer > 0.0 and _dash_cd_timer > 0.0 and get_san_route() == SanRoute.ABYSS_FRENZY:
+		_dash_followup_timer = 0.0
+		_dash_cd_timer *= 0.5
+		if arena.get("vfx") != null:
+			arena.vfx.spawn_ring(pos2d, 54.0, 12.0, GameData.COLOR_ABYSS_PURPLE, 0.18, 2.4)
+			arena.vfx.spawn_text(pos2d + Vector2.UP * 66.0, "突进命中 · 闪避冷却减半", GameData.COLOR_ABYSS_PURPLE, true)
 	if has_run_action("act_quick_reload") and _quick_reload_timer > 0.0:
 		_quick_reload_timer = 0.0
 		add_sidearm_ammo(18.0)

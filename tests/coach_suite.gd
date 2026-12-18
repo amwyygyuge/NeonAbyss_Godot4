@@ -92,7 +92,35 @@ func _run() -> void:
 	fresh.step(CoachDirector.RETRY_DELAY + 0.1)
 	check(hints.size() == before_basics + 1, "basics never retries or repeats")
 
+	_test_opening_priority(fresh)
+
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE + ".tmp"))
 	print("COACH TUTORIAL: %d checks / %d failures" % [checks, failures.size()])
 	get_tree().quit(0 if failures.is_empty() else 1)
+
+
+func _test_opening_priority(fresh: CoachDirector) -> void:
+	var opening: Array[String] = []
+	fresh.opening_hint_changed.connect(func(text: String) -> void: opening.append(text))
+	fresh.notice_executable()
+	fresh.notice_success("execute")
+	fresh.reset()
+	var previous: int = hints.size()
+	check(fresh.update_opening(true, true), "a first standard execution still slows time after a challenge read the normal hint")
+	check(opening.back().contains("[U]") and opening.back().contains("[Y]"), "execution outranks a simultaneous burst and names both controls")
+	fresh.notice_telegraph(CoachDirector.KIND_CRIMSON, Vector2.ZERO)
+	check(hints.size() == previous and not fresh.is_seen("dodge"), "lower priority prompts cannot overwrite or consume an opening hint")
+	check(not fresh.update_opening(false, false) and opening.back() == "", "losing range clears the action instead of queueing a stale burst")
+	fresh.update_opening(false, true)
+	check(opening.back().contains("[O]") and opening.back().contains("[B]"), "a nearby pack with charge prompts both overdrive controls")
+	fresh.step(CoachDirector.OPENING_HOLD + 0.1)
+	check(not fresh.update_opening(true, true) and opening.back() == "", "ignoring the hints neither repeats them nor retriggers slow motion")
+	fresh.notice_telegraph(CoachDirector.KIND_CRIMSON, Vector2.ZERO)
+	check(hints.size() == previous + 1, "ordinary coaching resumes after the opening window")
+
+	fresh.reset()
+	fresh.update_opening(false, true)
+	fresh.update_opening(true, true)
+	fresh.update_opening(false, true)
+	check(opening.back() == CoachDirector.OPENING_OVERDRIVE, "an interrupted burst prompt resumes only if enemies are still close and charge is full")

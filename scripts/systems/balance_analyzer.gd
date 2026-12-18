@@ -22,14 +22,9 @@ const TARGET_WAVE_RATIO: float = 0.55
 const TARGET_BOSS_RATIO: float = 0.75
 const TERMINAL_OVERHEAD_SEC: float = 18.0
 const RESULT_OVERHEAD_SEC: float = 8.0
-const CONTACT_DAMAGE_SCALE: float = 0.5
-const CONTACT_INTERVAL: float = 0.75
-const CONTACT_PLAYER_IFRAME: float = 0.35
 const GUARD_EFFECTIVE_HP_PER_POINT: float = 0.8
-const WAVE_HP_SCALE_PER_WAVE: float = 0.20
 const WAVE_DIFFICULTY_PER_WAVE: float = 0.15
 const ATTACK_DIFFICULTY_SCALE: float = 0.22
-const CONTACT_DIFFICULTY_SCALE: float = 0.18
 const BASE_MELEE_TOKEN_CAP: int = 2
 const LATE_MELEE_TOKEN_CAP: int = 3
 const LATE_WAVE_TOKEN_THRESHOLD: int = 5
@@ -154,16 +149,16 @@ static func _route_token_delta(player: PlayerActor) -> int:
 static func analyze_wave(stage: RoomData, wave_idx: int, player: PlayerActor, state: Dictionary) -> Dictionary:
 	var cfg: Dictionary = stage.waves[clampi(wave_idx - 1, 0, stage.waves.size() - 1)]
 	var difficulty: float = 1.0 + float(maxi(wave_idx - 1, 0)) * WAVE_DIFFICULTY_PER_WAVE
-	var hp_scale: float = 1.0 + float(clampi(wave_idx - 1, 0, stage.get_total_waves() - 2)) * WAVE_HP_SCALE_PER_WAVE
+	var hp_scale: float = RunDirector.resolve_wave_hp_scale(stage, wave_idx)
 	var counts: Dictionary = {}
 	var total_hp: float = 0.0
 	var melee_threat: float = 0.0
 	var ranged_threat: float = 0.0
-	var contact_threat: float = 0.0
 	var melee_count: int = 0
 	var ranged_count: int = 0
-	var xp: int = 0
-	var score: int = 0
+	var bonus := stage.get_clear_bonus(wave_idx)
+	var xp := int(bonus.get("xp", 0))
+	var score := int(bonus.get("score", 0))
 	var credits: int = 0
 	var elite_count: int = 0
 	for batch in cfg.get("batches", []):
@@ -174,7 +169,6 @@ static func analyze_wave(stage: RoomData, wave_idx: int, player: PlayerActor, st
 			var ecfg: Dictionary = GameData.ENEMIES.get(enemy_id, GameData.ENEMIES["cyber_husk"])
 			var hp: float = float(ecfg.get("hp", 100.0)) * hp_scale
 			var attack: float = float(ecfg.get("attack_damage", 10.0)) * (1.0 + (difficulty - 1.0) * ATTACK_DIFFICULTY_SCALE)
-			var contact: float = float(ecfg.get("contact_damage", 0.0)) * (1.0 + (difficulty - 1.0) * CONTACT_DIFFICULTY_SCALE)
 			var is_ranged: bool = str(ecfg.get("ai", "chaser")) in ["shooter", "hazard_caster", "brood_caster"]
 			var interval: float = float(ecfg.get("shoot_cd", MELEE_ATTACK_INTERVAL)) if is_ranged else MELEE_ATTACK_INTERVAL
 			var threat: float = (attack / maxf(interval, 0.1)) * float(count)
@@ -184,12 +178,12 @@ static func analyze_wave(stage: RoomData, wave_idx: int, player: PlayerActor, st
 			else:
 				melee_threat += threat
 				melee_count += count
-			contact_threat += (contact * CONTACT_DAMAGE_SCALE / CONTACT_INTERVAL) * float(count)
 			total_hp += hp * float(count)
 			xp += int(ecfg.get("xp", 0)) * count
 			score += int(ecfg.get("score", 0)) * count
-			credits += int(ecfg.get("credit", 8)) * count
-			if enemy_id == "abyss_reaper":
+			var is_elite: bool = ecfg.get("ai") == "elite_reaper"
+			credits += RunDirector.resolve_kill_credits(stage, wave_idx, false, is_elite) * count
+			if is_elite:
 				elite_count += count
 
 	var melee_cap: int = _melee_token_cap(wave_idx, player)
@@ -197,7 +191,6 @@ static func analyze_wave(stage: RoomData, wave_idx: int, player: PlayerActor, st
 	var melee_share: float = minf(1.0, float(melee_cap) / float(maxi(melee_count, 1)))
 	var ranged_share: float = minf(1.0, float(ranged_cap) / float(maxi(ranged_count, 1)))
 	var incoming_dps: float = (melee_threat * melee_share + ranged_threat * ranged_share) * REFERENCE_HIT_RATE
-	var contact_dps: float = minf(contact_threat * melee_share, 3.0 / CONTACT_PLAYER_IFRAME)
 	var combat_dps: float = maxf(float(state.get("combat_dps", 1.0)), 1.0)
 	var clear_time: float = total_hp / combat_dps
 	var survival_time: float = float(state.get("effective_hp", 100.0)) / maxf(incoming_dps, 0.1)
@@ -219,7 +212,6 @@ static func analyze_wave(stage: RoomData, wave_idx: int, player: PlayerActor, st
 		"melee_threat": melee_threat,
 		"ranged_threat": ranged_threat,
 		"incoming_dps": incoming_dps,
-		"contact_dps": contact_dps,
 		"clear_time": clear_time,
 		"survival_time": survival_time,
 		"difficulty_ratio": difficulty_ratio,
@@ -247,7 +239,7 @@ static func analyze_boss(stage: RoomData, player: PlayerActor, state: Dictionary
 		"difficulty_coefficient": ratio / TARGET_BOSS_RATIO,
 		"xp": int(cfg.get("xp", 400)),
 		"score": int(cfg.get("score", 3200)),
-		"kill_credits": int(cfg.get("credit", 80)),
+		"kill_credits": RunDirector.BOSS_KILL_CREDITS,
 	}
 
 

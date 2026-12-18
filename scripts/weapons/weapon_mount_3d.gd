@@ -338,7 +338,7 @@ func trigger_katana_combo(
 	var stagger_mult: float = 1.0
 	var radius_mult: float = 1.0
 	var arc_bonus: float = 0.0
-	var launches_bomber: bool = false
+	var is_heavy_impact: bool = false
 	var can_cut_bullets: bool = false
 
 	if is_iai:
@@ -346,14 +346,14 @@ func trigger_katana_combo(
 		stagger_mult = 2.65
 		radius_mult = 1.28
 		arc_bonus = 40.0
-		launches_bomber = true
+		is_heavy_impact = true
 		can_cut_bullets = true
 	elif is_finisher:
 		dmg_mult_step = 1.70 * (1.0 + player.finisher_dmg_bonus)
 		stagger_mult = 2.75
 		radius_mult = 1.17
 		arc_bonus = 48.0
-		launches_bomber = true
+		is_heavy_impact = true
 		can_cut_bullets = true
 	elif combo_step >= 2:
 		dmg_mult_step = 1.20
@@ -422,7 +422,7 @@ func trigger_katana_combo(
 				accent,
 				can_cut_bullets,
 				stagger_val,
-				launches_bomber,
+				is_heavy_impact,
 				"riposte" if parry_riposte else ("heavy" if is_finisher else "slash")
 			)
 
@@ -544,7 +544,7 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 	var col: Color = GameData.COLOR_GOLD if parry_riposte else (GameData.COLOR_CYBER_CYAN if super_shot else scfg.get("color", GameData.COLOR_CYBER_CYAN))
 	var muzzle_pos: Vector2 = get_muzzle_pos2d(player.pos2d)
 	var cat: String = str(scfg.get("category", "gun"))
-	var launches_bomber: bool = bool(scfg.get("launches_bomber", false))
+	var is_heavy_impact: bool = bool(scfg.get("is_heavy_impact", false))
 	var bonus_stag: float = (35.0 if parry_riposte else 0.0) + (28.0 if neural_marked else (14.0 if is_hc else 0.0))
 	var stagger_val: float = (float(scfg.get("stagger_damage", 16.0)) + bonus_stag) * player.get_effective_stagger_mult()
 
@@ -562,7 +562,7 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 		var base_dmg: float = float(scfg.get("base_damage", 165.0)) * dmg_bonus * player.get_effective_damage_mult()
 		var roll: Dictionary = player.roll_damage(base_dmg, super_shot)
 		var boss_stagger_bonus: float = float(scfg.get("staggered_boss_mult", 1.40))
-		arena.call("fire_rail_laser", muzzle_pos, _aim_dir, range_len, beam_w, float(roll["damage"]), bool(roll["crit"]), stagger_val, launches_bomber, boss_stagger_bonus, cost)
+		arena.call("fire_rail_laser", muzzle_pos, _aim_dir, range_len, beam_w, float(roll["damage"]), bool(roll["crit"]), stagger_val, boss_stagger_bonus, cost)
 		_recoil_dist = float(scfg.get("recoil_kick", 15.0))
 		_recoil_rot = float(scfg.get("recoil_rot", 0.26))
 		player.on_weapon_action("fire_rail", 2.0, _aim_dir, col)
@@ -602,7 +602,7 @@ func trigger_sidearm_fire(dir: Vector2, player: PlayerActor, arena: Node) -> boo
 				bool(roll["crit"]),
 				homing_val,
 				stagger_val,
-				launches_bomber,
+				is_heavy_impact,
 				"",
 				cost / float(count),
 				sidearm_source

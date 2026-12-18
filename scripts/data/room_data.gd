@@ -15,7 +15,7 @@ var theme_id: String = "sector09_helipad"
 var landmark_type: String = "sector09_pit_helipad"
 var gimmick_id: String = "pit_surge"
 var gimmick_name: String = "无特殊机关"
-var gimmick_desc: String = "标准高压格斗场：专注弹反、斩杀与自爆虫保龄球。"
+var gimmick_desc: String = "高压格斗场 · 弹反、斩杀，留意冲过来的自爆虫。"
 
 var half_size: Vector2 = Vector2(1100.0, 780.0)
 var player_spawn: Vector2 = Vector2(0.0, 220.0)
@@ -34,6 +34,7 @@ var spawn_points: Array[Vector2] = []
 
 ## Scripted waves (Waves 1..6; Wave 7 is the Stage Boss):
 ## [{"title": String, "is_elite": bool, "batches": [{"delay": float, "trigger_remaining": int, "spawns": [{"id": String, "count": int, "sp": int}]}]}]
+## Optional hp_scale replaces the scripted wave's HP curve. mob_credits sets the base reward per ordinary kill.
 var waves: Array[Dictionary] = []
 
 var boss_id: String = "boss_cthulhu_os"
@@ -91,6 +92,10 @@ func get_solid_wall_rects() -> Array[Rect2]:
 		var sz: Vector2 = w.get("size", Vector2(120.0, 120.0))
 		rects.append(Rect2(c - sz * 0.5, sz))
 	return rects
+
+
+func get_clear_bonus(wave: int) -> Dictionary:
+	return waves[clampi(wave - 1, 0, waves.size() - 1)].get("clear_bonus", {})
 
 
 func get_total_waves() -> int:

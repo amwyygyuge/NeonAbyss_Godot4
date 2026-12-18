@@ -56,7 +56,6 @@ const LASER_DASH_RANGE: float = 320.0
 const MELEE_RANGE_BASE: float = 92.0
 const MELEE_RANGE_MARGIN: float = 6.0
 const SIDEARM_RANGE: float = 620.0
-const EXEC_RANGE: float = 250.0
 const KITE_RADIUS: float = 76.0
 const KITE_RADIUS_BOSS: float = 120.0
 const KITE_TOLERANCE_OUT: float = 26.0
@@ -435,7 +434,8 @@ func _apply_combat_actions(p: Vector2, target: EnemyActor, dist: float, threat: 
 	_set_hold(ACT_SIDEARM, dist <= SIDEARM_RANGE and _player.sidearm_ammo > 0.0)
 	if dist <= MELEE_RANGE_BASE + target.radius + MELEE_RANGE_MARGIN:
 		_player.queue_melee_attack()
-	if _player._exec_anim_timer <= 0.0 and _arena.find_executable_target(p, _player.aim_dir, EXEC_RANGE) != null:
+	var reach := _player.get_execution_range()
+	if reach > 0.0 and _player._exec_anim_timer <= 0.0 and _arena.find_executable_target(p, _player.aim_dir, reach) != null:
 		Input.action_press(ACT_EXECUTE)
 	if _player.overdrive_meter >= 100.0 and not _player.is_overdrive():
 		Input.action_press(ACT_OVERDRIVE)
@@ -453,14 +453,10 @@ func _nearest_enemy(p: Vector2, enemies: Array[EnemyActor]) -> Dictionary:
 	var best: EnemyActor = enemies[0]
 	var best_d: float = INF
 	for e in enemies:
-		if e.is_launched_bomb:
-			continue
 		var d: float = p.distance_to(e.pos2d)
 		if d < best_d:
 			best_d = d
 			best = e
-	if best_d == INF:
-		best_d = p.distance_to(best.pos2d)
 	return {"enemy": best, "dist": best_d}
 
 
@@ -551,7 +547,7 @@ func _laser_threat(p: Vector2) -> Dictionary:
 func _enemy_telegraph_threat(p: Vector2, enemies: Array[EnemyActor]) -> Dictionary:
 	var out: Dictionary = _empty_threat()
 	for e in enemies:
-		if not is_instance_valid(e) or e.is_launched_bomb:
+		if not is_instance_valid(e):
 			continue
 		var rel: Vector2 = p - e.pos2d
 		var d: float = rel.length()
